@@ -1,0 +1,114 @@
+# MINIGORE 2: ZOMBIES REMASTERED
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-gold.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-1.100%2B-orange.svg)](https://www.rust-lang.org/)
+[![Renderer: wgpu 22 Vulkan](https://img.shields.io/badge/Renderer-wgpu%2022%20Vulkan-blueviolet.svg)](https://wgpu.rs/)
+[![Co-op: iroh 1.7 P2P](https://img.shields.io/badge/Co--op-iroh%20P2P%20(2--4P)-brightgreen.svg)](https://iroh.computer/)
+[![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6.svg)](https://github.com/ibrahimkorkut/MINIGORE2-REMASTERED/releases)
+
+A complete modern 3D top-down twin-stick zombie survival shooter remastered from scratch on a **custom 10-crate Rust game engine** (`wgpu 22` PBR, `Bevy ECS`, `Rapier3D`, `Kira`, `egui-wgpu`, `iroh 1.7` P2P) and a **Blender 5.2** asset pipeline.
+
+![Minigore 2 Remastered Main Menu](documentation/ingame_menu.png)
+
+---
+
+## Key Features
+
+- **Campaign & Endless Modes**: Fight through **7 handcrafted biomes** (*Whispering Forest*, *Cursed Graveyard*, *Snowy Wilderness*, *Scorched Desert*, *Abandoned Village*, *Dark Forest*, *Necro Boss Arena*) with sequential **Stage 1 → Stage 7** campaign unlocking, or survive infinitely scaling **Endless** waves with bosses every 3rd wave.
+- **2–4 Player Portless P2P Online Co-op (`iroh 1.7`)**:
+  - Instant peer-to-peer rooms using copy-pasteable **`MG2-...` Room Codes** — zero port forwarding or VPN setup required.
+  - Host-authoritative simulation (`30 Hz` coalescing snapshots) + smooth local movement prediction + live RTT ping readout.
+  - **Downed & Revive System**: Fatal damage puts a teammate into a 20s bleedout state while allies stand; stand within `2.4m` and hold **`[E]`** for `2.5s` to revive them at 50% HP.
+  - Dynamic squad HP bars, teammate tactical radar markers, and wave scaling (`1.0 + 0.45 * (players - 1)`).
+- **Modern Forward PBR Vulkan Renderer**:
+  - Cook-Torrance GGX shading, 2-cascade `2048×2048` PCF shadows, GPU skinning (`64` joints), GPU instancing, frustum culling, LOD0/LOD1 switching, 8 dynamic point lights, HDR bloom, ACES tonemapping, and rain/fog atmosphere effects.
+- **3 Playable Heroes**: *John Gore*, *Jenny Hunter*, and *Ranger Warden* with unique base HP, movement speed, damage multipliers, and crit chances.
+- **6 Upgradeable Weapons (Lv. 1–5)**: *Dual Pistol*, *Pump Shotgun*, *Assault Rifle*, *Vulcan Minigun*, *Grenade Launcher*, and *Ripper Chainsaw* (plus permanent hero passives in the Armory Shop).
+- **16+ Enemy Archetypes & 4 Giant Bosses**: Zombie hordes + iconic *Pork Guard*, *Pork Druid*, *Chef Minion*, *Furry Imp*, *Grim Reaper*, *Moose*, *Penguin*, *Bunny Beast*, and bosses (*Lumberjack Titan*, *Necromancer Lord*, *Frankenstein*, *Winter General*).
+- **3D Tactile Arcade UI**: Embedded Blender 5.2 hero/weapon/passive portraits and live Vulkan stage map thumbnails across every selection and upgrade screen, Clover Rage (`3 Clovers`), explosive barrel chains, spatial 3D audio, tactical radar minimap, and `F3` performance profiler.
+
+---
+
+## Screenshots
+
+### Combat Showcase — Day & Night/Rain
+| Whispering Forest Combat | Dark Forest Night & Rain |
+|---|---|
+| ![Forest Combat](documentation/ingame_combat.png) | ![Night Combat](documentation/ingame_night_combat.png) |
+
+### 3D UI Thumbnails, Sequential Stages & P2P Online Co-op
+| Hero Selection | Starting Weapon |
+|---|---|
+| ![Hero Selection](documentation/ingame_heroes.png) | ![Weapon Selection](documentation/ingame_weapons.png) |
+
+| Stage 1→7 Progression | Armory & Upgrades Shop |
+|---|---|
+| ![Stage Selection](documentation/ingame_stages.png) | ![Armory Shop](documentation/ingame_shop.png) |
+
+| 2–4 Player P2P Co-op Lobby | 20 Blender & Vulkan UI Thumbnails |
+|---|---|
+| ![Online Co-op Lobby](documentation/ingame_online_lobby.png) | ![UI Thumbnails Contact Sheet](documentation/ui_thumbs_sheet.png) |
+
+---
+
+## Controls
+
+| Input | Action |
+|---|---|
+| `W` `A` `S` `D` / Left Stick | Move |
+| Mouse / Right Stick | Aim |
+| `Left Click` / Right Trigger | Fire Active Weapon |
+| `R` | Reload |
+| `Shift` / `Space` | Combat Dash (brief i-frames) |
+| `Q` / `Space` | Activate 10s **Clover Rage** (at 3/3 Clovers) |
+| Hold `E` (2.5s) | Revive Downed Co-op Teammate |
+| `1`–`6` / Mouse Wheel | Switch Unlocked Weapons |
+| `Ctrl` + Mouse Wheel | Zoom Top-Down Camera |
+| `Esc` | Pause / Resume |
+| `F3` | Toggle Telemetry & GPU Profiler |
+
+---
+
+## Quick Start
+
+### Option 1: Portable Windows x64 Release (Recommended)
+1. Download the latest `MINIGORE2-REMASTERED-v*-win64.zip` from [**GitHub Releases**](https://github.com/ibrahimkorkut/MINIGORE2-REMASTERED/releases).
+2. Extract anywhere and run `launch.bat` or `minigore2_remastered.exe`.
+
+### Option 2: Build From Source (Rust GNU Toolchain)
+Requires Windows 10/11 x64, Vulkan-capable GPU, and Rust (`x86_64-pc-windows-gnu` with `link-self-contained=yes` configured in `.cargo/config.toml`):
+
+```powershell
+git clone https://github.com/ibrahimkorkut/MINIGORE2-REMASTERED.git
+cd MINIGORE2-REMASTERED
+cargo test --release --workspace -- --test-threads=1
+cargo build --release
+.\target\x86_64-pc-windows-gnu\release\minigore2_remastered.exe --validate-assets
+.\target\x86_64-pc-windows-gnu\release\minigore2_remastered.exe
+```
+
+---
+
+## Architecture (Custom Rust Workspace)
+
+```text
+crates/
+├── engine_core/       # winit 0.30 window loop, 60Hz fixed step, input latching, TOML config
+├── engine_ecs/        # Bevy ECS world, spatial transforms & telemetry metrics
+├── engine_assets/     # glTF/GLB rigged mesh, skeleton, clip, texture & LOD0/LOD1 loader
+├── engine_animation/  # Hierarchical skeletal solver, slerp blending & 64-joint GPU skinning
+├── engine_physics/    # Rapier3D arena colliders, raycasts & O(1) SpatialGrid crowd queries
+├── engine_audio/      # Kira 0.9 audio mixer with 3D distance attenuation & stereo panning
+├── engine_scene/      # 7 biome definitions, deterministic prop placement & frustum culling
+├── engine_renderer/   # wgpu 22 PBR, cascaded PCF shadows, instancing, bloom & egui overlay
+├── engine_net/        # iroh 1.7 + tokio + bincode P2P Room Code co-op session & snapshots
+└── game/              # Heroes, weapons, swarm AI, bosses, Campaign/Endless, revive & arcade UI
+```
+
+---
+
+## License
+
+Licensed under the [MIT License](LICENSE).
+*,
+**MINIGORE 2: ZOMBIES REMASTERED** — Built with Rust, wgpu, Bevy ECS, Rapier3D, iroh, and Blender 5.2.
