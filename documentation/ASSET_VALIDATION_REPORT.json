@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-12-13T18:05:38.867067+00:00",
+  "timestamp_utc": "2026-12-13T18:33:44.600536+00:00",
   "total_glb_files": 54,
   "passed": 54,
   "failed": 0,
@@ -41,7 +41,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 226652
+      "bin_bytes": 165604
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\characters\\jenny_hunter_lod1.glb",
@@ -56,7 +56,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 173004
+      "bin_bytes": 151996
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\characters\\john_hero_lod0.glb",
@@ -71,7 +71,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 194100
+      "bin_bytes": 143348
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\characters\\john_hero_lod1.glb",
@@ -86,7 +86,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 156596
+      "bin_bytes": 132572
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\characters\\ranger_warden_lod0.glb",
@@ -101,7 +101,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 215692
+      "bin_bytes": 167644
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\characters\\ranger_warden_lod1.glb",
@@ -116,7 +116,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 178592
+      "bin_bytes": 159248
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\zombies\\zombie_armored_lod0.glb",
@@ -131,7 +131,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 120512
+      "bin_bytes": 86972
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\zombies\\zombie_armored_lod1.glb",
@@ -146,7 +146,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 93792
+      "bin_bytes": 80220
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\zombies\\zombie_basic_lod0.glb",
@@ -161,7 +161,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 159096
+      "bin_bytes": 117340
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\zombies\\zombie_basic_lod1.glb",
@@ -176,7 +176,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 128796
+      "bin_bytes": 109660
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\zombies\\zombie_elite_lod0.glb",
@@ -191,7 +191,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 223820
+      "bin_bytes": 158508
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\zombies\\zombie_elite_lod1.glb",
@@ -206,7 +206,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 173624
+      "bin_bytes": 143776
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\zombies\\zombie_explosive_lod0.glb",
@@ -221,7 +221,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 507108
+      "bin_bytes": 317152
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\zombies\\zombie_explosive_lod1.glb",
@@ -236,7 +236,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 368980
+      "bin_bytes": 284584
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\zombies\\zombie_fast_lod0.glb",
@@ -251,7 +251,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 450556
+      "bin_bytes": 331632
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\zombies\\zombie_fast_lod1.glb",
@@ -266,7 +266,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 361568
+      "bin_bytes": 309308
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\zombies\\zombie_giant_lod0.glb",
@@ -281,7 +281,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 426992
+      "bin_bytes": 307288
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\zombies\\zombie_giant_lod1.glb",
@@ -296,7 +296,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 335040
+      "bin_bytes": 284080
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\zombies\\zombie_heavy_lod0.glb",
@@ -311,7 +311,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 332836
+      "bin_bytes": 240640
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\zombies\\zombie_heavy_lod1.glb",
@@ -326,7 +326,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 261216
+      "bin_bytes": 221852
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\zombies\\zombie_ranged_lod0.glb",
@@ -341,7 +341,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 229836
+      "bin_bytes": 179864
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\zombies\\zombie_ranged_lod1.glb",
@@ -356,7 +356,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 190792
+      "bin_bytes": 169888
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\bosses\\boss_lumberjack_titan_lod0.glb",
@@ -371,7 +371,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 493236
+      "bin_bytes": 393500
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\bosses\\boss_lumberjack_titan_lod1.glb",
@@ -386,7 +386,7 @@
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 417648
+      "bin_bytes": 374696
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\bosses\\boss_necromancer_lord_lod0.glb",
@@ -396,12 +396,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 1666,
+      "triangles": 2370,
       "triangle_budget": 20000,
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 480908
+      "bin_bytes": 700292
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\bosses\\boss_necromancer_lord_lod1.glb",
@@ -411,12 +411,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 749,
+      "triangles": 1066,
       "triangle_budget": 10000,
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 341612
+      "bin_bytes": 653216
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\weapons\\loot_ammo_crate.glb",
@@ -446,7 +446,7 @@
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 171184
+      "bin_bytes": 169328
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\weapons\\loot_clover_powerup.glb",
@@ -461,7 +461,7 @@
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 53040
+      "bin_bytes": 33456
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\weapons\\loot_coin.glb",
@@ -476,7 +476,7 @@
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 17076
+      "bin_bytes": 15092
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\weapons\\loot_medkit.glb",
@@ -491,7 +491,7 @@
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 22164
+      "bin_bytes": 21844
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\weapons\\weapon_assault_rifle.glb",
@@ -506,7 +506,7 @@
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 48936
+      "bin_bytes": 47080
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\weapons\\weapon_chainsaw.glb",
@@ -521,7 +521,7 @@
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 40668
+      "bin_bytes": 37276
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\weapons\\weapon_grenade_launcher.glb",
@@ -536,7 +536,7 @@
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 10848
+      "bin_bytes": 9312
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\weapons\\weapon_minigun.glb",
@@ -551,7 +551,7 @@
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 71280
+      "bin_bytes": 64048
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\weapons\\weapon_pistol.glb",
@@ -566,7 +566,7 @@
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 18272
+      "bin_bytes": 17376
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\weapons\\weapon_shotgun.glb",
@@ -581,7 +581,7 @@
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 10092
+      "bin_bytes": 6444
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\env_abandoned_village.glb",
@@ -621,12 +621,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 852,
+      "triangles": 4692,
       "triangle_budget": 15000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 1493356
+      "bin_bytes": 1702824
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\env_desert.glb",
@@ -651,12 +651,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 2260,
+      "triangles": 6100,
       "triangle_budget": 15000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 1690400
+      "bin_bytes": 1925892
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\env_graveyard.glb",
@@ -666,12 +666,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 2260,
+      "triangles": 6100,
       "triangle_budget": 15000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 1703840
+      "bin_bytes": 1913308
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\env_snowy_wilderness.glb",
@@ -776,7 +776,7 @@
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 8184
+      "bin_bytes": 7544
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\prop_lantern_post.glb",
@@ -806,7 +806,7 @@
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 125156
+      "bin_bytes": 97604
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\prop_rock_cluster.glb",
@@ -836,7 +836,7 @@
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 156776
+      "bin_bytes": 86920
     }
   ]
 }

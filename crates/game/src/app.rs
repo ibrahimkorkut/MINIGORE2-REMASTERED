@@ -6,8 +6,9 @@ use crate::simulation::GameSimulation;
 use crate::types::{AudioTrigger, BossKind, GameScreen, WeaponId, ZombieKind};
 use crate::ui::{apply_theme, draw_ui, DebugHudStats, UiAction, UiCommand};
 use crate::vfx::{
-    build_vfx_cube_model, build_vfx_decal_model, build_vfx_projectile_model,
-    build_vfx_reticle_model, VfxSystem, MESH_VFX_CUBE, MESH_VFX_PROJECTILE, MESH_VFX_RETICLE,
+    build_vfx_cube_model, build_vfx_decal_model_with_tex, build_vfx_glow_model,
+    build_vfx_muzzle_model, build_vfx_projectile_model, build_vfx_reticle_model, VfxSystem,
+    MESH_VFX_CUBE, MESH_VFX_GLOW, MESH_VFX_MUZZLE, MESH_VFX_PROJECTILE, MESH_VFX_RETICLE,
 };
 use engine_animation::{compute_skin_matrices, AnimationPlayer, MAX_JOINTS};
 use engine_assets::{load_manifest_assets, AssetManifest, AssetRegistry};
@@ -90,6 +91,7 @@ pub struct MinigoreApp {
 
     smoke_test_start_playing: bool,
     initial_screen: Option<GameScreen>,
+    smoke_biome: Option<BiomeId>,
     smoke_test_frames: Option<u32>,
     screenshot_path: Option<std::path::PathBuf>,
     last_aim_world: Vec3,
@@ -117,12 +119,28 @@ fn resolve_workspace_root() -> std::path::PathBuf {
 
 impl MinigoreApp {
     pub fn new(smoke_test_start_playing: bool, smoke_test_frames: Option<u32>) -> Self {
-        Self::with_screenshot(smoke_test_start_playing, None, smoke_test_frames, None)
+        Self::with_screenshot_and_biome(smoke_test_start_playing, None, None, smoke_test_frames, None)
     }
 
     pub fn with_screenshot(
         smoke_test_start_playing: bool,
         initial_screen: Option<GameScreen>,
+        smoke_test_frames: Option<u32>,
+        screenshot_path: Option<std::path::PathBuf>,
+    ) -> Self {
+        Self::with_screenshot_and_biome(
+            smoke_test_start_playing,
+            initial_screen,
+            None,
+            smoke_test_frames,
+            screenshot_path,
+        )
+    }
+
+    pub fn with_screenshot_and_biome(
+        smoke_test_start_playing: bool,
+        initial_screen: Option<GameScreen>,
+        smoke_biome: Option<BiomeId>,
         smoke_test_frames: Option<u32>,
         screenshot_path: Option<std::path::PathBuf>,
     ) -> Self {
@@ -154,6 +172,7 @@ impl MinigoreApp {
             last_render_stats: RenderStats::default(),
             smoke_test_start_playing,
             initial_screen,
+            smoke_biome,
             smoke_test_frames,
             screenshot_path,
             last_aim_world: Vec3::new(0.0, 0.0, 5.0),
@@ -185,9 +204,11 @@ impl MinigoreApp {
                 }
             }
 
-            // Procedural VFX and aim reticle meshes
+            // Procedural & textured VFX meshes
             renderer.upload_model(MESH_VFX_CUBE, &build_vfx_cube_model());
-            renderer.upload_model(crate::vfx::MESH_VFX_DECAL, &build_vfx_decal_model());
+            renderer.upload_model(crate::vfx::MESH_VFX_DECAL, &build_vfx_decal_model_with_tex(&root));
+            renderer.upload_model(MESH_VFX_MUZZLE, &build_vfx_muzzle_model(&root));
+            renderer.upload_model(MESH_VFX_GLOW, &build_vfx_glow_model(&root));
             renderer.upload_model(MESH_VFX_PROJECTILE, &build_vfx_projectile_model());
             renderer.upload_model(MESH_VFX_RETICLE, &build_vfx_reticle_model());
         }
@@ -272,8 +293,8 @@ impl MinigoreApp {
         self.player_anim = AnimationPlayer::new("Idle");
         self.camera.target = Vec3::ZERO;
         self.camera.desired_target = Vec3::ZERO;
-        self.camera.distance = 14.2;
-        self.camera.pitch_deg = 50.0;
+        self.camera.distance = 11.2;
+        self.camera.pitch_deg = 42.0;
         self.camera.yaw_deg = 0.0;
         self.camera.trauma = 0.0;
     }
@@ -476,9 +497,16 @@ impl GameApp for MinigoreApp {
 
         self.load_audio(&ctx.config);
 
+        if let Some(biome) = self.smoke_biome {
+            self.sim.selected_biome = biome;
+        }
         if self.smoke_test_start_playing {
-            self.start_run_and_reset_visuals(BiomeId::Forest);
+            let biome = self.smoke_biome.unwrap_or(BiomeId::Forest);
+            self.start_run_and_reset_visuals(biome);
             self.sim.spawn_benchmark_swarm(12);
+            self.sim.spawn_visual_showcase_fx();
+            let vfx_ev = self.sim.drain_vfx();
+            self.vfx.consume_events(&vfx_ev);
         } else if let Some(screen) = self.initial_screen {
             self.sim.screen = screen;
         }
@@ -660,19 +688,29 @@ impl GameApp for MinigoreApp {
             }
         }
 
-        // 4. World loot pickups (spinning & bobbing)
+        // 4. World loot pickups (spinning & bobbing) + glowing radial ground pools
         for loot in self.sim.loots() {
-            if !is_sphere_visible(&frustum, loot.pos + Vec3::Y * 0.4, 1.0) {
+            if !is_sphere_visible(&frustum, loot.pos + Vec3::Y * 0.4, 1.6) {
                 continue;
             }
+            let pulse = 0.95 + 0.14 * (loot.bob_phase * 2.2).sin();
+            let aura_tint = match loot.kind {
+                crate::types::LootKind::Medkit | crate::types::LootKind::Clover => [0.20, 0.95, 0.30, 0.85],
+                crate::types::LootKind::Coin | crate::types::LootKind::VictoryChest => [0.95, 0.72, 0.18, 0.85],
+                crate::types::LootKind::AmmoCrate => [0.22, 0.72, 0.98, 0.85],
+            };
+            let aura_mat = Mat4::from_translation(Vec3::new(loot.pos.x, 0.032, loot.pos.z))
+                * Mat4::from_scale(Vec3::splat(pulse));
+            static_instances.push((MESH_VFX_GLOW, InstanceRaw::new(aura_mat, aura_tint, 0.45)));
+
             let bob_y = 0.28 + 0.14 * loot.bob_phase.sin();
             let model = Mat4::from_translation(Vec3::new(loot.pos.x, bob_y, loot.pos.z))
                 * Mat4::from_rotation_y(loot.bob_phase * 1.35);
             let flash = match loot.kind {
-                crate::types::LootKind::VictoryChest => 0.45,
-                crate::types::LootKind::Clover => 0.30,
-                crate::types::LootKind::Coin => 0.22,
-                _ => 0.08,
+                crate::types::LootKind::VictoryChest => 0.55,
+                crate::types::LootKind::Clover => 0.45,
+                crate::types::LootKind::Coin => 0.30,
+                _ => 0.18,
             };
             static_instances.push((
                 loot.kind.mesh_id(),
@@ -710,7 +748,21 @@ impl GameApp for MinigoreApp {
             static_instances.push((mesh_id, InstanceRaw::new(model, tint, flash)));
         }
 
-        // 6. VFX decals, particles, weather motes
+        // 6. Trigger fresh muzzle flash right on smoke screenshot frame if requested
+        if let (Some(target_frames), Some(_)) = (self.smoke_test_frames, &self.screenshot_path) {
+            if ctx.time.frame_count + 1 >= u64::from(target_frames) && self.sim.screen == GameScreen::Playing {
+                let player = self.sim.player();
+                let fwd = player.aim_direction();
+                let muzzle = player.position + Vec3::Y * 0.58 + fwd * 0.85;
+                self.vfx.consume_events(&[crate::types::VfxEvent::MuzzleFlash {
+                    pos: muzzle,
+                    dir: fwd,
+                    color: [1.0, 0.72, 0.22],
+                }]);
+            }
+        }
+
+        // VFX decals, particles, weather motes
         self.vfx.collect_instances(&mut static_instances);
 
         // 7. Hero character (skinned) + grounded shadow + equipped weapon mesh + aim reticle
@@ -866,9 +918,11 @@ impl GameApp for MinigoreApp {
             .map(|(id, inst, pal)| (*id, *inst, pal))
             .collect();
 
-        let point_lights = self
-            .vfx
-            .collect_point_lights(self.sim.player(), self.sim.active_scene());
+        let point_lights = self.vfx.collect_point_lights_with_loots(
+            self.sim.player(),
+            self.sim.active_scene(),
+            self.sim.loots(),
+        );
 
         let submission = RenderSubmission {
             camera: &self.camera,

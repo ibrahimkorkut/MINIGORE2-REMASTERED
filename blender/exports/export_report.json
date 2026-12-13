@@ -1,30 +1,30 @@
 {
   "total_assets": 41,
-  "total_elapsed_sec": 16.672,
+  "total_elapsed_sec": 116.905,
   "groups": {
     "characters": {
       "count": 3,
-      "elapsed_sec": 3.09
+      "elapsed_sec": 6.58
     },
     "zombies": {
       "count": 8,
-      "elapsed_sec": 6.85
+      "elapsed_sec": 15.76
     },
     "bosses": {
       "count": 2,
-      "elapsed_sec": 1.87
+      "elapsed_sec": 6.26
     },
     "weapons": {
       "count": 11,
-      "elapsed_sec": 0.96
+      "elapsed_sec": 4.33
     },
     "props": {
       "count": 10,
-      "elapsed_sec": 0.69
+      "elapsed_sec": 5.59
     },
     "environments": {
       "count": 7,
-      "elapsed_sec": 0.93
+      "elapsed_sec": 7.59
     }
   },
   "manifest_path": "assets/asset_manifest.json",
@@ -299,9 +299,9 @@
       "lod0": "assets/bosses/boss_necromancer_lord_lod0.glb",
       "lod1": "assets/bosses/boss_necromancer_lord_lod1.glb",
       "blend": "blender/bosses/boss_necromancer_lord.blend",
-      "poly_count": 1666,
-      "poly_count_lod0": 1666,
-      "poly_count_lod1": 749,
+      "poly_count": 2370,
+      "poly_count_lod0": 2370,
+      "poly_count_lod1": 1066,
       "bones": 14,
       "animations": [
         "Idle",
@@ -573,8 +573,8 @@
       "lod0": "assets/environments/env_forest.glb",
       "lod1": null,
       "blend": "blender/environments/env_forest.blend",
-      "poly_count": 2260,
-      "poly_count_lod0": 2260,
+      "poly_count": 6100,
+      "poly_count_lod0": 6100,
       "poly_count_lod1": null,
       "bones": 0,
       "animations": []
@@ -585,8 +585,8 @@
       "lod0": "assets/environments/env_graveyard.glb",
       "lod1": null,
       "blend": "blender/environments/env_graveyard.blend",
-      "poly_count": 2260,
-      "poly_count_lod0": 2260,
+      "poly_count": 6100,
+      "poly_count_lod0": 6100,
       "poly_count_lod1": null,
       "bones": 0,
       "animations": []
@@ -633,8 +633,8 @@
       "lod0": "assets/environments/env_dark_forest.glb",
       "lod1": null,
       "blend": "blender/environments/env_dark_forest.blend",
-      "poly_count": 852,
-      "poly_count_lod0": 852,
+      "poly_count": 4692,
+      "poly_count_lod0": 4692,
       "poly_count_lod1": null,
       "bones": 0,
       "animations": []

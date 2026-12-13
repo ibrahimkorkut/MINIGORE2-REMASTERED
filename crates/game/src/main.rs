@@ -37,6 +37,7 @@ fn main() -> anyhow::Result<()> {
                 let mut screenshot_path: Option<std::path::PathBuf> = None;
                 let mut start_playing = true;
                 let mut initial_screen: Option<GameScreen> = None;
+                let mut smoke_biome: Option<BiomeId> = None;
                 let mut i = 2;
                 while i < args.len() {
                     match args[i].as_str() {
@@ -89,10 +90,31 @@ fn main() -> anyhow::Result<()> {
                             }
                             i += 2;
                         }
+                        "--biome" => {
+                            if let Some(b) = args.get(i + 1) {
+                                smoke_biome = Some(match b.as_str() {
+                                    "forest" => BiomeId::Forest,
+                                    "graveyard" => BiomeId::Graveyard,
+                                    "snow" => BiomeId::SnowyWilderness,
+                                    "desert" => BiomeId::Desert,
+                                    "village" => BiomeId::AbandonedVillage,
+                                    "dark_forest" => BiomeId::DarkForest,
+                                    "boss" => BiomeId::BossArena,
+                                    other => bail!("Unknown --biome value: {other}"),
+                                });
+                            }
+                            i += 2;
+                        }
                         _ => i += 1,
                     }
                 }
-                return run_windowed_game(Some(frames), start_playing, initial_screen, screenshot_path);
+                return run_windowed_game(
+                    Some(frames),
+                    start_playing,
+                    initial_screen,
+                    smoke_biome,
+                    screenshot_path,
+                );
             }
             "--help" | "-h" => {
                 print_usage();
@@ -104,7 +126,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    run_windowed_game(None, false, None, None)
+    run_windowed_game(None, false, None, None, None)
 }
 
 fn print_usage() {
@@ -113,13 +135,14 @@ fn print_usage() {
     println!("  minigore2_remastered                    Launch full playable game");
     println!("  minigore2_remastered --validate-assets  Validate all GLBs, LODs, clips, textures, WAVs");
     println!("  minigore2_remastered --benchmark-swarm N  Run 300-tick N-zombie simulation benchmark");
-    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--screenshot PATH]  Render N live wgpu frames and exit");
+    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--biome NAME] [--screenshot PATH]  Render N live wgpu frames and exit");
 }
 
 fn run_windowed_game(
     smoke_test_frames: Option<u32>,
     start_playing: bool,
     initial_screen: Option<GameScreen>,
+    smoke_biome: Option<BiomeId>,
     screenshot_path: Option<std::path::PathBuf>,
 ) -> anyhow::Result<()> {
     let config = EngineConfig::load_or_default(CONFIG_PATH).sanitized();
@@ -127,9 +150,10 @@ fn run_windowed_game(
         title: "Minigore 2: Zombies Remastered".to_string(),
         smoke_test_frames,
     };
-    let app = MinigoreApp::with_screenshot(
+    let app = MinigoreApp::with_screenshot_and_biome(
         start_playing,
         initial_screen,
+        smoke_biome,
         smoke_test_frames,
         screenshot_path,
     );

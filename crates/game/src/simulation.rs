@@ -701,6 +701,36 @@ impl GameSimulation {
         }
     }
 
+    /// Populates nearby loot auras, blood decals, and showcase boss for visual smoke tests.
+    pub fn spawn_visual_showcase_fx(&mut self) {
+        let med_id = self.alloc_id();
+        self.loots.push(LootEntity::new(med_id, LootKind::Medkit, Vec3::new(-4.2, 0.0, 1.4), 0));
+        let clover_id = self.alloc_id();
+        self.loots.push(LootEntity::new(clover_id, LootKind::Clover, Vec3::new(3.8, 0.0, -1.6), 0));
+        let chest_id = self.alloc_id();
+        self.loots.push(LootEntity::new(chest_id, LootKind::Coin, Vec3::new(2.2, 0.0, 1.8), 10));
+
+        let boss_id = self.alloc_id();
+        self.bosses.push(BossEntity::new(
+            boss_id,
+            crate::types::BossKind::NecromancerLord,
+            Vec3::new(-3.6, 0.0, -2.4),
+            1.0,
+        ));
+
+        for (x, z, s) in [
+            (-1.8, 1.2, 1.7),
+            (1.9, -0.8, 1.4),
+            (-0.6, -2.1, 2.0),
+            (2.8, 1.5, 1.5),
+        ] {
+            self.pending_vfx.push(VfxEvent::BloodDecal {
+                pos: Vec3::new(x, 0.0, z),
+                scale: s,
+            });
+        }
+    }
+
     // ---- Public getters for renderer / VFX / UI (Agent 9) ----
 
     #[inline]

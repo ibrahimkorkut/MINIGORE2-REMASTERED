@@ -1,10 +1,11 @@
 //! Pooled 3D particle VFX, ground blood/scorch decal ring buffer, biome weather motes,
 //! dynamic point lights (max 8), and procedural VFX meshes.
 
+use crate::loot::LootEntity;
 use crate::player::PlayerState;
-use crate::types::VfxEvent;
+use crate::types::{LootKind, VfxEvent};
 use engine_assets::{
-    Aabb, LoadedModel, MaterialData, MeshPrimitive, ModelBoundingSphere, Vertex,
+    load_texture, Aabb, LoadedModel, MaterialData, MeshPrimitive, ModelBoundingSphere, Vertex,
 };
 use engine_renderer::{InstanceRaw, PointLightGpu, MAX_POINT_LIGHTS};
 use engine_scene::{BiomeId, LoadedScene};
@@ -24,6 +25,10 @@ pub const MESH_VFX_CUBE: &str = "vfx_cube";
 pub const MESH_VFX_DECAL: &str = "vfx_decal";
 /// Mesh ID for procedural elongated diamond projectiles/tracers.
 pub const MESH_VFX_PROJECTILE: &str = "vfx_projectile";
+/// Mesh ID for starburst textured muzzle flash quads.
+pub const MESH_VFX_MUZZLE: &str = "vfx_muzzle";
+/// Mesh ID for additive glowing ground aura beneath loot drops.
+pub const MESH_VFX_GLOW: &str = "vfx_glow";
 /// Mesh ID for grounded contact shadow disc beneath characters, zombies, and barrels.
 pub const MESH_VFX_SHADOW: &str = "vfx_shadow";
 /// Mesh ID for twin-stick aiming reticle ring on the ground plane.
@@ -137,10 +142,10 @@ impl VfxSystem {
                 }
                 VfxEvent::BloodDecal { pos, scale } => {
                     self.push_decal(
-                        Vec3::new(pos.x, 0.025, pos.z),
-                        scale.clamp(0.5, 2.5),
-                        [0.48, 0.03, 0.04, 1.0],
-                        18.0,
+                        Vec3::new(pos.x, 0.028, pos.z),
+                        scale.clamp(0.55, 1.25),
+                        [0.72, 0.05, 0.05, 1.0],
+                        28.0,
                     );
                 }
                 VfxEvent::Explosion { pos, radius } => {
@@ -204,22 +209,22 @@ impl VfxSystem {
         let fwd = Vec3::new(dir.x, 0.0, dir.z).normalize_or(Vec3::Z);
         let yaw = fwd.x.atan2(fwd.z);
 
-        // Bright flash core
+        // Bright starburst muzzle flash core
         self.push_particle(Particle {
             kind: ParticleKind::MuzzleSpark,
-            mesh_id: MESH_VFX_CUBE,
-            pos: pos + fwd * 0.15,
-            vel: fwd * 2.5,
+            mesh_id: MESH_VFX_MUZZLE,
+            pos: pos + fwd * 0.35,
+            vel: fwd * 1.2,
             gravity: 0.0,
             drag: 8.0,
             yaw,
             pitch: 0.0,
-            scale_start: Vec3::new(0.28, 0.28, 0.42),
-            scale_end: Vec3::splat(0.02),
-            color: [color[0], color[1], color[2], 1.0],
-            hit_flash: 2.0,
+            scale_start: Vec3::new(1.15, 1.15, 1.35),
+            scale_end: Vec3::splat(0.35),
+            color: [1.0, (color[1] + 0.15).min(1.0), 0.35, 1.0],
+            hit_flash: 2.8,
             age: 0.0,
-            ttl: 0.065,
+            ttl: 0.085,
         });
 
         // Directional sparks
@@ -254,11 +259,11 @@ impl VfxSystem {
 
         self.push_light(TransientLight {
             pos: pos + Vec3::Y * 0.4,
-            range: 8.0,
+            range: 11.5,
             color,
-            intensity: 6.5,
+            intensity: 11.0,
             age: 0.0,
-            ttl: 0.09,
+            ttl: 0.10,
         });
     }
 
@@ -673,6 +678,17 @@ impl VfxSystem {
         player: &PlayerState,
         scene: &LoadedScene,
     ) -> Vec<PointLightGpu> {
+        self.collect_point_lights_with_loots(player, scene, &[])
+    }
+
+    /// Collects up to 8 dynamic `PointLightGpu` lights including glowing loot drops,
+    /// player Clover Rage / hero fill light, transient muzzle/explosion flashes, and lanterns.
+    pub fn collect_point_lights_with_loots(
+        &self,
+        player: &PlayerState,
+        scene: &LoadedScene,
+        loots: &[LootEntity],
+    ) -> Vec<PointLightGpu> {
         let mut out = Vec::with_capacity(MAX_POINT_LIGHTS);
 
         // 1. Transient muzzle flashes & explosion lights (newest / brightest first).
@@ -682,7 +698,7 @@ impl VfxSystem {
             let ib = (1.0 - b.age / b.ttl.max(1e-4)) * b.intensity;
             ib.total_cmp(&ia)
         });
-        for l in sorted_transient.into_iter().take(4) {
+        for l in sorted_transient.into_iter().take(3) {
             let frac = (1.0 - l.age / l.ttl.max(1e-4)).clamp(0.0, 1.0);
             let intensity = l.intensity * frac;
             if intensity > 0.05 {
@@ -690,30 +706,52 @@ impl VfxSystem {
             }
         }
 
-        // 2. Player Clover Rage aura (or subtle hero fill light in dark biomes).
+        // 2. Player Clover Rage aura or warm hero spotlight in combat.
         if out.len() < MAX_POINT_LIGHTS {
             if player.is_raging() {
                 let pulse = 1.0 + (player.rage_active_timer * 10.0).sin() * 0.18;
                 out.push(PointLightGpu::new(
                     player.position + Vec3::Y * 1.4,
-                    11.0,
+                    11.5,
                     [1.0, 0.28, 0.12],
-                    5.5 * pulse,
+                    6.5 * pulse,
                 ));
-            } else if matches!(
-                scene.biome.id,
-                BiomeId::Graveyard | BiomeId::DarkForest | BiomeId::BossArena
-            ) {
+            } else {
+                let is_dark = matches!(
+                    scene.biome.id,
+                    BiomeId::Graveyard | BiomeId::DarkForest | BiomeId::BossArena
+                );
                 out.push(PointLightGpu::new(
-                    player.position + Vec3::Y * 1.6,
-                    9.5,
-                    [0.95, 0.85, 0.65],
-                    2.1,
+                    player.position + Vec3::Y * 2.2,
+                    if is_dark { 11.0 } else { 8.0 },
+                    [1.0, 0.88, 0.68],
+                    if is_dark { 3.4 } else { 1.3 },
                 ));
             }
         }
 
-        // 3. Nearest lantern posts (`prop_lantern_post`) in the arena.
+        // 3. Up to 2 glowing world loot drop point lights nearest player.
+        if out.len() < MAX_POINT_LIGHTS && !loots.is_empty() {
+            let mut near_loots: Vec<(f32, &LootEntity)> = loots
+                .iter()
+                .map(|l| (l.pos.distance_squared(player.position), l))
+                .filter(|(d2, _)| *d2 <= 22.0 * 22.0)
+                .collect();
+            near_loots.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for (_, l) in near_loots.into_iter().take(2) {
+                if out.len() >= MAX_POINT_LIGHTS {
+                    break;
+                }
+                let col = match l.kind {
+                    LootKind::Medkit | LootKind::Clover => [0.18, 1.0, 0.35],
+                    LootKind::Coin | LootKind::VictoryChest => [1.0, 0.82, 0.22],
+                    LootKind::AmmoCrate => [0.25, 0.85, 1.0],
+                };
+                out.push(PointLightGpu::new(l.pos + Vec3::Y * 0.55, 6.8, col, 4.8));
+            }
+        }
+
+        // 4. Nearest lantern posts (`prop_lantern_post`) in the arena.
         if out.len() < MAX_POINT_LIGHTS {
             let mut lanterns: Vec<(f32, Vec3)> = scene
                 .props
@@ -799,49 +837,30 @@ pub fn build_vfx_cube_model() -> LoadedModel {
     }
 }
 
-/// Builds a procedural 10-sided flat disk `LoadedModel` for `"vfx_decal"` ground splatters.
+/// Builds a flat square decal `LoadedModel` for `"vfx_decal"` ground blood splatters.
 pub fn build_vfx_decal_model() -> LoadedModel {
-    const SEGMENTS: usize = 10;
-    let mut vertices = Vec::with_capacity(SEGMENTS + 1);
-    let mut indices = Vec::with_capacity(SEGMENTS * 3);
+    build_vfx_decal_model_with_tex(std::path::Path::new("."))
+}
 
-    vertices.push(Vertex {
-        position: [0.0, 0.0, 0.0],
-        normal: [0.0, 1.0, 0.0],
-        uv: [0.5, 0.5],
-        joints: [0; 4],
-        weights: [1.0, 0.0, 0.0, 0.0],
-    });
-
-    for i in 0..SEGMENTS {
-        let angle = (i as f32 / SEGMENTS as f32) * std::f32::consts::TAU;
-        let (s, c) = angle.sin_cos();
-        // Slight organic irregularity on radius for blood/scorch feel.
-        let r = if i % 2 == 0 { 0.52 } else { 0.43 };
-        let x = c * r;
-        let z = s * r;
-        vertices.push(Vertex {
-            position: [x, 0.0, z],
-            normal: [0.0, 1.0, 0.0],
-            uv: [0.5 + x, 0.5 + z],
-            joints: [0; 4],
-            weights: [1.0, 0.0, 0.0, 0.0],
-        });
-    }
-
-    for i in 0..SEGMENTS {
-        let next = (i + 1) % SEGMENTS;
-        // CCW winding looking from +Y downward: (0, next+1, i+1)
-        indices.extend_from_slice(&[0, (next + 1) as u32, (i + 1) as u32]);
-    }
+/// Builds `"vfx_decal"` textured with `assets/textures/vfx_blood_splat.png`.
+pub fn build_vfx_decal_model_with_tex(tex_root: &std::path::Path) -> LoadedModel {
+    let half = 0.65f32;
+    let vertices = vec![
+        Vertex { position: [-half, 0.0, -half], normal: [0.0, 1.0, 0.0], uv: [0.0, 0.0], joints: [0; 4], weights: [1.0, 0.0, 0.0, 0.0] },
+        Vertex { position: [half, 0.0, -half], normal: [0.0, 1.0, 0.0], uv: [1.0, 0.0], joints: [0; 4], weights: [1.0, 0.0, 0.0, 0.0] },
+        Vertex { position: [half, 0.0, half], normal: [0.0, 1.0, 0.0], uv: [1.0, 1.0], joints: [0; 4], weights: [1.0, 0.0, 0.0, 0.0] },
+        Vertex { position: [-half, 0.0, half], normal: [0.0, 1.0, 0.0], uv: [0.0, 1.0], joints: [0; 4], weights: [1.0, 0.0, 0.0, 0.0] },
+    ];
+    let indices = vec![0, 2, 1, 0, 3, 2];
+    let tex = load_texture(tex_root.join("assets/textures/vfx_blood_splat.png")).ok();
 
     let aabb = Aabb {
-        min: Vec3::new(-0.52, 0.0, -0.52),
-        max: Vec3::new(0.52, 0.0, 0.52),
+        min: Vec3::new(-half, 0.0, -half),
+        max: Vec3::new(half, 0.0, half),
     };
     let bounding_sphere = ModelBoundingSphere {
         center: Vec3::ZERO,
-        radius: 0.52,
+        radius: half * 1.414,
     };
 
     LoadedModel {
@@ -851,7 +870,87 @@ pub fn build_vfx_decal_model() -> LoadedModel {
             indices,
             material: MaterialData {
                 name: Some("vfx_decal_mat".to_string()),
-                roughness_factor: 0.3,
+                roughness_factor: 0.25,
+                base_color_texture: tex,
+                ..Default::default()
+            },
+            aabb,
+            bounding_sphere,
+        }],
+        skeleton: None,
+        aabb,
+        bounding_sphere,
+    }
+}
+
+/// Builds a double-sided crossed starburst quad `LoadedModel` for `"vfx_muzzle"`.
+pub fn build_vfx_muzzle_model(tex_root: &std::path::Path) -> LoadedModel {
+    let mut vertices = Vec::with_capacity(16);
+    let mut indices = Vec::with_capacity(24);
+    let h = 0.52f32;
+    let l = 1.05f32;
+
+    // Quad 1 (XZ plane, visible top & bottom) + Quad 2 (tilted ~38 deg)
+    let tilt = 0.62f32;
+    let quads = [
+        ([-h, 0.0, -0.15], [h, 0.0, -0.15], [h, 0.0, l], [-h, 0.0, l], [0.0, 1.0, 0.0]),
+        ([-h, -h * tilt, -0.15], [h, h * tilt, -0.15], [h, h * tilt, l], [-h, -h * tilt, l], [0.0, 0.8, 0.6]),
+    ];
+    for (p0, p1, p2, p3, n) in quads {
+        let base = vertices.len() as u32;
+        for (p, uv) in [(p0, [0.0, 0.0]), (p1, [1.0, 0.0]), (p2, [1.0, 1.0]), (p3, [0.0, 1.0])] {
+            vertices.push(Vertex { position: p, normal: n, uv, joints: [0; 4], weights: [1.0, 0.0, 0.0, 0.0] });
+        }
+        indices.extend_from_slice(&[base, base + 2, base + 1, base, base + 3, base + 2]);
+        indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+    let tex = load_texture(tex_root.join("assets/textures/vfx_muzzle_flash.png")).ok();
+    let aabb = Aabb { min: Vec3::new(-h, -h, -0.2), max: Vec3::new(h, h, l) };
+    let bounding_sphere = ModelBoundingSphere { center: Vec3::new(0.0, 0.0, l * 0.5), radius: l };
+    LoadedModel {
+        name: MESH_VFX_MUZZLE.to_string(),
+        primitives: vec![MeshPrimitive {
+            vertices,
+            indices,
+            material: MaterialData {
+                name: Some("vfx_muzzle_mat".to_string()),
+                emissive_factor: [3.2, 1.7, 0.45],
+                roughness_factor: 1.0,
+                base_color_texture: tex,
+                ..Default::default()
+            },
+            aabb,
+            bounding_sphere,
+        }],
+        skeleton: None,
+        aabb,
+        bounding_sphere,
+    }
+}
+
+/// Builds a glowing radial ground aura quad `LoadedModel` for `"vfx_glow"`.
+pub fn build_vfx_glow_model(tex_root: &std::path::Path) -> LoadedModel {
+    let half = 0.62f32;
+    let vertices = vec![
+        Vertex { position: [-half, 0.0, -half], normal: [0.0, 1.0, 0.0], uv: [0.0, 0.0], joints: [0; 4], weights: [1.0, 0.0, 0.0, 0.0] },
+        Vertex { position: [half, 0.0, -half], normal: [0.0, 1.0, 0.0], uv: [1.0, 0.0], joints: [0; 4], weights: [1.0, 0.0, 0.0, 0.0] },
+        Vertex { position: [half, 0.0, half], normal: [0.0, 1.0, 0.0], uv: [1.0, 1.0], joints: [0; 4], weights: [1.0, 0.0, 0.0, 0.0] },
+        Vertex { position: [-half, 0.0, half], normal: [0.0, 1.0, 0.0], uv: [0.0, 1.0], joints: [0; 4], weights: [1.0, 0.0, 0.0, 0.0] },
+    ];
+    let indices = vec![0, 2, 1, 0, 3, 2];
+    let tex = load_texture(tex_root.join("assets/textures/vfx_glow_green.png")).ok();
+    let aabb = Aabb { min: Vec3::new(-half, 0.0, -half), max: Vec3::new(half, 0.0, half) };
+    let bounding_sphere = ModelBoundingSphere { center: Vec3::ZERO, radius: half * 1.414 };
+    LoadedModel {
+        name: MESH_VFX_GLOW.to_string(),
+        primitives: vec![MeshPrimitive {
+            vertices,
+            indices,
+            material: MaterialData {
+                name: Some("vfx_glow_mat".to_string()),
+                emissive_factor: [0.55, 1.15, 0.55],
+                roughness_factor: 1.0,
+                base_color_texture: tex,
                 ..Default::default()
             },
             aabb,

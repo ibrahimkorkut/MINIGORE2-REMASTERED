@@ -1192,7 +1192,69 @@ fn draw_credits(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAc
         });
 }
 
+fn draw_atmosphere_overlay(ctx: &egui::Context, sim: &GameSimulation) {
+    let biome = sim.active_scene().biome.id;
+    let is_night = matches!(biome, BiomeId::DarkForest | BiomeId::Graveyard);
+    let has_rain = is_night || biome == BiomeId::Forest;
+    if !has_rain {
+        return;
+    }
+
+    let rect = ctx.screen_rect();
+    let t = ctx.input(|i| i.time as f32);
+    let painter = ctx.layer_painter(egui::LayerId::background());
+
+    // Slanted cinematic rain streaks behind HUD
+    let count = if is_night { 90 } else { 36 };
+    let alpha = if is_night { 64 } else { 32 };
+    let streak_col = Color32::from_rgba_unmultiplied(195, 222, 245, alpha);
+    for idx in 0..count {
+        let seed_x = ((idx as f32 * 0.618_034) % 1.0) * (rect.width() + 180.0) - 90.0;
+        let speed = 520.0 + (idx % 5) as f32 * 70.0;
+        let y_cycle = rect.height() + 140.0;
+        let y0 = (((idx as f32 * 97.3) + t * speed) % y_cycle) - 70.0;
+        let x0 = seed_x + (y0 * 0.14);
+        let len = if is_night { 46.0 + (idx % 4) as f32 * 14.0 } else { 34.0 };
+        painter.line_segment(
+            [Pos2::new(x0, y0), Pos2::new(x0 - len * 0.16, y0 + len)],
+            Stroke::new(if idx % 3 == 0 { 1.4_f32 } else { 1.0_f32 }, streak_col),
+        );
+    }
+
+    // Foreground framing silhouettes in night biomes (dead branches bottom-right + dark lower rim fence)
+    if is_night {
+        let sil = Color32::from_rgba_unmultiplied(10, 11, 13, 215);
+        let w = rect.width();
+        let h = rect.height();
+        // Bottom fence rail + posts silhouette framing bottom-left
+        painter.line_segment(
+            [Pos2::new(0.0, h - 22.0), Pos2::new(w * 0.28, h - 4.0)],
+            Stroke::new(3.5_f32, sil),
+        );
+        for px in [0.04, 0.11, 0.19] {
+            let x = w * px;
+            let y_top = h - 54.0 + px * 50.0;
+            painter.line_segment([Pos2::new(x, h), Pos2::new(x, y_top)], Stroke::new(5.5_f32, sil));
+        }
+        // Dead tree trunk & gnarled branches framing right-bottom corner
+        let trunk_base = Pos2::new(w - 92.0, h + 6.0);
+        let fork = Pos2::new(w - 102.0, h - 135.0);
+        painter.line_segment([trunk_base, fork], Stroke::new(14.0_f32, sil));
+        painter.line_segment([fork, Pos2::new(w - 168.0, h - 228.0)], Stroke::new(7.5_f32, sil));
+        painter.line_segment(
+            [Pos2::new(w - 136.0, h - 184.0), Pos2::new(w - 188.0, h - 196.0)],
+            Stroke::new(4.2_f32, sil),
+        );
+        painter.line_segment([fork, Pos2::new(w - 42.0, h - 236.0)], Stroke::new(6.8_f32, sil));
+        painter.line_segment(
+            [Pos2::new(w - 70.0, h - 188.0), Pos2::new(w - 20.0, h - 210.0)],
+            Stroke::new(4.0_f32, sil),
+        );
+    }
+}
+
 fn draw_playing_hud(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAction) {
+    draw_atmosphere_overlay(ctx, sim);
     let player = sim.player();
     let mission = sim.mission();
     let combo = sim.combo();

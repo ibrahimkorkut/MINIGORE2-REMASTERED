@@ -261,7 +261,7 @@ fn sample_cascade_pcf(world_pos: vec3<f32>, n_dot_l: f32, cam_dist: f32) -> f32 
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let tex_sample = textureSample(albedo_tex, albedo_sampler, in.uv);
     let base = tex_sample * material.base_color * in.tint;
-    if (base.a < 0.05) {
+    if (base.a < 0.14) {
         discard;
     }
 
@@ -480,7 +480,7 @@ fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
     // Subtle edge vignette
     let centered = in.uv * 2.0 - vec2<f32>(1.0);
     let dist_sq = dot(centered, centered);
-    let vignette = 1.0 - clamp(dist_sq * comp.grade_params.z, 0.0, 0.45);
+    let vignette = 1.0 - clamp(dist_sq * comp.grade_params.z, 0.0, 0.62);
     ldr *= vignette;
 
     // Only encode sRGB manually if the swapchain surface is non-sRGB

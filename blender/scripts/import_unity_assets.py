@@ -89,7 +89,57 @@ def sync_terrain_and_prop_textures():
             img.file_format = "PNG"
             img.save()
         copied += 1
-    print(f"Synced {copied} authentic Minigore 2 terrain/prop textures.")
+    vfx_mappings = [
+        ("Blood01.png", "vfx_blood_splat.png", 256, "alpha"),
+        ("MuzzleFlashMachineGun01.png", "vfx_muzzle_flash.png", 256, "alpha"),
+        ("GlowAdditiveGreen.png", "vfx_glow_green.png", 256, "additive"),
+        ("GlowAdditiveOrange.png", "vfx_glow_orange.png", 256, "additive"),
+        ("NightBush01.png", "night_bush.png", 512, "opaque_dark_green"),
+        ("Bush02.png", "bush_foliage.png", 512, "opaque_green"),
+    ]
+    for src_name, dst_name, target_size, mode in vfx_mappings:
+        src_path = os.path.join(tex_src, src_name)
+        if not os.path.exists(src_path):
+            continue
+        cl.reset_scene()
+        img = bpy.data.images.load(os.path.abspath(src_path), check_existing=False)
+        img.alpha_mode = "STRAIGHT"
+        if img.size[0] != target_size or img.size[1] != target_size:
+            img.scale(target_size, target_size)
+        pix = list(img.pixels[:])
+        if mode == "additive":
+            for i in range(0, len(pix), 4):
+                r, g, b = pix[i], pix[i + 1], pix[i + 2]
+                lum = max(r, g, b)
+                a = min(1.0, lum * 2.2)
+                if a > 0.01:
+                    pix[i] = min(1.0, r / max(lum, 0.01) * 0.95 + 0.15)
+                    pix[i + 1] = min(1.0, g / max(lum, 0.01) * 0.95 + 0.15)
+                    pix[i + 2] = min(1.0, b / max(lum, 0.01) * 0.95 + 0.10)
+                pix[i + 3] = a
+            img.pixels[:] = pix
+        elif mode.startswith("opaque_"):
+            bg = (0.05, 0.14, 0.06) if mode == "opaque_dark_green" else (0.10, 0.28, 0.08)
+            for i in range(0, len(pix), 4):
+                a = pix[i + 3]
+                pix[i] = pix[i] * a + bg[0] * (1.0 - a)
+                pix[i + 1] = pix[i + 1] * a + bg[1] * (1.0 - a)
+                pix[i + 2] = pix[i + 2] * a + bg[2] * (1.0 - a)
+                pix[i + 3] = 1.0
+            img.pixels[:] = pix
+        out_dirs = (
+            [os.path.join(cl.ASSETS_DIR, "textures")]
+            if dst_name.startswith("vfx_")
+            else [cl.TEXTURES_DIR, os.path.join(cl.ASSETS_DIR, "textures")]
+        )
+        for out_dir in out_dirs:
+            out_path = os.path.join(out_dir, dst_name)
+            img.filepath_raw = out_path
+            img.file_format = "PNG"
+            img.save()
+        copied += 1
+
+    print(f"Synced {copied} authentic Minigore 2 terrain/prop/VFX textures.")
 
 
 def _unity_tex_to_packed_image(tex_path):
@@ -471,7 +521,7 @@ def build_blender_mesh_object(name, parsed_mesh, xform_mat, mat_list):
             f = bm.faces.new((b_verts[tri_idx[0]], b_verts[tri_idx[1]], b_verts[tri_idx[2]]))
         except ValueError:
             continue
-        f.smooth = False
+        f.smooth = True
         f.material_index = min(sm_idx, max(0, len(mat_list) - 1))
         for loop, vi in zip(f.loops, tri_idx):
             u, v = uvs[vi]
@@ -728,8 +778,15 @@ def import_single_mesh_prop(
     return entry
 
 
-def build_unity_arena_env(name, albedo_png, has_fence=True, rock_tex="stone_cliff.png", top_tex=None):
-    """Build a navigable 60x60m arena with 1:1 UV-mapped Minigore 2 painted terrain texture."""
+def build_unity_arena_env(
+    name,
+    albedo_png,
+    has_fence=True,
+    rock_tex="stone_cliff.png",
+    top_tex=None,
+    bush_tex=None,
+):
+    """Build a navigable 60x60m arena with 1:1 UV-mapped Minigore 2 terrain, bushes, and cliffs."""
     cl.reset_scene()
     m_ground = cl.make_textured_material(f"{name}_Ground", albedo_png, roughness=0.86)
     m_plank = cl.make_textured_material(f"{name}_Plank", "wood_plank.png", roughness=0.74)
@@ -752,6 +809,49 @@ def build_unity_arena_env(name, albedo_png, has_fence=True, rock_tex="stone_clif
     bm.free()
 
     objs = [ground]
+    if bush_tex is not None:
+        m_bush = cl.make_textured_material(f"{name}_Bush", bush_tex, roughness=0.78)
+        for i in range(16):
+            ang = i * (2.0 * math.pi / 16.0) + (0.14 if i % 2 == 0 else -0.10)
+            rad = 17.5 + (i % 3) * 2.6
+            bx = rad * math.cos(ang)
+            by = rad * math.sin(ang)
+            objs.append(
+                cl.add_sphere(
+                    f"BushMain_{i}",
+                    radius=1.25 + (i % 2) * 0.25,
+                    subdivisions=2,
+                    location=(bx, by, 0.72),
+                    scale=(1.2, 1.1, 0.88),
+                    material=m_bush,
+                    uv_scale=0.6,
+                    smooth=True,
+                )
+            )
+            objs.append(
+                cl.add_sphere(
+                    f"BushSideA_{i}",
+                    radius=0.88,
+                    subdivisions=2,
+                    location=(bx + math.cos(ang + 1.1) * 1.05, by + math.sin(ang + 1.1) * 1.05, 0.52),
+                    scale=(1.05, 1.0, 0.85),
+                    material=m_bush,
+                    uv_scale=0.65,
+                    smooth=True,
+                )
+            )
+            objs.append(
+                cl.add_sphere(
+                    f"BushSideB_{i}",
+                    radius=0.78,
+                    subdivisions=2,
+                    location=(bx + math.cos(ang - 1.2) * 0.95, by + math.sin(ang - 1.2) * 0.95, 0.48),
+                    scale=(1.0, 1.05, 0.85),
+                    material=m_bush,
+                    uv_scale=0.65,
+                    smooth=True,
+                )
+            )
     if has_fence:
         build_environments._add_fence_ring(objs, 16, 25.0, m_plank, skip_quadrant=False)
     build_environments._add_perimeter_cliffs(objs, 18, 28.0, 2.5, 3.4, m_cliff, top_mat=m_top, uv_scale=0.45)
@@ -816,7 +916,7 @@ def main():
     gt = time.time()
     bosses = [
         import_rigged_character("boss_lumberjack_titan", "bosses", "Models/LumberjackGiant1st/LumberjackGiant1st.prefab", 3.10, "boss", guids),
-        import_rigged_character("boss_necromancer_lord", "bosses", "Models/GrimReaper1st/GrimReaper1st.prefab", 3.00, "boss", guids),
+        import_rigged_character("boss_necromancer_lord", "bosses", "Models/MetusalemCarryingJenny/MetusalemCarryingJenny.prefab", 3.25, "boss", guids),
     ]
     _run_group("bosses", bosses)
     groups["bosses"]["elapsed_sec"] = round(time.time() - gt, 2)
@@ -859,12 +959,12 @@ def main():
     # 6. Environments (5 authentic 1:1 Minigore 2 ground maps + 2 themed arenas)
     gt = time.time()
     envs = [
-        build_unity_arena_env("env_forest", "forest_albedo.png", has_fence=True),
-        build_unity_arena_env("env_graveyard", "graveyard_albedo.png", has_fence=True, rock_tex="cobble_stone.png"),
+        build_unity_arena_env("env_forest", "forest_albedo.png", has_fence=True, bush_tex="bush_foliage.png"),
+        build_unity_arena_env("env_graveyard", "graveyard_albedo.png", has_fence=True, rock_tex="cobble_stone.png", bush_tex="night_bush.png"),
         build_unity_arena_env("env_snowy_wilderness", "snowy_wilderness_albedo.png", has_fence=False, top_tex="snowy_wilderness_albedo.png"),
         build_unity_arena_env("env_desert", "desert_albedo.png", has_fence=True, rock_tex="cobble_stone.png"),
         build_environments.build_env_abandoned_village(),
-        build_unity_arena_env("env_dark_forest", "dark_forest_albedo.png", has_fence=False),
+        build_unity_arena_env("env_dark_forest", "dark_forest_albedo.png", has_fence=False, bush_tex="night_bush.png"),
         build_environments.build_env_boss_arena(),
     ]
     _run_group("environments", envs)
