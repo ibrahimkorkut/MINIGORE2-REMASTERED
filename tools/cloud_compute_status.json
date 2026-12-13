@@ -1,0 +1,29 @@
+{
+  "timestamp_utc": "2026-12-13T13:42:54.693641+00:00",
+  "dry_run": true,
+  "host": {
+    "system": "Windows",
+    "release": "11",
+    "machine": "AMD64",
+    "python": "3.13.15",
+    "cpu_count": 6
+  },
+  "cloud_clis": {
+    "colab": {
+      "installed": true,
+      "binary": "C:\\Users\\ibrahim\\.local\\bin\\colab.EXE",
+      "version_output": "Usage: colab.EXE [OPTIONS] COMMAND [ARGS]...\nTry 'colab.EXE -h' for help.\n\u250c\u2500 Error \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2510\n\u2502 No such option: --version                                                   \u2502\n\u2514\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2518"
+    },
+    "kaggle": {
+      "installed": true,
+      "binary": "C:\\Users\\ibrahim\\.local\\bin\\kaggle.EXE",
+      "version_output": "Kaggle CLI 2.2.5"
+    }
+  },
+  "local_gpu": {
+    "available": false,
+    "gpus": []
+  },
+  "recommended_mode": "cloud_notebook",
+  "notebook_directory": "notebooks/"
+}

@@ -1,0 +1,848 @@
+"""Shared Blender 5.2 procedural modeling, rigging, UV, animation, and GLB export helpers
+for Minigore 2: Zombies Remastered.
+"""
+
+import math
+import os
+import bpy
+import bmesh
+from mathutils import Euler, Matrix, Vector
+
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+ASSETS_DIR = os.path.join(PROJECT_ROOT, "assets")
+BLENDER_DIR = os.path.join(PROJECT_ROOT, "blender")
+EXPORTS_DIR = os.path.join(BLENDER_DIR, "exports")
+PREVIEWS_DIR = os.path.join(EXPORTS_DIR, "previews")
+
+HUMANOID_BONE_NAMES = [
+    "Root",
+    "Pelvis",
+    "Spine",
+    "Chest",
+    "Head",
+    "Arm_L",
+    "Forearm_L",
+    "Arm_R",
+    "Forearm_R",
+    "WeaponSocket",
+    "Thigh_L",
+    "Shin_L",
+    "Thigh_R",
+    "Shin_R",
+]
+
+STANDARD_ANIMATIONS = [
+    "Idle",
+    "Walk",
+    "Run",
+    "Shoot",
+    "Reload",
+    "Attack",
+    "Hit",
+    "Death",
+    "Special",
+]
+
+
+def ensure_dir(path):
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def rel_asset_path(abs_path):
+    return os.path.relpath(abs_path, PROJECT_ROOT).replace("\\", "/")
+
+
+def reset_scene():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    if scene.world is None:
+        world = bpy.data.worlds.new("World")
+        scene.world = world
+    return scene
+
+
+def make_material(
+    name,
+    base_color,
+    metallic=0.0,
+    roughness=0.6,
+    emission=(0.0, 0.0, 0.0),
+    emission_strength=0.0,
+):
+    """Create or reuse a Principled BSDF material verified for Blender 5.2."""
+    mat = bpy.data.materials.get(name)
+    if mat is None:
+        mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+
+    if len(base_color) == 3:
+        rgba = (float(base_color[0]), float(base_color[1]), float(base_color[2]), 1.0)
+    else:
+        rgba = tuple(float(c) for c in base_color)
+    bsdf.inputs["Base Color"].default_value = rgba
+    bsdf.inputs["Metallic"].default_value = float(metallic)
+    bsdf.inputs["Roughness"].default_value = float(roughness)
+
+    if len(emission) == 3:
+        em_rgba = (float(emission[0]), float(emission[1]), float(emission[2]), 1.0)
+    else:
+        em_rgba = tuple(float(c) for c in emission)
+    bsdf.inputs["Emission Color"].default_value = em_rgba
+    bsdf.inputs["Emission Strength"].default_value = float(emission_strength)
+    return mat
+
+
+def apply_box_uv(bm, scale=1.0):
+    """Assign deterministic box-projected UVs directly in bmesh (headless-safe)."""
+    uv_layer = bm.loops.layers.uv.verify()
+    bm.faces.ensure_lookup_table()
+    for face in bm.faces:
+        n = face.normal
+        ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+        for loop in face.loops:
+            co = loop.vert.co
+            if az >= ax and az >= ay:
+                u, v = co.x * scale, co.y * scale
+            elif ax >= ay and ax >= az:
+                u, v = co.y * scale, co.z * scale
+            else:
+                u, v = co.x * scale, co.z * scale
+            loop[uv_layer].uv = (u * 0.5 + 0.5, v * 0.5 + 0.5)
+
+
+def _finalize_bmesh_object(
+    name,
+    bm,
+    location=(0.0, 0.0, 0.0),
+    rotation=(0.0, 0.0, 0.0),
+    material=None,
+    collection=None,
+    uv_scale=1.0,
+    smooth=True,
+):
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    apply_box_uv(bm, scale=uv_scale)
+
+    mesh = bpy.data.meshes.new(name + "_MeshData")
+    bm.to_mesh(mesh)
+    bm.free()
+
+    if smooth:
+        for poly in mesh.polygons:
+            poly.use_smooth = True
+
+    obj = bpy.data.objects.new(name, mesh)
+    target_col = collection if collection is not None else bpy.context.scene.collection
+    target_col.objects.link(obj)
+
+    obj.location = Vector(location)
+    obj.rotation_euler = Euler(rotation, "XYZ")
+
+    if material is not None:
+        obj.data.materials.append(material)
+
+    return obj
+
+
+def _safe_bevel(bm, bevel_width, segments=2):
+    if bevel_width <= 0.0 or len(bm.edges) == 0:
+        return
+    min_len = min((e.calc_length() for e in bm.edges), default=0.0)
+    clamped = min(float(bevel_width), min_len * 0.35)
+    if clamped <= 1e-5:
+        return
+    bmesh.ops.bevel(
+        bm,
+        geom=list(bm.edges),
+        offset=clamped,
+        segments=max(1, int(segments)),
+        affect="EDGES",
+        clamp_overlap=True,
+    )
+
+
+def add_box(
+    name,
+    size=(1.0, 1.0, 1.0),
+    location=(0.0, 0.0, 0.0),
+    rotation=(0.0, 0.0, 0.0),
+    bevel=0.03,
+    bevel_segments=2,
+    material=None,
+    collection=None,
+    uv_scale=1.0,
+    smooth=True,
+    rot=None,
+):
+    if rot is not None:
+        rotation = rot
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    sx, sy, sz = float(size[0]), float(size[1]), float(size[2])
+    bmesh.ops.scale(bm, vec=(sx, sy, sz), verts=bm.verts)
+    _safe_bevel(bm, bevel, bevel_segments)
+    return _finalize_bmesh_object(
+        name,
+        bm,
+        location=location,
+        rotation=rotation,
+        material=material,
+        collection=collection,
+        uv_scale=uv_scale,
+        smooth=smooth,
+    )
+
+
+def add_cylinder(
+    name,
+    radius=0.5,
+    depth=1.0,
+    segments=12,
+    location=(0.0, 0.0, 0.0),
+    rotation=(0.0, 0.0, 0.0),
+    bevel=0.015,
+    bevel_segments=1,
+    material=None,
+    collection=None,
+    uv_scale=1.0,
+    smooth=True,
+    rot=None,
+):
+    if rot is not None:
+        rotation = rot
+    bm = bmesh.new()
+    bmesh.ops.create_cone(
+        bm,
+        cap_ends=True,
+        cap_tris=False,
+        segments=max(5, int(segments)),
+        radius1=float(radius),
+        radius2=float(radius),
+        depth=float(depth),
+    )
+    _safe_bevel(bm, bevel, bevel_segments)
+    return _finalize_bmesh_object(
+        name,
+        bm,
+        location=location,
+        rotation=rotation,
+        material=material,
+        collection=collection,
+        uv_scale=uv_scale,
+        smooth=smooth,
+    )
+
+
+def add_cone(
+    name,
+    radius1=0.5,
+    radius2=0.0,
+    depth=1.0,
+    segments=12,
+    location=(0.0, 0.0, 0.0),
+    rotation=(0.0, 0.0, 0.0),
+    bevel=0.0,
+    material=None,
+    collection=None,
+    uv_scale=1.0,
+    smooth=True,
+    rot=None,
+):
+    if rot is not None:
+        rotation = rot
+    bm = bmesh.new()
+    bmesh.ops.create_cone(
+        bm,
+        cap_ends=True,
+        cap_tris=False,
+        segments=max(5, int(segments)),
+        radius1=float(radius1),
+        radius2=float(radius2),
+        depth=float(depth),
+    )
+    if bevel > 0.0:
+        _safe_bevel(bm, bevel, 1)
+    return _finalize_bmesh_object(
+        name,
+        bm,
+        location=location,
+        rotation=rotation,
+        material=material,
+        collection=collection,
+        uv_scale=uv_scale,
+        smooth=smooth,
+    )
+
+
+def add_sphere(
+    name,
+    radius=0.5,
+    subdivisions=2,
+    location=(0.0, 0.0, 0.0),
+    rotation=(0.0, 0.0, 0.0),
+    scale=(1.0, 1.0, 1.0),
+    material=None,
+    collection=None,
+    uv_scale=1.0,
+    smooth=True,
+    rot=None,
+):
+    if rot is not None:
+        rotation = rot
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=max(1, int(subdivisions)), radius=float(radius))
+    if tuple(scale) != (1.0, 1.0, 1.0):
+        bmesh.ops.scale(bm, vec=scale, verts=bm.verts)
+    return _finalize_bmesh_object(
+        name,
+        bm,
+        location=location,
+        rotation=rotation,
+        material=material,
+        collection=collection,
+        uv_scale=uv_scale,
+        smooth=smooth,
+    )
+
+
+def add_capsule(
+    name,
+    radius=0.25,
+    depth=0.8,
+    segments=12,
+    location=(0.0, 0.0, 0.0),
+    rotation=(0.0, 0.0, 0.0),
+    material=None,
+    collection=None,
+    uv_scale=1.0,
+    smooth=True,
+    rot=None,
+):
+    if rot is not None:
+        rotation = rot
+    bm = bmesh.new()
+    cyl_depth = max(0.02, float(depth) - 2.0 * float(radius))
+    bmesh.ops.create_cone(
+        bm,
+        cap_ends=False,
+        cap_tris=False,
+        segments=max(6, int(segments)),
+        radius1=float(radius),
+        radius2=float(radius),
+        depth=cyl_depth,
+    )
+    for sign in (-1.0, 1.0):
+        cap = bmesh.new()
+        bmesh.ops.create_uvsphere(
+            cap, u_segments=max(6, int(segments)), v_segments=8, radius=float(radius)
+        )
+        bmesh.ops.translate(cap, verts=cap.verts, vec=(0.0, 0.0, sign * cyl_depth * 0.5))
+        tmp_mesh = bpy.data.meshes.new("_cap_tmp")
+        cap.to_mesh(tmp_mesh)
+        cap.free()
+        bm.from_mesh(tmp_mesh)
+        bpy.data.meshes.remove(tmp_mesh)
+
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
+    return _finalize_bmesh_object(
+        name,
+        bm,
+        location=location,
+        rotation=rotation,
+        material=material,
+        collection=collection,
+        uv_scale=uv_scale,
+        smooth=smooth,
+    )
+
+
+def build_humanoid_armature(name, scale=1.0, width_scale=1.0, height_scale=1.0):
+    """Build a 14-bone stylized humanoid/creature armature (<= 16 bones)."""
+    sx = float(scale) * float(width_scale)
+    sy = float(scale) * float(width_scale)
+    sz = float(scale) * float(height_scale)
+
+    def v(x, y, z):
+        return Vector((x * sx, y * sy, z * sz))
+
+    arm_data = bpy.data.armatures.new(name + "_ArmData")
+    arm_obj = bpy.data.objects.new(name + "_Armature", arm_data)
+    bpy.context.scene.collection.objects.link(arm_obj)
+    bpy.context.view_layer.objects.active = arm_obj
+    bpy.ops.object.mode_set(mode="EDIT")
+
+    bone_specs = [
+        ("Root", None, (0.0, 0.0, 0.0), (0.0, 0.0, 0.25)),
+        ("Pelvis", "Root", (0.0, 0.0, 0.72), (0.0, 0.0, 0.90)),
+        ("Spine", "Pelvis", (0.0, 0.0, 0.90), (0.0, 0.0, 1.12)),
+        ("Chest", "Spine", (0.0, 0.0, 1.12), (0.0, 0.0, 1.44)),
+        ("Head", "Chest", (0.0, 0.0, 1.48), (0.0, 0.0, 1.92)),
+        ("Arm_L", "Chest", (0.32, 0.0, 1.38), (0.50, 0.0, 1.15)),
+        ("Forearm_L", "Arm_L", (0.50, 0.0, 1.15), (0.60, -0.14, 0.92)),
+        ("Arm_R", "Chest", (-0.32, 0.0, 1.38), (-0.50, 0.0, 1.15)),
+        ("Forearm_R", "Arm_R", (-0.50, 0.0, 1.15), (-0.60, -0.14, 0.92)),
+        ("WeaponSocket", "Forearm_R", (-0.60, -0.14, 0.92), (-0.60, -0.40, 0.92)),
+        ("Thigh_L", "Pelvis", (0.16, 0.0, 0.72), (0.17, 0.0, 0.40)),
+        ("Shin_L", "Thigh_L", (0.17, 0.0, 0.40), (0.17, 0.0, 0.06)),
+        ("Thigh_R", "Pelvis", (-0.16, 0.0, 0.72), (-0.17, 0.0, 0.40)),
+        ("Shin_R", "Thigh_R", (-0.17, 0.0, 0.40), (-0.17, 0.0, 0.06)),
+    ]
+
+    created = {}
+    for bname, parent_name, head, tail in bone_specs:
+        eb = arm_data.edit_bones.new(bname)
+        eb.head = v(*head)
+        eb.tail = v(*tail)
+        eb.use_deform = True
+        if parent_name is not None:
+            eb.parent = created[parent_name]
+            eb.use_connect = False
+        created[bname] = eb
+
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return arm_obj
+
+
+def bake_and_merge_parts(name, parts_with_bones, arm_obj):
+    """Assign each part's vertices to its bone group, merge into 1 skinned mesh."""
+    if not parts_with_bones:
+        raise ValueError("parts_with_bones cannot be empty")
+
+    mesh_objs = []
+    for idx, (obj, bone_name) in enumerate(parts_with_bones):
+        bpy.ops.object.select_all(action="DESELECT")
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+        if not obj.data.uv_layers:
+            bm = bmesh.new()
+            bm.from_mesh(obj.data)
+            apply_box_uv(bm)
+            bm.to_mesh(obj.data)
+            bm.free()
+        obj.data.uv_layers[0].name = "UVMap"
+
+        obj.vertex_groups.clear()
+        vg = obj.vertex_groups.new(name=bone_name)
+        vert_indices = [vert.index for vert in obj.data.vertices]
+        if vert_indices:
+            vg.add(vert_indices, 1.0, "REPLACE")
+        mesh_objs.append(obj)
+
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in mesh_objs:
+        obj.select_set(True)
+    base_obj = mesh_objs[0]
+    bpy.context.view_layer.objects.active = base_obj
+    if len(mesh_objs) > 1:
+        bpy.ops.object.join()
+
+    base_obj.name = name + "_Mesh"
+    base_obj.data.name = name + "_MeshData"
+
+    # Ensure every bone vertex group exists on the merged mesh for clean indexing
+    existing_vgs = {vg.name for vg in base_obj.vertex_groups}
+    for bname in HUMANOID_BONE_NAMES:
+        if bname not in existing_vgs:
+            base_obj.vertex_groups.new(name=bname)
+
+    base_obj.parent = arm_obj
+    arm_mod = base_obj.modifiers.new(name="Armature", type="ARMATURE")
+    arm_mod.object = arm_obj
+    arm_mod.use_vertex_groups = True
+
+    return base_obj
+
+
+class RiggedBuilder:
+    """Ergonomic builder for stylized multi-part rigged characters, zombies, and bosses."""
+
+    def __init__(self, name, scale=1.0, width_scale=1.0, height_scale=1.0):
+        self.name = name
+        self.scale = float(scale)
+        self.width_scale = float(width_scale)
+        self.height_scale = float(height_scale)
+        self.armature = build_humanoid_armature(
+            name,
+            scale=self.scale,
+            width_scale=self.width_scale,
+            height_scale=self.height_scale,
+        )
+        self.parts = []
+        self._counter = 0
+
+    def _xform_loc(self, loc):
+        sx = self.scale * self.width_scale
+        sy = self.scale * self.width_scale
+        sz = self.scale * self.height_scale
+        return (loc[0] * sx, loc[1] * sy, loc[2] * sz)
+
+    def _xform_size(self, size):
+        sx = self.scale * self.width_scale
+        sy = self.scale * self.width_scale
+        sz = self.scale * self.height_scale
+        return (size[0] * sx, size[1] * sy, size[2] * sz)
+
+    def _next_name(self, prefix):
+        self._counter += 1
+        return f"{self.name}_{prefix}_{self._counter}"
+
+    def box(self, bone, size, loc, rot=(0.0, 0.0, 0.0), bevel=0.025, mat=None):
+        obj = add_box(
+            self._next_name("Box"),
+            size=self._xform_size(size),
+            location=self._xform_loc(loc),
+            rotation=rot,
+            bevel=bevel * self.scale,
+            material=mat,
+        )
+        self.parts.append((obj, bone))
+        return obj
+
+    def cyl(
+        self,
+        bone,
+        radius,
+        depth,
+        loc,
+        rot=(0.0, 0.0, 0.0),
+        segments=12,
+        bevel=0.012,
+        mat=None,
+    ):
+        obj = add_cylinder(
+            self._next_name("Cyl"),
+            radius=radius * self.scale * self.width_scale,
+            depth=depth * self.scale * self.height_scale,
+            segments=segments,
+            location=self._xform_loc(loc),
+            rotation=rot,
+            bevel=bevel * self.scale,
+            material=mat,
+        )
+        self.parts.append((obj, bone))
+        return obj
+
+    def cone(
+        self,
+        bone,
+        r1,
+        r2,
+        depth,
+        loc,
+        rot=(0.0, 0.0, 0.0),
+        segments=12,
+        bevel=0.0,
+        mat=None,
+    ):
+        obj = add_cone(
+            self._next_name("Cone"),
+            radius1=r1 * self.scale * self.width_scale,
+            radius2=r2 * self.scale * self.width_scale,
+            depth=depth * self.scale * self.height_scale,
+            segments=segments,
+            location=self._xform_loc(loc),
+            rotation=rot,
+            bevel=bevel * self.scale,
+            material=mat,
+        )
+        self.parts.append((obj, bone))
+        return obj
+
+    def sphere(
+        self,
+        bone,
+        radius,
+        loc,
+        scale=(1.0, 1.0, 1.0),
+        rot=(0.0, 0.0, 0.0),
+        subdivisions=2,
+        mat=None,
+    ):
+        obj = add_sphere(
+            self._next_name("Sph"),
+            radius=radius * self.scale,
+            subdivisions=subdivisions,
+            location=self._xform_loc(loc),
+            rotation=rot,
+            scale=(scale[0] * self.width_scale, scale[1] * self.width_scale, scale[2] * self.height_scale),
+            material=mat,
+        )
+        self.parts.append((obj, bone))
+        return obj
+
+    def capsule(
+        self,
+        bone,
+        radius,
+        depth,
+        loc,
+        rot=(0.0, 0.0, 0.0),
+        segments=12,
+        mat=None,
+    ):
+        obj = add_capsule(
+            self._next_name("Cap"),
+            radius=radius * self.scale * self.width_scale,
+            depth=depth * self.scale * self.height_scale,
+            segments=segments,
+            location=self._xform_loc(loc),
+            rotation=rot,
+            material=mat,
+        )
+        self.parts.append((obj, bone))
+        return obj
+
+    def finalize(self):
+        mesh_obj = bake_and_merge_parts(self.name, self.parts, self.armature)
+        return self.armature, mesh_obj
+
+
+def _reset_pose(arm_obj):
+    for pb in arm_obj.pose.bones:
+        pb.rotation_mode = "XYZ"
+        pb.location = (0.0, 0.0, 0.0)
+        pb.rotation_euler = (0.0, 0.0, 0.0)
+        pb.scale = (1.0, 1.0, 1.0)
+
+
+def _key_pose(arm_obj, frame, rot_map=None, loc_map=None):
+    rot_map = rot_map or {}
+    loc_map = loc_map or {}
+    for bname, pb in arm_obj.pose.bones.items():
+        pb.rotation_mode = "XYZ"
+        pb.rotation_euler = Euler(rot_map.get(bname, (0.0, 0.0, 0.0)), "XYZ")
+        pb.location = Vector(loc_map.get(bname, (0.0, 0.0, 0.0)))
+        pb.keyframe_insert(data_path="rotation_euler", frame=frame)
+        if bname in loc_map or bname == "Pelvis":
+            pb.keyframe_insert(data_path="location", frame=frame)
+
+
+def generate_character_animations(arm_obj, style="hero"):
+    """Create 9 distinct procedural keyframe animations pushed onto NLA strips."""
+    if arm_obj.animation_data is None:
+        arm_obj.animation_data_create()
+
+    # Clear existing tracks if any
+    for trk in list(arm_obj.animation_data.nla_tracks):
+        arm_obj.animation_data.nla_tracks.remove(trk)
+    arm_obj.animation_data.action = None
+
+    lean = 0.08 if style == "hero" else (0.22 if "zombie" in style else 0.14)
+    arm_reach = -0.85 if "zombie" in style else -0.25
+    stride = 0.65 if style == "zombie_runner" else (0.42 if style == "zombie_brute" else 0.55)
+    bob = 0.035 if style != "zombie_brute" else 0.05
+
+    anims_spec = {
+        "Idle": [
+            (1, {"Spine": (lean, 0.0, 0.0), "Arm_L": (arm_reach * 0.25, 0.15, 0.0), "Arm_R": (arm_reach * 0.25, -0.15, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (24, {"Spine": (lean + 0.04, 0.0, 0.04), "Head": (-0.05, 0.0, 0.08), "Arm_L": (arm_reach * 0.3, 0.18, 0.0), "Arm_R": (arm_reach * 0.3, -0.18, 0.0)}, {"Pelvis": (0.0, 0.0, 0.025)}),
+            (48, {"Spine": (lean, 0.0, 0.0), "Arm_L": (arm_reach * 0.25, 0.15, 0.0), "Arm_R": (arm_reach * 0.25, -0.15, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+        ],
+        "Walk": [
+            (1, {"Spine": (lean, 0.0, 0.06), "Thigh_L": (stride, 0.0, 0.0), "Shin_L": (-0.25, 0.0, 0.0), "Thigh_R": (-stride, 0.0, 0.0), "Shin_R": (-0.1, 0.0, 0.0), "Arm_L": (arm_reach - 0.35, 0.12, 0.0), "Arm_R": (arm_reach + 0.35, -0.12, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (9, {"Spine": (lean + 0.03, 0.0, 0.0), "Thigh_L": (0.0, 0.0, 0.0), "Shin_L": (-0.35, 0.0, 0.0), "Thigh_R": (0.0, 0.0, 0.0), "Shin_R": (-0.05, 0.0, 0.0), "Arm_L": (arm_reach, 0.12, 0.0), "Arm_R": (arm_reach, -0.12, 0.0)}, {"Pelvis": (0.0, 0.0, bob)}),
+            (17, {"Spine": (lean, 0.0, -0.06), "Thigh_L": (-stride, 0.0, 0.0), "Shin_L": (-0.1, 0.0, 0.0), "Thigh_R": (stride, 0.0, 0.0), "Shin_R": (-0.25, 0.0, 0.0), "Arm_L": (arm_reach + 0.35, 0.12, 0.0), "Arm_R": (arm_reach - 0.35, -0.12, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (25, {"Spine": (lean + 0.03, 0.0, 0.0), "Thigh_L": (0.0, 0.0, 0.0), "Shin_L": (-0.05, 0.0, 0.0), "Thigh_R": (0.0, 0.0, 0.0), "Shin_R": (-0.35, 0.0, 0.0), "Arm_L": (arm_reach, 0.12, 0.0), "Arm_R": (arm_reach, -0.12, 0.0)}, {"Pelvis": (0.0, 0.0, bob)}),
+            (32, {"Spine": (lean, 0.0, 0.06), "Thigh_L": (stride, 0.0, 0.0), "Shin_L": (-0.25, 0.0, 0.0), "Thigh_R": (-stride, 0.0, 0.0), "Shin_R": (-0.1, 0.0, 0.0), "Arm_L": (arm_reach - 0.35, 0.12, 0.0), "Arm_R": (arm_reach + 0.35, -0.12, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+        ],
+        "Run": [
+            (1, {"Spine": (lean + 0.22, 0.0, 0.12), "Thigh_L": (0.85, 0.0, 0.0), "Shin_L": (-0.55, 0.0, 0.0), "Thigh_R": (-0.75, 0.0, 0.0), "Shin_R": (-0.25, 0.0, 0.0), "Arm_L": (-0.8, 0.15, 0.0), "Forearm_L": (-0.7, 0.0, 0.0), "Arm_R": (0.55, -0.15, 0.0), "Forearm_R": (-0.6, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.02)}),
+            (6, {"Spine": (lean + 0.25, 0.0, 0.0), "Thigh_L": (0.1, 0.0, 0.0), "Shin_L": (-0.75, 0.0, 0.0), "Thigh_R": (-0.1, 0.0, 0.0), "Shin_R": (-0.15, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.06)}),
+            (11, {"Spine": (lean + 0.22, 0.0, -0.12), "Thigh_L": (-0.75, 0.0, 0.0), "Shin_L": (-0.25, 0.0, 0.0), "Thigh_R": (0.85, 0.0, 0.0), "Shin_R": (-0.55, 0.0, 0.0), "Arm_L": (0.55, 0.15, 0.0), "Forearm_L": (-0.6, 0.0, 0.0), "Arm_R": (-0.8, -0.15, 0.0), "Forearm_R": (-0.7, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.02)}),
+            (16, {"Spine": (lean + 0.25, 0.0, 0.0), "Thigh_L": (-0.1, 0.0, 0.0), "Shin_L": (-0.15, 0.0, 0.0), "Thigh_R": (0.1, 0.0, 0.0), "Shin_R": (-0.75, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.06)}),
+            (20, {"Spine": (lean + 0.22, 0.0, 0.12), "Thigh_L": (0.85, 0.0, 0.0), "Shin_L": (-0.55, 0.0, 0.0), "Thigh_R": (-0.75, 0.0, 0.0), "Shin_R": (-0.25, 0.0, 0.0), "Arm_L": (-0.8, 0.15, 0.0), "Forearm_L": (-0.7, 0.0, 0.0), "Arm_R": (0.55, -0.15, 0.0), "Forearm_R": (-0.6, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.02)}),
+        ],
+        "Shoot": [
+            (1, {"Chest": (0.05, 0.0, -0.12), "Arm_R": (-1.35, -0.1, 0.0), "Forearm_R": (-0.2, 0.0, 0.0), "WeaponSocket": (0.0, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (5, {"Chest": (-0.12, 0.0, -0.18), "Arm_R": (-1.65, -0.1, 0.0), "Forearm_R": (-0.45, 0.0, 0.0), "WeaponSocket": (-0.15, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.03)}),
+            (16, {"Chest": (0.05, 0.0, -0.12), "Arm_R": (-1.35, -0.1, 0.0), "Forearm_R": (-0.2, 0.0, 0.0), "WeaponSocket": (0.0, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+        ],
+        "Reload": [
+            (1, {"Arm_R": (-1.1, -0.1, 0.0), "Arm_L": (-0.5, 0.2, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (14, {"Head": (0.18, 0.0, 0.0), "Arm_R": (-0.75, 0.25, 0.2), "Forearm_R": (-0.65, 0.0, 0.0), "Arm_L": (-0.95, -0.45, -0.35), "Forearm_L": (-0.85, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.04)}),
+            (26, {"Head": (0.08, 0.0, 0.0), "Arm_R": (-1.05, 0.05, 0.05), "Forearm_R": (-0.45, 0.0, 0.0), "Arm_L": (-0.85, -0.25, -0.15), "Forearm_L": (-0.6, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.02)}),
+            (36, {"Arm_R": (-1.1, -0.1, 0.0), "Arm_L": (-0.5, 0.2, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+        ],
+        "Attack": [
+            (1, {"Chest": (0.0, 0.0, 0.0), "Arm_R": (-0.4, -0.2, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (7, {"Chest": (-0.15, 0.0, -0.55), "Arm_R": (-2.1, -0.35, -0.25), "Forearm_R": (-0.4, 0.0, 0.0), "Arm_L": (-0.6, 0.35, 0.2)}, {"Pelvis": (0.0, 0.0, 0.04)}),
+            (14, {"Chest": (0.35, 0.0, 0.55), "Arm_R": (-0.35, 0.25, 0.45), "Forearm_R": (-0.15, 0.0, 0.0), "Arm_L": (0.35, 0.25, -0.2)}, {"Pelvis": (0.0, 0.0, -0.08)}),
+            (24, {"Chest": (0.0, 0.0, 0.0), "Arm_R": (-0.4, -0.2, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+        ],
+        "Hit": [
+            (1, {"Spine": (0.0, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (5, {"Spine": (-0.35, 0.0, 0.15), "Chest": (-0.25, 0.0, 0.12), "Head": (-0.32, 0.0, -0.1), "Arm_L": (-0.4, 0.75, 0.0), "Arm_R": (-0.4, -0.75, 0.0)}, {"Pelvis": (0.0, 0.08, -0.05)}),
+            (16, {"Spine": (0.0, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+        ],
+        "Death": [
+            (1, {"Spine": (0.0, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (12, {"Spine": (-0.45, 0.0, 0.1), "Chest": (-0.35, 0.0, 0.0), "Head": (-0.3, 0.0, 0.0), "Thigh_L": (-0.35, 0.15, 0.0), "Thigh_R": (-0.35, -0.15, 0.0), "Arm_L": (-0.4, 0.65, 0.0), "Arm_R": (-0.4, -0.65, 0.0)}, {"Pelvis": (0.0, 0.15, -0.28)}),
+            (32, {"Pelvis": (-1.45, 0.0, 0.0), "Spine": (-0.1, 0.0, 0.0), "Head": (0.2, 0.0, 0.15), "Arm_L": (0.2, 0.9, 0.3), "Arm_R": (0.2, -0.9, -0.3), "Thigh_L": (0.15, 0.15, 0.0), "Thigh_R": (0.15, -0.15, 0.0)}, {"Pelvis": (0.0, 0.45, -0.62)}),
+        ],
+        "Special": [
+            (1, {"Spine": (0.0, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (10, {"Spine": (0.25, 0.0, 0.0), "Arm_L": (-2.4, 0.4, 0.0), "Arm_R": (-2.4, -0.4, 0.0), "Head": (-0.35, 0.0, 0.0), "Thigh_L": (0.4, 0.1, 0.0), "Shin_L": (-0.75, 0.0, 0.0), "Thigh_R": (0.4, -0.1, 0.0), "Shin_R": (-0.75, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.15)}),
+            (22, {"Spine": (-0.25, 0.0, 0.0), "Chest": (-0.2, 0.0, 0.0), "Arm_L": (-0.35, 0.95, 0.0), "Arm_R": (-0.35, -0.95, 0.0), "Head": (-0.2, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.14)}),
+            (36, {"Spine": (0.0, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+        ],
+    }
+
+    for anim_name in STANDARD_ANIMATIONS:
+        keyframes = anims_spec[anim_name]
+        act = bpy.data.actions.new(name=anim_name)
+        arm_obj.animation_data.action = act
+        _reset_pose(arm_obj)
+        for frame, rot_map, loc_map in keyframes:
+            _key_pose(arm_obj, frame, rot_map, loc_map)
+
+        trk = arm_obj.animation_data.nla_tracks.new()
+        trk.name = anim_name
+        strip = trk.strips.new(anim_name, 1, act)
+        strip.name = anim_name
+        arm_obj.animation_data.action = None
+
+    _reset_pose(arm_obj)
+    return list(STANDARD_ANIMATIONS)
+
+
+def export_glb(objects, filepath):
+    ensure_dir(os.path.dirname(filepath))
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in objects:
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = objects[0]
+
+    bpy.ops.export_scene.gltf(
+        filepath=filepath,
+        export_format="GLB",
+        use_selection=True,
+        export_apply=True,
+        export_yup=True,
+        export_texcoords=True,
+        export_normals=True,
+        export_materials="EXPORT",
+        export_animations=True,
+        export_nla_strips=True,
+        export_skins=True,
+        export_def_bones=True,
+    )
+
+
+def count_tris(mesh_obj):
+    tris = 0
+    for poly in mesh_obj.data.polygons:
+        n = len(poly.vertices)
+        if n >= 3:
+            tris += n - 2
+    return tris
+
+
+def export_character_lods(name, category, arm_obj, mesh_obj, animations, decimate_ratio=0.45):
+    """Export LOD0 & LOD1 GLBs to assets/<category>/ and save .blend to blender/<category>/."""
+    asset_dir = ensure_dir(os.path.join(ASSETS_DIR, category))
+    blend_dir = ensure_dir(os.path.join(BLENDER_DIR, category))
+
+    lod0_path = os.path.join(asset_dir, f"{name}_lod0.glb")
+    lod1_path = os.path.join(asset_dir, f"{name}_lod1.glb")
+    blend_path = os.path.join(blend_dir, f"{name}.blend")
+
+    poly_lod0 = count_tris(mesh_obj)
+    export_glb([arm_obj, mesh_obj], lod0_path)
+
+    # Create temporary LOD1 mesh with Decimate applied before Armature skinning
+    lod1_mesh_data = mesh_obj.data.copy()
+    lod1_obj = bpy.data.objects.new(name + "_LOD1", lod1_mesh_data)
+    bpy.context.scene.collection.objects.link(lod1_obj)
+    for vg in mesh_obj.vertex_groups:
+        new_vg = lod1_obj.vertex_groups.new(name=vg.name)
+        for v in lod1_mesh_data.vertices:
+            for g in v.groups:
+                if g.group == vg.index:
+                    new_vg.add([v.index], g.weight, "REPLACE")
+
+    dec_mod = lod1_obj.modifiers.new(name="Decimate", type="DECIMATE")
+    dec_mod.ratio = float(decimate_ratio)
+    bpy.context.view_layer.objects.active = lod1_obj
+    bpy.ops.object.modifier_apply(modifier="Decimate")
+
+    lod1_obj.parent = arm_obj
+    arm_mod = lod1_obj.modifiers.new(name="Armature", type="ARMATURE")
+    arm_mod.object = arm_obj
+    arm_mod.use_vertex_groups = True
+
+    poly_lod1 = count_tris(lod1_obj)
+    export_glb([arm_obj, lod1_obj], lod1_path)
+
+    # Remove temporary LOD1 object so .blend stays clean with LOD0
+    bpy.data.objects.remove(lod1_obj, do_unlink=True)
+    bpy.data.meshes.remove(lod1_mesh_data, do_unlink=True)
+
+    bpy.ops.wm.save_as_mainfile(filepath=blend_path)
+
+    return {
+        "id": name,
+        "category": category,
+        "lod0": rel_asset_path(lod0_path),
+        "lod1": rel_asset_path(lod1_path),
+        "blend": rel_asset_path(blend_path),
+        "poly_count": poly_lod0,
+        "poly_count_lod0": poly_lod0,
+        "poly_count_lod1": poly_lod1,
+        "bones": len(arm_obj.data.bones),
+        "animations": list(animations),
+    }
+
+
+def export_static_asset(name, asset_category, objects, blend_category=None):
+    """Merge/export static multi-material asset to assets/<asset_category>/<name>.glb and .blend."""
+    if not objects:
+        raise ValueError(f"No objects to export for {name}")
+
+    # Apply transforms and ensure UVMap exists before joining
+    for obj in objects:
+        bpy.ops.object.select_all(action="DESELECT")
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        if not obj.data.uv_layers:
+            bm = bmesh.new()
+            bm.from_mesh(obj.data)
+            apply_box_uv(bm)
+            bm.to_mesh(obj.data)
+            bm.free()
+        obj.data.uv_layers[0].name = "UVMap"
+
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in objects:
+        obj.select_set(True)
+    main_obj = objects[0]
+    bpy.context.view_layer.objects.active = main_obj
+    if len(objects) > 1:
+        bpy.ops.object.join()
+    main_obj.name = name
+
+    asset_dir = ensure_dir(os.path.join(ASSETS_DIR, asset_category))
+    blend_dir = ensure_dir(os.path.join(BLENDER_DIR, blend_category or asset_category))
+    glb_path = os.path.join(asset_dir, f"{name}.glb")
+    blend_path = os.path.join(blend_dir, f"{name}.blend")
+
+    tris = count_tris(main_obj)
+    export_glb([main_obj], glb_path)
+    bpy.ops.wm.save_as_mainfile(filepath=blend_path)
+
+    return {
+        "id": name,
+        "category": blend_category or asset_category,
+        "lod0": rel_asset_path(glb_path),
+        "lod1": None,
+        "blend": rel_asset_path(blend_path),
+        "poly_count": tris,
+        "poly_count_lod0": tris,
+        "poly_count_lod1": None,
+        "bones": 0,
+        "animations": [],
+    }

@@ -1,0 +1,244 @@
+//! Binary entrypoint for Minigore 2: Zombies Remastered and CLI verification tools.
+
+use anyhow::{bail, Context};
+use engine_assets::{load_manifest_assets, load_texture, AssetManifest};
+use engine_audio::AudioManager;
+use engine_core::{init_logging, run_app, AppRunnerConfig, EngineConfig};
+use engine_scene::BiomeId;
+use game::app::{ALL_AUDIO_IDS, CONFIG_PATH, MANIFEST_PATH};
+use game::progression::ProgressionState;
+use game::{CharacterId, GameSimulation, MinigoreApp, WeaponId};
+use glam::{Vec2, Vec3};
+use std::fs;
+use std::path::Path;
+use std::time::Instant;
+
+fn main() -> anyhow::Result<()> {
+    init_logging();
+
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(first) = args.first() {
+        match first.as_str() {
+            "--validate-assets" => {
+                return validate_all_assets();
+            }
+            "--benchmark-swarm" => {
+                let count: usize = args
+                    .get(1)
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(250);
+                return run_benchmark_swarm(count);
+            }
+            "--smoke-test-frames" => {
+                let frames: u32 = args
+                    .get(1)
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(60);
+                return run_windowed_game(Some(frames));
+            }
+            "--help" | "-h" => {
+                print_usage();
+                return Ok(());
+            }
+            other => {
+                bail!("Unknown argument: {other}\nUse --help for supported options.");
+            }
+        }
+    }
+
+    run_windowed_game(None)
+}
+
+fn print_usage() {
+    println!("Minigore 2: Zombies Remastered");
+    println!("Usage:");
+    println!("  minigore2_remastered                    Launch full playable game");
+    println!("  minigore2_remastered --validate-assets  Validate all GLBs, LODs, clips, textures, WAVs");
+    println!("  minigore2_remastered --benchmark-swarm N  Run 300-tick N-zombie simulation benchmark");
+    println!("  minigore2_remastered --smoke-test-frames N  Render N live wgpu frames and exit");
+}
+
+fn run_windowed_game(smoke_test_frames: Option<u32>) -> anyhow::Result<()> {
+    let config = EngineConfig::load_or_default(CONFIG_PATH).sanitized();
+    let runner_cfg = AppRunnerConfig {
+        title: "Minigore 2: Zombies Remastered".to_string(),
+        smoke_test_frames,
+    };
+    let start_playing = smoke_test_frames.is_some();
+    let app = MinigoreApp::new(start_playing, smoke_test_frames);
+    run_app(app, config, runner_cfg)
+}
+
+fn validate_all_assets() -> anyhow::Result<()> {
+    let manifest_path = Path::new(MANIFEST_PATH);
+    if !manifest_path.exists() {
+        bail!("Asset manifest not found at {}", manifest_path.display());
+    }
+
+    let manifest = AssetManifest::from_file(manifest_path)
+        .context("Failed to parse asset_manifest.json")?;
+    let registry = load_manifest_assets(".", manifest_path)
+        .context("Failed to load manifest assets")?;
+
+    let mut missing = Vec::new();
+    let mut lod0_count = 0usize;
+    let mut lod1_count = 0usize;
+    let mut clip_count = 0usize;
+
+    let rigged_clips = [
+        "Idle", "Walk", "Run", "Shoot", "Reload", "Attack", "Hit", "Death", "Special",
+    ];
+
+    for entry in &manifest.models {
+        let Some(lod0) = registry.get_model(&entry.id) else {
+            missing.push(format!("model LOD0: {}", entry.id));
+            continue;
+        };
+        if lod0.primitives.is_empty() {
+            missing.push(format!("model LOD0 empty primitives: {}", entry.id));
+        }
+        lod0_count += 1;
+
+        if entry.lod1.is_some() {
+            match registry.get_mesh_lod(&entry.id, registry.lod_switch_distance + 10.0) {
+                Some(lod1) if !std::ptr::eq(lod0, lod1) && !lod1.primitives.is_empty() => {
+                    lod1_count += 1;
+                }
+                _ => {
+                    missing.push(format!("model LOD1: {}", entry.id));
+                }
+            }
+        }
+
+        if lod0.skeleton.is_some() {
+            for clip_name in rigged_clips {
+                let key = format!("{}/{clip_name}", entry.id);
+                if registry.get_clip(&key).is_some() {
+                    clip_count += 1;
+                } else {
+                    missing.push(format!("animation clip: {key}"));
+                }
+            }
+        }
+    }
+
+    // Validate all PNG textures in assets/textures/
+    let tex_dir = Path::new("assets/textures");
+    let mut tex_files = Vec::new();
+    for entry in fs::read_dir(tex_dir).context("Failed to read assets/textures")? {
+        let path = entry?.path();
+        if path.extension().and_then(|e| e.to_str()) == Some("png") {
+            tex_files.push(path);
+        }
+    }
+    tex_files.sort();
+    let mut tex_loaded = 0usize;
+    for tex_path in &tex_files {
+        match load_texture(tex_path) {
+            Ok(tex) if tex.width > 0 && tex.height > 0 => {
+                tex_loaded += 1;
+            }
+            Ok(_) => missing.push(format!("zero-sized texture: {}", tex_path.display())),
+            Err(err) => missing.push(format!("texture {}: {err}", tex_path.display())),
+        }
+    }
+
+    // Validate all 19 WAVs in assets/audio/
+    let mut audio = AudioManager::new_headless();
+    let mut audio_loaded = 0usize;
+    for id in ALL_AUDIO_IDS {
+        let path = Path::new("assets/audio").join(format!("{id}.wav"));
+        match audio.load_sound(id, &path) {
+            Ok(()) if audio.has_sound(id) => {
+                audio_loaded += 1;
+            }
+            Ok(()) => missing.push(format!("audio not cached: {}", path.display())),
+            Err(err) => missing.push(format!("audio {}: {err}", path.display())),
+        }
+    }
+
+    println!("=== ASSET VALIDATION SUMMARY ===");
+    println!("Models (LOD0):   {lod0_count}/{} loaded", manifest.models.len());
+    println!("Models (LOD1):   {lod1_count}/13 loaded");
+    println!("Animation clips: {clip_count} verified");
+    println!("Textures (.png): {tex_loaded}/{} loaded", tex_files.len());
+    println!("Audio (.wav):    {audio_loaded}/{} loaded", ALL_AUDIO_IDS.len());
+
+    if lod0_count != 41 {
+        missing.push(format!("expected 41 LOD0 models, got {lod0_count}"));
+    }
+    if lod1_count != 13 {
+        missing.push(format!("expected 13 LOD1 models, got {lod1_count}"));
+    }
+    if tex_loaded != 33 {
+        missing.push(format!("expected 33 PNG textures, got {tex_loaded}"));
+    }
+    if audio_loaded != 19 {
+        missing.push(format!("expected 19 WAV files, got {audio_loaded}"));
+    }
+
+    if !missing.is_empty() {
+        for err in &missing {
+            eprintln!("MISSING/INVALID: {err}");
+        }
+        bail!("Asset validation failed with {} issue(s)", missing.len());
+    }
+
+    println!("VALIDATION_PASSED: All 41 models, 13 LOD1 variants, animations, 33 textures, and 19 WAVs loaded cleanly.");
+    Ok(())
+}
+
+fn run_benchmark_swarm(count: usize) -> anyhow::Result<()> {
+    let mut sim = GameSimulation::new(ProgressionState::default());
+    sim.start_new_run(BiomeId::Desert, CharacterId::JennyHunter, WeaponId::Minigun);
+    sim.spawn_benchmark_swarm(count);
+
+    // Warm-up tick
+    sim.step(
+        1.0 / 60.0,
+        Vec2::new(1.0, 0.0),
+        Vec3::new(12.0, 0.0, 0.0),
+        true,
+        false,
+        false,
+        false,
+        None,
+    );
+
+    const TICKS: u32 = 300;
+    let mut total_ms = 0.0f64;
+    let mut max_tick_ms = 0.0f64;
+
+    for t in 0..TICKS {
+        let angle = (t as f32) * 0.08;
+        let move_axis = Vec2::new(angle.cos(), angle.sin());
+        let aim_world = Vec3::new(angle.cos() * 14.0, 0.0, angle.sin() * 14.0);
+
+        let t0 = Instant::now();
+        sim.step(1.0 / 60.0, move_axis, aim_world, true, false, false, false, None);
+        let tick_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        total_ms += tick_ms;
+        if tick_ms > max_tick_ms {
+            max_tick_ms = tick_ms;
+        }
+    }
+
+    let avg_tick_ms = total_ms / f64::from(TICKS);
+    let projected_fps = if avg_tick_ms > 0.0 {
+        1000.0 / avg_tick_ms
+    } else {
+        9999.0
+    };
+
+    println!(
+        "BENCHMARK_SWARM count={count} ticks={TICKS} avg_tick_ms={avg_tick_ms:.4} max_tick_ms={max_tick_ms:.4} projected_fps={projected_fps:.1} alive_zombies={}",
+        sim.zombies().iter().filter(|z| z.is_alive()).count()
+    );
+
+    assert!(
+        avg_tick_ms < 16.6,
+        "Swarm benchmark failed: avg_tick_ms={avg_tick_ms:.4} >= 16.6"
+    );
+
+    Ok(())
+}

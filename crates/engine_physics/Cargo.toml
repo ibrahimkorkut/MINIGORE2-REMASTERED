@@ -1,0 +1,9 @@
+[package]
+name = "engine_physics"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rapier3d = { workspace = true }
+glam = { workspace = true }
+serde = { workspace = true }

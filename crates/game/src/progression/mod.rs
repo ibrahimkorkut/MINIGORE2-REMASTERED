@@ -1,0 +1,219 @@
+//! Persistent meta-progression, shop unlocks, and player/weapon upgrade levels.
+
+use crate::loot::DEFAULT_MAGNET_RADIUS;
+use crate::types::{CharacterId, WeaponId};
+use engine_scene::BiomeId;
+use serde::{Deserialize, Serialize};
+
+/// Upgradable core hero attributes sold in the Shop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum UpgradeKind {
+    MaxHp,
+    MoveSpeed,
+    Armor,
+    MagnetRadius,
+}
+
+impl UpgradeKind {
+    pub const fn all() -> [UpgradeKind; 4] {
+        [
+            UpgradeKind::MaxHp,
+            UpgradeKind::MoveSpeed,
+            UpgradeKind::Armor,
+            UpgradeKind::MagnetRadius,
+        ]
+    }
+
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            UpgradeKind::MaxHp => "Vitality Boost",
+            UpgradeKind::MoveSpeed => "Agility Boots",
+            UpgradeKind::Armor => "Reinforced Armor",
+            UpgradeKind::MagnetRadius => "Loot Magnet",
+        }
+    }
+}
+
+/// Upgrade levels (0..=5) for permanent player passive bonuses.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct PlayerUpgradeLevels {
+    pub max_hp: u8,
+    pub move_speed: u8,
+    pub armor: u8,
+    pub magnet_radius: u8,
+}
+
+/// Persistent player profile saved to disk across runs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProgressionState {
+    pub gold: u32,
+    pub total_kills: u64,
+    pub highest_wave: u32,
+    pub unlocked_characters: Vec<CharacterId>,
+    pub unlocked_weapons: Vec<WeaponId>,
+    pub weapon_levels: [u8; 6],
+    pub player_upgrade_levels: PlayerUpgradeLevels,
+    pub completed_biomes: Vec<BiomeId>,
+}
+
+impl Default for ProgressionState {
+    fn default() -> Self {
+        Self {
+            gold: 0,
+            total_kills: 0,
+            highest_wave: 0,
+            unlocked_characters: vec![CharacterId::JohnHero],
+            unlocked_weapons: vec![WeaponId::Pistol, WeaponId::Shotgun],
+            weapon_levels: [1; 6],
+            player_upgrade_levels: PlayerUpgradeLevels::default(),
+            completed_biomes: Vec::new(),
+        }
+    }
+}
+
+impl ProgressionState {
+    pub fn is_character_unlocked(&self, ch: CharacterId) -> bool {
+        self.unlocked_characters.contains(&ch)
+    }
+
+    pub fn is_weapon_unlocked(&self, w: WeaponId) -> bool {
+        self.unlocked_weapons.contains(&w)
+    }
+
+    pub fn weapon_level(&self, w: WeaponId) -> u8 {
+        self.weapon_levels[w.index()].clamp(1, 5)
+    }
+
+    pub fn player_upgrade_level(&self, kind: UpgradeKind) -> u8 {
+        let lvl = match kind {
+            UpgradeKind::MaxHp => self.player_upgrade_levels.max_hp,
+            UpgradeKind::MoveSpeed => self.player_upgrade_levels.move_speed,
+            UpgradeKind::Armor => self.player_upgrade_levels.armor,
+            UpgradeKind::MagnetRadius => self.player_upgrade_levels.magnet_radius,
+        };
+        lvl.min(5)
+    }
+
+    pub fn bonus_max_hp(&self) -> f32 {
+        self.player_upgrade_levels.max_hp.min(5) as f32 * 20.0
+    }
+
+    pub fn bonus_move_speed(&self) -> f32 {
+        self.player_upgrade_levels.move_speed.min(5) as f32 * 0.45
+    }
+
+    pub fn bonus_max_armor(&self) -> f32 {
+        self.player_upgrade_levels.armor.min(5) as f32 * 18.0
+    }
+
+    pub fn effective_magnet_radius(&self) -> f32 {
+        DEFAULT_MAGNET_RADIUS + self.player_upgrade_levels.magnet_radius.min(5) as f32 * 0.9
+    }
+
+    pub fn unlock_character(&mut self, ch: CharacterId) -> bool {
+        if self.is_character_unlocked(ch) {
+            return false;
+        }
+        let cost = ch.unlock_cost();
+        if self.gold < cost {
+            return false;
+        }
+        self.gold -= cost;
+        self.unlocked_characters.push(ch);
+        true
+    }
+
+    pub fn unlock_weapon(&mut self, w: WeaponId) -> bool {
+        if self.is_weapon_unlocked(w) {
+            return false;
+        }
+        let cost = w.unlock_cost();
+        if self.gold < cost {
+            return false;
+        }
+        self.gold -= cost;
+        self.unlocked_weapons.push(w);
+        true
+    }
+
+    pub fn weapon_upgrade_cost(&self, w: WeaponId) -> Option<u32> {
+        let lvl = self.weapon_level(w);
+        if lvl >= 5 {
+            None
+        } else {
+            Some(120 * (lvl as u32))
+        }
+    }
+
+    pub fn upgrade_weapon(&mut self, w: WeaponId) -> bool {
+        if !self.is_weapon_unlocked(w) {
+            return false;
+        }
+        let Some(cost) = self.weapon_upgrade_cost(w) else {
+            return false;
+        };
+        if self.gold < cost {
+            return false;
+        }
+        self.gold -= cost;
+        let idx = w.index();
+        self.weapon_levels[idx] = (self.weapon_levels[idx] + 1).min(5);
+        true
+    }
+
+    pub fn player_upgrade_cost(&self, kind: UpgradeKind) -> Option<u32> {
+        let lvl = self.player_upgrade_level(kind);
+        if lvl >= 5 {
+            None
+        } else {
+            Some(100 * (lvl as u32 + 1))
+        }
+    }
+
+    pub fn upgrade_player_stat(&mut self, kind: UpgradeKind) -> bool {
+        let Some(cost) = self.player_upgrade_cost(kind) else {
+            return false;
+        };
+        if self.gold < cost {
+            return false;
+        }
+        self.gold -= cost;
+        let field = match kind {
+            UpgradeKind::MaxHp => &mut self.player_upgrade_levels.max_hp,
+            UpgradeKind::MoveSpeed => &mut self.player_upgrade_levels.move_speed,
+            UpgradeKind::Armor => &mut self.player_upgrade_levels.armor,
+            UpgradeKind::MagnetRadius => &mut self.player_upgrade_levels.magnet_radius,
+        };
+        *field = (*field + 1).min(5);
+        true
+    }
+
+    pub fn mark_biome_completed(&mut self, biome: BiomeId) {
+        if !self.completed_biomes.contains(&biome) {
+            self.completed_biomes.push(biome);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shop_unlocks_and_upgrades_deduct_gold_and_clamp_levels() {
+        let mut prog = ProgressionState::default();
+        prog.gold = 2000;
+
+        assert!(prog.unlock_weapon(WeaponId::AssaultRifle));
+        assert!(prog.is_weapon_unlocked(WeaponId::AssaultRifle));
+        assert!(prog.upgrade_weapon(WeaponId::AssaultRifle));
+        assert_eq!(prog.weapon_level(WeaponId::AssaultRifle), 2);
+
+        for _ in 0..10 {
+            prog.upgrade_player_stat(UpgradeKind::MaxHp);
+        }
+        assert_eq!(prog.player_upgrade_level(UpgradeKind::MaxHp), 5);
+        assert!((prog.bonus_max_hp() - 100.0).abs() < 1e-4);
+    }
+}

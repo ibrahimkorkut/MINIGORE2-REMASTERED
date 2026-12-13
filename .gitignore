@@ -1,0 +1,13 @@
+/target/
+**/target/
+*.pdb
+*.log
+*.tmp
+minigore2_save.json
+.env
+.env.*
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+builds/win64/*.exe
+builds/win64/assets/

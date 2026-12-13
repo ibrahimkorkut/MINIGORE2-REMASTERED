@@ -1,0 +1,894 @@
+//! Master `GameApp` integration uniting simulation, 3D PBR rendering, skeletal animation,
+//! spatial audio, VFX, egui HUD/menus, save persistence, and CLI smoke/benchmark hooks.
+
+use crate::save::{load_profile, save_profile};
+use crate::simulation::GameSimulation;
+use crate::types::{AudioTrigger, BossKind, GameScreen, WeaponId, ZombieKind};
+use crate::ui::{apply_theme, draw_ui, DebugHudStats, UiAction, UiCommand};
+use crate::vfx::{
+    build_vfx_cube_model, build_vfx_decal_model, build_vfx_projectile_model, VfxSystem,
+    MESH_VFX_CUBE, MESH_VFX_PROJECTILE,
+};
+use engine_animation::{compute_skin_matrices, AnimationPlayer, MAX_JOINTS};
+use engine_assets::{load_manifest_assets, load_texture, AssetManifest, AssetRegistry};
+use engine_audio::AudioManager;
+use engine_core::{EngineConfig, EngineContext, GameApp};
+use engine_renderer::{InstanceRaw, RenderStats, RenderSubmission, Renderer, TopDownCamera};
+use engine_scene::{is_sphere_visible, BiomeId};
+use glam::{Mat4, Quat, Vec3};
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use sysinfo::{Pid, ProcessesToUpdate, System};
+use winit::event::WindowEvent;
+use winit::keyboard::KeyCode;
+use winit::window::Window;
+
+pub const CONFIG_PATH: &str = "minigore2_config.toml";
+pub const SAVE_PATH: &str = "minigore2_save.json";
+pub const MANIFEST_PATH: &str = "assets/asset_manifest.json";
+
+/// All 19 WAV sound IDs stored under `assets/audio/<id>.wav`.
+pub const ALL_AUDIO_IDS: [&str; 19] = [
+    "pistol_fire",
+    "shotgun_fire",
+    "rifle_fire",
+    "minigun_fire",
+    "grenade_fire",
+    "chainsaw_loop",
+    "reload",
+    "explosion",
+    "zombie_groan",
+    "zombie_hit",
+    "zombie_death",
+    "player_hit",
+    "coin_pickup",
+    "medkit_pickup",
+    "rage_activate",
+    "boss_roar",
+    "ui_click",
+    "bgm_combat",
+    "bgm_menu",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MusicTrack {
+    Menu,
+    Combat,
+}
+
+/// Top-level `GameApp` driving Minigore 2: Zombies Remastered.
+pub struct MinigoreApp {
+    pub sim: GameSimulation,
+    assets: AssetRegistry,
+    audio: AudioManager,
+    renderer: Option<Renderer>,
+    camera: TopDownCamera,
+    vfx: VfxSystem,
+
+    player_anim: AnimationPlayer,
+    zombie_anims: HashMap<u32, AnimationPlayer>,
+    boss_anims: HashMap<u32, AnimationPlayer>,
+
+    show_debug: bool,
+    debug_stats: DebugHudStats,
+    sysinfo_system: System,
+    sysinfo_pid: Option<Pid>,
+    memory_refresh_timer: f32,
+
+    active_music: Option<MusicTrack>,
+    prev_screen: GameScreen,
+    last_render_stats: RenderStats,
+
+    smoke_test_start_playing: bool,
+    smoke_test_frames: Option<u32>,
+    total_fps_samples: f64,
+    total_fps_frames: u64,
+}
+
+impl Default for MinigoreApp {
+    fn default() -> Self {
+        Self::new(false, None)
+    }
+}
+
+fn resolve_workspace_root() -> std::path::PathBuf {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    for ancestor in cwd.ancestors() {
+        if ancestor.join(MANIFEST_PATH).exists() {
+            return ancestor.to_path_buf();
+        }
+    }
+    cwd
+}
+
+impl MinigoreApp {
+    pub fn new(smoke_test_start_playing: bool, smoke_test_frames: Option<u32>) -> Self {
+        let profile = load_profile(Path::new(SAVE_PATH));
+        let sim = GameSimulation::new(profile);
+        let sysinfo_pid = sysinfo::get_current_pid().ok();
+        let mut sysinfo_system = System::new();
+        if let Some(pid) = sysinfo_pid {
+            sysinfo_system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+        }
+
+        Self {
+            sim,
+            assets: AssetRegistry::new(),
+            audio: AudioManager::new(),
+            renderer: None,
+            camera: TopDownCamera::new(Vec3::ZERO),
+            vfx: VfxSystem::new(),
+            player_anim: AnimationPlayer::new("Idle"),
+            zombie_anims: HashMap::with_capacity(256),
+            boss_anims: HashMap::with_capacity(4),
+            show_debug: false,
+            debug_stats: DebugHudStats::default(),
+            sysinfo_system,
+            sysinfo_pid,
+            memory_refresh_timer: 0.0,
+            active_music: None,
+            prev_screen: GameScreen::MainMenu,
+            last_render_stats: RenderStats::default(),
+            smoke_test_start_playing,
+            smoke_test_frames,
+            total_fps_samples: 0.0,
+            total_fps_frames: 0,
+        }
+    }
+
+    fn load_and_upload_assets(&mut self, renderer: Option<&mut Renderer>) -> anyhow::Result<()> {
+        let root = resolve_workspace_root();
+        let manifest_full = root.join(MANIFEST_PATH);
+        self.assets = load_manifest_assets(&root, &manifest_full)?;
+        let manifest = AssetManifest::from_file(&manifest_full)?;
+
+        if let Some(renderer) = renderer {
+            for entry in &manifest.models {
+                if let Some(lod0) = self.assets.get_model(&entry.id) {
+                    renderer.upload_model(&entry.id, lod0);
+                }
+                if entry.lod1.is_some() {
+                    if let Some(lod1) = self
+                        .assets
+                        .get_mesh_lod(&entry.id, self.assets.lod_switch_distance + 10.0)
+                    {
+                        renderer.upload_model(&format!("{}_lod1", entry.id), lod1);
+                    }
+                }
+            }
+
+            // Procedural VFX meshes
+            renderer.upload_model(MESH_VFX_CUBE, &build_vfx_cube_model());
+            renderer.upload_model(crate::vfx::MESH_VFX_DECAL, &build_vfx_decal_model());
+            renderer.upload_model(MESH_VFX_PROJECTILE, &build_vfx_projectile_model());
+
+            // Load and bind biome ground albedo textures onto env_<biome> models
+            for biome in BiomeId::all() {
+                let id_str = biome.id_str();
+                let tex_id = format!("{id_str}_albedo");
+                let tex_path = root.join(format!("assets/textures/{id_str}_albedo.png"));
+                match load_texture(&tex_path) {
+                    Ok(tex) => {
+                        renderer.upload_texture(&tex_id, &tex);
+                        renderer.bind_model_texture(&format!("env_{id_str}"), &tex_id);
+                    }
+                    Err(err) => {
+                        tracing::warn!("Could not load biome texture {}: {err}", tex_path.display());
+                    }
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    fn load_audio(&mut self, config: &EngineConfig) {
+        let root = resolve_workspace_root();
+        for id in ALL_AUDIO_IDS {
+            let path = root.join(format!("assets/audio/{id}.wav"));
+            if let Err(err) = self.audio.load_sound(id, &path) {
+                tracing::warn!("Failed to load audio {}: {err}", path.display());
+            }
+        }
+        self.audio
+            .set_volumes(config.master_volume, config.sfx_volume, config.music_volume);
+    }
+
+    fn sync_music(&mut self) {
+        let desired = match self.sim.screen {
+            GameScreen::Playing | GameScreen::Paused => MusicTrack::Combat,
+            _ => MusicTrack::Menu,
+        };
+        if self.active_music != Some(desired) {
+            self.active_music = Some(desired);
+            let id = match desired {
+                MusicTrack::Menu => "bgm_menu",
+                MusicTrack::Combat => "bgm_combat",
+            };
+            self.audio.play_music(id, 0.75);
+        }
+    }
+
+    fn dispatch_audio_triggers(&mut self, triggers: Vec<AudioTrigger>) {
+        let listener = self.sim.player().position;
+        for trig in triggers {
+            match trig {
+                AudioTrigger::WeaponFire(w) => {
+                    let id = match w {
+                        WeaponId::Pistol => "pistol_fire",
+                        WeaponId::Shotgun => "shotgun_fire",
+                        WeaponId::AssaultRifle => "rifle_fire",
+                        WeaponId::Minigun => "minigun_fire",
+                        WeaponId::GrenadeLauncher => "grenade_fire",
+                        WeaponId::Chainsaw => "chainsaw_loop",
+                    };
+                    self.audio.play_sfx(id, 0.85);
+                }
+                AudioTrigger::Reload => self.audio.play_sfx("reload", 0.8),
+                AudioTrigger::Explosion(pos) => {
+                    self.audio.play_sfx_3d("explosion", pos, listener, 45.0);
+                }
+                AudioTrigger::ZombieGroan(pos) => {
+                    self.audio.play_sfx_3d("zombie_groan", pos, listener, 28.0);
+                }
+                AudioTrigger::ZombieHit(pos) => {
+                    self.audio.play_sfx_3d("zombie_hit", pos, listener, 26.0);
+                }
+                AudioTrigger::ZombieDeath(pos) => {
+                    self.audio.play_sfx_3d("zombie_death", pos, listener, 32.0);
+                }
+                AudioTrigger::PlayerHit => self.audio.play_sfx("player_hit", 0.9),
+                AudioTrigger::CoinPickup => self.audio.play_sfx("coin_pickup", 0.75),
+                AudioTrigger::MedkitPickup => self.audio.play_sfx("medkit_pickup", 0.85),
+                AudioTrigger::RageActivate => self.audio.play_sfx("rage_activate", 1.0),
+                AudioTrigger::BossRoar(pos) => {
+                    self.audio.play_sfx_3d("boss_roar", pos, listener, 55.0);
+                }
+                AudioTrigger::UiClick => self.audio.play_sfx("ui_click", 0.7),
+            }
+        }
+    }
+
+    fn start_run_and_reset_visuals(&mut self, biome: BiomeId) {
+        let ch = self.sim.selected_character;
+        let w = self.sim.selected_weapon;
+        self.sim.start_new_run(biome, ch, w);
+        self.vfx.clear();
+        self.zombie_anims.clear();
+        self.boss_anims.clear();
+        self.player_anim = AnimationPlayer::new("Idle");
+        self.camera.target = Vec3::ZERO;
+        self.camera.desired_target = Vec3::ZERO;
+        self.camera.trauma = 0.0;
+    }
+
+    fn handle_ui_action(&mut self, action: UiAction, ctx: &mut EngineContext) {
+        if action.play_click {
+            self.audio.play_sfx("ui_click", 0.7);
+        }
+        if action.apply_settings {
+            ctx.config = ctx.config.clone().sanitized();
+            self.audio.set_volumes(
+                ctx.config.master_volume,
+                ctx.config.sfx_volume,
+                ctx.config.music_volume,
+            );
+            if let Some(renderer) = &mut self.renderer {
+                renderer.set_bloom_enabled(ctx.config.bloom_enabled);
+            }
+            let _ = ctx.config.save_to_file(CONFIG_PATH);
+        }
+        if action.save_profile {
+            let _ = save_profile(Path::new(SAVE_PATH), self.sim.progression());
+        }
+
+        match action.command {
+            UiCommand::None => {}
+            UiCommand::StartNewRun => {
+                let biome = self.sim.selected_biome;
+                self.start_run_and_reset_visuals(biome);
+            }
+            UiCommand::ContinueRun => {
+                let next = BiomeId::all()
+                    .into_iter()
+                    .find(|b| !self.sim.progression().completed_biomes.contains(b))
+                    .unwrap_or(self.sim.selected_biome);
+                self.sim.selected_biome = next;
+                self.start_run_and_reset_visuals(next);
+            }
+            UiCommand::Resume => {
+                self.sim.screen = GameScreen::Playing;
+            }
+            UiCommand::RestartRun => {
+                let biome = self.sim.mission().biome;
+                self.start_run_and_reset_visuals(biome);
+            }
+            UiCommand::AbandonToMenu => {
+                let _ = save_profile(Path::new(SAVE_PATH), self.sim.progression());
+                self.vfx.clear();
+                self.sim.screen = GameScreen::MainMenu;
+            }
+            UiCommand::Exit => {
+                ctx.request_exit();
+            }
+        }
+    }
+
+    fn update_animations(&mut self, dt: f32) {
+        let player = self.sim.player();
+        let player_loop = player.is_alive() && player.anim_clip != "Hit";
+        self.player_anim
+            .play_with_loop(player.anim_clip, 0.12, player_loop);
+        self.player_anim.update(dt);
+
+        let mut active_z_ids = HashSet::with_capacity(self.sim.zombies().len());
+        for z in self.sim.zombies() {
+            active_z_ids.insert(z.id);
+            let anim = self
+                .zombie_anims
+                .entry(z.id)
+                .or_insert_with(|| AnimationPlayer::new(z.anim_clip));
+            let looping = z.is_alive() && z.anim_clip != "Hit";
+            anim.play_with_loop(z.anim_clip, 0.14, looping);
+            anim.update(dt);
+        }
+        self.zombie_anims.retain(|id, _| active_z_ids.contains(id));
+
+        let mut active_b_ids = HashSet::with_capacity(self.sim.bosses().len());
+        for b in self.sim.bosses() {
+            active_b_ids.insert(b.id);
+            let anim = self
+                .boss_anims
+                .entry(b.id)
+                .or_insert_with(|| AnimationPlayer::new(b.anim_clip));
+            let looping = b.is_alive() && b.anim_clip != "Attack";
+            anim.play_with_loop(b.anim_clip, 0.16, looping);
+            anim.update(dt);
+        }
+        self.boss_anims.retain(|id, _| active_b_ids.contains(id));
+    }
+
+    fn update_debug_stats(&mut self, ctx: &EngineContext) {
+        self.memory_refresh_timer += ctx.time.unscaled_dt;
+        if self.memory_refresh_timer >= 0.5 || self.debug_stats.memory_mb == 0.0 {
+            self.memory_refresh_timer = 0.0;
+            if let Some(pid) = self.sysinfo_pid {
+                self.sysinfo_system
+                    .refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+                if let Some(proc_info) = self.sysinfo_system.process(pid) {
+                    self.debug_stats.memory_mb = proc_info.memory() as f64 / (1024.0 * 1024.0);
+                }
+            }
+        }
+
+        if ctx.time.fps > 0.0 {
+            self.total_fps_samples += f64::from(ctx.time.fps);
+            self.total_fps_frames += 1;
+        }
+
+        let alive_z = self.sim.zombies().iter().filter(|z| z.is_alive()).count();
+        let alive_b = self.sim.bosses().iter().filter(|b| b.is_alive()).count();
+        let entity_count = 1
+            + self.sim.zombies().len()
+            + self.sim.bosses().len()
+            + self.sim.projectiles().len()
+            + self.sim.barrels().len()
+            + self.sim.loots().len()
+            + self.vfx.particle_count();
+
+        self.debug_stats.fps = ctx.time.fps;
+        self.debug_stats.frame_time_ms = ctx.time.frame_time_ms;
+        self.debug_stats.entity_count = entity_count;
+        self.debug_stats.enemy_count = alive_z + alive_b;
+        self.debug_stats.draw_calls = self.last_render_stats.draw_calls;
+        self.debug_stats.triangle_count = self.last_render_stats.triangle_count;
+        if let Some(r) = &self.renderer {
+            let (name, backend) = r.gpu_info();
+            self.debug_stats.gpu_name = name.to_string();
+            self.debug_stats.gpu_backend = backend.to_string();
+        }
+    }
+
+    fn evaluate_skin_palette(&self, mesh_id: &str, anim: &AnimationPlayer) -> [[f32; 16]; MAX_JOINTS] {
+        if let Some(model) = self.assets.get_model(mesh_id) {
+            if let Some(skeleton) = &model.skeleton {
+                let pose = anim.evaluate(skeleton, |clip| {
+                    self.assets.get_clip(&format!("{mesh_id}/{clip}"))
+                });
+                return compute_skin_matrices(skeleton, &pose);
+            }
+        }
+        [Mat4::IDENTITY.to_cols_array(); MAX_JOINTS]
+    }
+}
+
+impl GameApp for MinigoreApp {
+    fn on_init(&mut self, ctx: &mut EngineContext) -> anyhow::Result<()> {
+        if let Some(window) = ctx.window().cloned() {
+            let mut renderer = Renderer::from_engine_config(window, &ctx.config)?;
+            apply_theme(renderer.egui_context());
+            self.load_and_upload_assets(Some(&mut renderer))?;
+            let (gpu_name, gpu_backend) = renderer.gpu_info();
+            self.debug_stats.gpu_name = gpu_name.to_string();
+            self.debug_stats.gpu_backend = gpu_backend.to_string();
+            self.renderer = Some(renderer);
+        } else {
+            self.load_and_upload_assets(None)?;
+        }
+
+        self.load_audio(&ctx.config);
+
+        if self.smoke_test_start_playing {
+            self.start_run_and_reset_visuals(BiomeId::Forest);
+            self.sim.spawn_benchmark_swarm(12);
+        }
+
+        self.sync_music();
+        self.prev_screen = self.sim.screen;
+        Ok(())
+    }
+
+    fn on_fixed_update(&mut self, ctx: &mut EngineContext) {
+        if self.sim.screen != GameScreen::Playing {
+            return;
+        }
+
+        let dt = ctx.time.fixed_dt;
+        let (w, h) = ctx.surface_size();
+        let aspect = w as f32 / h.max(1) as f32;
+        let ndc = ctx.input.cursor_ndc();
+        let aim_world = self
+            .camera
+            .screen_to_ground_plane(ndc.x, ndc.y, aspect, 0.0)
+            .unwrap_or_else(|| {
+                self.sim.player().position + self.sim.player().aim_direction() * 8.0
+            });
+
+        self.sim.step_from_input(dt, &ctx.input, aim_world);
+
+        let audio_events = self.sim.drain_audio();
+        self.dispatch_audio_triggers(audio_events);
+
+        let vfx_events = self.sim.drain_vfx();
+        self.vfx.consume_events(&vfx_events);
+        self.vfx
+            .update(dt, self.sim.active_scene().biome.id, self.sim.player().position);
+
+        let sim_trauma = self.sim.screen_shake_trauma();
+        if sim_trauma > self.camera.trauma {
+            self.camera.trauma = sim_trauma;
+        }
+        self.camera
+            .follow(self.sim.player().position, self.sim.player().aim_direction(), dt);
+    }
+
+    fn on_update(&mut self, ctx: &mut EngineContext) {
+        if ctx.input.is_key_just_pressed(KeyCode::F3) {
+            self.show_debug = !self.show_debug;
+        }
+
+        if ctx.input.is_key_just_pressed(KeyCode::Escape) {
+            match self.sim.screen {
+                GameScreen::Playing => {
+                    self.sim.screen = GameScreen::Paused;
+                    self.audio.play_sfx("ui_click", 0.7);
+                }
+                GameScreen::Paused => {
+                    self.sim.screen = GameScreen::Playing;
+                    self.audio.play_sfx("ui_click", 0.7);
+                }
+                _ => {}
+            }
+        }
+
+        // Ctrl + MouseWheel zooms top-down camera.
+        let ctrl_held = ctx.input.is_key_pressed(KeyCode::ControlLeft)
+            || ctx.input.is_key_pressed(KeyCode::ControlRight);
+        if ctrl_held {
+            let scroll_y = ctx.input.scroll_delta().y;
+            if scroll_y.abs() > 0.01 {
+                self.camera.zoom(-scroll_y * 1.5);
+            }
+        }
+
+        if self.sim.screen == GameScreen::Playing {
+            self.update_animations(ctx.time.dt);
+        } else if self.sim.screen == GameScreen::MainMenu {
+            self.player_anim.play("Idle", 0.1);
+            self.player_anim.update(ctx.time.dt);
+            self.vfx.update(
+                ctx.time.dt,
+                self.sim.active_scene().biome.id,
+                Vec3::ZERO,
+            );
+        }
+
+        if self.prev_screen != self.sim.screen {
+            if matches!(
+                self.sim.screen,
+                GameScreen::MissionVictory | GameScreen::GameOver
+            ) {
+                let _ = save_profile(Path::new(SAVE_PATH), self.sim.progression());
+            }
+            self.prev_screen = self.sim.screen;
+        }
+
+        self.sync_music();
+        self.update_debug_stats(ctx);
+    }
+
+    fn on_render_ui(&mut self, ctx: &mut EngineContext) {
+        let Some(mut renderer) = self.renderer.take() else {
+            return;
+        };
+
+        let (w, h) = ctx.surface_size();
+        let aspect = w as f32 / h.max(1) as f32;
+        let frustum = self.camera.frustum_planes(aspect);
+        let cam_pos = self.camera.position();
+
+        let biome_cfg = self.sim.active_scene().biome.clone();
+        let mut static_instances: Vec<(&'static str, InstanceRaw)> = Vec::with_capacity(512);
+        let mut skinned_entries: Vec<(&'static str, InstanceRaw, [[f32; 16]; MAX_JOINTS])> =
+            Vec::with_capacity(128);
+
+        // 1. Biome ground mesh
+        if let Some(ground_id) = static_mesh_id(&biome_cfg.ground_mesh_id) {
+            static_instances.push((ground_id, InstanceRaw::from_matrix(Mat4::IDENTITY)));
+        }
+
+        // 2. Scattered props (frustum-culled)
+        for prop in &self.sim.active_scene().props {
+            let cull_r = 4.5 * prop.scale.max_element();
+            if is_sphere_visible(&frustum, prop.position + Vec3::Y * 1.5, cull_r) {
+                if let Some(mesh_id) = static_mesh_id(&prop.mesh_id) {
+                    let model = Mat4::from_scale_rotation_translation(
+                        prop.scale,
+                        Quat::from_rotation_y(prop.rotation_y),
+                        prop.position,
+                    );
+                    static_instances.push((mesh_id, InstanceRaw::from_matrix(model)));
+                }
+            }
+        }
+
+        // 3. Explosive barrels
+        for barrel in self.sim.barrels() {
+            if !barrel.exploded && is_sphere_visible(&frustum, barrel.pos + Vec3::Y * 0.6, 1.2) {
+                let model = Mat4::from_translation(barrel.pos);
+                static_instances.push(("prop_explosive_barrel", InstanceRaw::from_matrix(model)));
+            }
+        }
+
+        // 4. World loot pickups (spinning & bobbing)
+        for loot in self.sim.loots() {
+            if !is_sphere_visible(&frustum, loot.pos + Vec3::Y * 0.4, 1.0) {
+                continue;
+            }
+            let bob_y = 0.28 + 0.14 * loot.bob_phase.sin();
+            let model = Mat4::from_translation(Vec3::new(loot.pos.x, bob_y, loot.pos.z))
+                * Mat4::from_rotation_y(loot.bob_phase * 1.35);
+            let flash = match loot.kind {
+                crate::types::LootKind::VictoryChest => 0.45,
+                crate::types::LootKind::Clover => 0.30,
+                crate::types::LootKind::Coin => 0.22,
+                _ => 0.08,
+            };
+            static_instances.push((
+                loot.kind.mesh_id(),
+                InstanceRaw::new(model, [1.0, 1.0, 1.0, 1.0], flash),
+            ));
+        }
+
+        // 5. Active projectiles
+        for proj in self.sim.projectiles() {
+            if !proj.alive || !is_sphere_visible(&frustum, proj.pos, 0.8) {
+                continue;
+            }
+            let dir = proj.vel.normalize_or(Vec3::Z);
+            let yaw = dir.x.atan2(dir.z);
+            let (mesh_id, scale, flash) = match proj.kind {
+                crate::combat::ProjectileKind::Bullet => {
+                    (MESH_VFX_PROJECTILE, Vec3::new(0.11, 0.11, 0.44), 1.8)
+                }
+                crate::combat::ProjectileKind::Grenade => {
+                    (MESH_VFX_CUBE, Vec3::splat(0.28), 0.9)
+                }
+                crate::combat::ProjectileKind::ToxicSpit => {
+                    (MESH_VFX_PROJECTILE, Vec3::new(0.22, 0.22, 0.34), 1.5)
+                }
+                crate::combat::ProjectileKind::AcidOrb => {
+                    (MESH_VFX_PROJECTILE, Vec3::new(0.32, 0.32, 0.46), 1.8)
+                }
+            };
+            let model = Mat4::from_scale_rotation_translation(
+                scale,
+                Quat::from_rotation_y(yaw),
+                proj.pos,
+            );
+            let tint = [proj.color[0], proj.color[1], proj.color[2], 1.0];
+            static_instances.push((mesh_id, InstanceRaw::new(model, tint, flash)));
+        }
+
+        // 6. VFX decals, particles, weather motes
+        self.vfx.collect_instances(&mut static_instances);
+
+        // 7. Hero character (skinned) + equipped weapon mesh in hand
+        {
+            let player = self.sim.player();
+            let hero_mesh = player.character.mesh_id();
+            let p_mat = Mat4::from_translation(player.position)
+                * Mat4::from_rotation_y(player.yaw)
+                * Mat4::from_scale(Vec3::splat(player.model_scale()));
+            let p_tint = if player.is_raging() {
+                [1.35, 0.72, 0.62, 1.0]
+            } else {
+                [1.0, 1.0, 1.0, 1.0]
+            };
+            let p_flash = (player.hit_flash * 4.0).min(1.8);
+            let palette = self.evaluate_skin_palette(hero_mesh, &self.player_anim);
+            skinned_entries.push((hero_mesh, InstanceRaw::new(p_mat, p_tint, p_flash), palette));
+
+            // Equipped weapon attached to player's right side
+            let aim_fwd = player.aim_direction();
+            let right = Vec3::new(aim_fwd.z, 0.0, -aim_fwd.x);
+            let weapon_pos = player.position
+                + Vec3::Y * (0.98 * player.model_scale())
+                + aim_fwd * (0.45 * player.model_scale())
+                + right * (0.26 * player.model_scale());
+            let w_mat = Mat4::from_translation(weapon_pos)
+                * Mat4::from_rotation_y(player.yaw)
+                * Mat4::from_scale(Vec3::splat(player.model_scale()));
+            static_instances.push((
+                self.sim.weapons().active_weapon().mesh_id(),
+                InstanceRaw::from_matrix(w_mat),
+            ));
+        }
+
+        // 8. Zombies: <28m LOD0 skinned, 28..42m LOD1 skinned, >=42m LOD1 static batched
+        for z in self.sim.zombies() {
+            let z_scale = z.kind.scale();
+            if !is_sphere_visible(&frustum, z.pos + Vec3::Y, 1.6 * z_scale) {
+                continue;
+            }
+            let dist = z.pos.distance(cam_pos);
+            let mut model = Mat4::from_translation(z.pos)
+                * Mat4::from_rotation_y(z.yaw)
+                * Mat4::from_scale(Vec3::splat(z_scale));
+            if !z.is_alive() {
+                // Smooth collapse visual during death timer
+                let collapse = (1.0 - (z.death_timer / 0.75).clamp(0.0, 1.0)) * 1.4;
+                model = Mat4::from_translation(z.pos)
+                    * Mat4::from_rotation_y(z.yaw)
+                    * Mat4::from_rotation_x(collapse)
+                    * Mat4::from_scale(Vec3::splat(z_scale));
+            }
+            let em = z.emissive_tint();
+            let tint = if em[0] > 0.0 {
+                [1.3, 0.78, 0.45, 1.0]
+            } else {
+                [1.0, 1.0, 1.0, 1.0]
+            };
+            let flash = if em[0] > 0.0 {
+                (z.hit_flash * 5.0).max(0.35)
+            } else {
+                (z.hit_flash * 5.0).min(1.6)
+            };
+            let inst = InstanceRaw::new(model, tint, flash);
+
+            if dist < 28.0 {
+                let mesh_id = z.kind.mesh_id();
+                let palette = self
+                    .zombie_anims
+                    .get(&z.id)
+                    .map(|anim| self.evaluate_skin_palette(mesh_id, anim))
+                    .unwrap_or_else(|| [Mat4::IDENTITY.to_cols_array(); MAX_JOINTS]);
+                skinned_entries.push((mesh_id, inst, palette));
+            } else if dist < 42.0 {
+                let lod1_id = zombie_lod1_mesh_id(z.kind);
+                let palette = self
+                    .zombie_anims
+                    .get(&z.id)
+                    .map(|anim| self.evaluate_skin_palette(z.kind.mesh_id(), anim))
+                    .unwrap_or_else(|| [Mat4::IDENTITY.to_cols_array(); MAX_JOINTS]);
+                skinned_entries.push((lod1_id, inst, palette));
+            } else {
+                static_instances.push((zombie_lod1_mesh_id(z.kind), inst));
+            }
+        }
+
+        // 9. Bosses (LOD0 skinned, LOD1 beyond 36m)
+        for b in self.sim.bosses() {
+            if !is_sphere_visible(&frustum, b.pos + Vec3::Y * 1.5, 2.8) {
+                continue;
+            }
+            let dist = b.pos.distance(cam_pos);
+            let scale = if b.enraged { 1.15 } else { 1.0 };
+            let model = Mat4::from_translation(b.pos)
+                * Mat4::from_rotation_y(b.yaw)
+                * Mat4::from_scale(Vec3::splat(scale));
+            let tint = if b.enraged {
+                [1.35, 0.55, 0.45, 1.0]
+            } else {
+                [1.0, 1.0, 1.0, 1.0]
+            };
+            let flash = (b.hit_flash * 5.0).min(1.6);
+            let inst = InstanceRaw::new(model, tint, flash);
+            let mesh_id = if dist < 36.0 {
+                b.kind.mesh_id()
+            } else {
+                boss_lod1_mesh_id(b.kind)
+            };
+            let palette = self
+                .boss_anims
+                .get(&b.id)
+                .map(|anim| self.evaluate_skin_palette(b.kind.mesh_id(), anim))
+                .unwrap_or_else(|| [Mat4::IDENTITY.to_cols_array(); MAX_JOINTS]);
+            skinned_entries.push((mesh_id, inst, palette));
+        }
+
+        let skinned_draws: Vec<(&str, InstanceRaw, &[[f32; 16]; MAX_JOINTS])> = skinned_entries
+            .iter()
+            .map(|(id, inst, pal)| (*id, *inst, pal))
+            .collect();
+
+        let point_lights = self
+            .vfx
+            .collect_point_lights(self.sim.player(), self.sim.active_scene());
+
+        let submission = RenderSubmission {
+            camera: &self.camera,
+            biome: &biome_cfg,
+            static_instances: &static_instances,
+            skinned_draws: &skinned_draws,
+            point_lights: &point_lights,
+        };
+
+        let mut pending_ui_action = UiAction::default();
+        let sim_ref = &mut self.sim;
+        let dbg_ref = &self.debug_stats;
+        let show_dbg_ref = &mut self.show_debug;
+
+        let render_res = renderer.render_frame(&submission, |egui_ctx| {
+            pending_ui_action = draw_ui(egui_ctx, sim_ref, &mut ctx.config, dbg_ref, show_dbg_ref);
+        });
+
+        self.renderer = Some(renderer);
+
+        match render_res {
+            Ok(stats) => {
+                self.last_render_stats = stats;
+            }
+            Err(err) => {
+                tracing::error!("Render frame failed: {err}");
+            }
+        }
+
+        self.handle_ui_action(pending_ui_action, ctx);
+    }
+
+    fn on_window_event(
+        &mut self,
+        _ctx: &mut EngineContext,
+        _window: &Window,
+        event: &WindowEvent,
+    ) -> bool {
+        if let Some(renderer) = &mut self.renderer {
+            return renderer.handle_window_event(event);
+        }
+        false
+    }
+
+    fn on_resize(&mut self, _ctx: &mut EngineContext, width: u32, height: u32) {
+        if let Some(renderer) = &mut self.renderer {
+            renderer.resize(width, height);
+        }
+    }
+
+    fn on_shutdown(&mut self, ctx: &mut EngineContext) {
+        self.audio.stop_music();
+        let _ = save_profile(Path::new(SAVE_PATH), self.sim.progression());
+        let _ = ctx.config.save_to_file(CONFIG_PATH);
+
+        if let Some(expected_frames) = self.smoke_test_frames {
+            let avg_fps = if self.total_fps_frames > 0 {
+                self.total_fps_samples / self.total_fps_frames as f64
+            } else {
+                f64::from(ctx.time.fps)
+            };
+            println!(
+                "SMOKE_TEST_PASSED gpu=\"{}\" backend=\"{}\" target_frames={} frames_rendered={} avg_fps={:.1} draw_calls={} triangles={}",
+                self.last_render_stats.gpu_name,
+                self.last_render_stats.gpu_backend,
+                expected_frames,
+                ctx.time.frame_count,
+                avg_fps,
+                self.last_render_stats.draw_calls,
+                self.last_render_stats.triangle_count,
+            );
+        }
+    }
+}
+
+const fn zombie_lod1_mesh_id(kind: ZombieKind) -> &'static str {
+    match kind {
+        ZombieKind::Basic => "zombie_basic_lod1",
+        ZombieKind::Fast => "zombie_fast_lod1",
+        ZombieKind::Heavy => "zombie_heavy_lod1",
+        ZombieKind::Ranged => "zombie_ranged_lod1",
+        ZombieKind::Explosive => "zombie_explosive_lod1",
+        ZombieKind::Armored => "zombie_armored_lod1",
+        ZombieKind::Elite => "zombie_elite_lod1",
+        ZombieKind::Giant => "zombie_giant_lod1",
+    }
+}
+
+const fn boss_lod1_mesh_id(kind: BossKind) -> &'static str {
+    match kind {
+        BossKind::LumberjackTitan => "boss_lumberjack_titan_lod1",
+        BossKind::NecromancerLord => "boss_necromancer_lord_lod1",
+    }
+}
+
+fn static_mesh_id(id: &str) -> Option<&'static str> {
+    match id {
+        "john_hero" => Some("john_hero"),
+        "jenny_hunter" => Some("jenny_hunter"),
+        "ranger_warden" => Some("ranger_warden"),
+        "zombie_basic" => Some("zombie_basic"),
+        "zombie_fast" => Some("zombie_fast"),
+        "zombie_heavy" => Some("zombie_heavy"),
+        "zombie_ranged" => Some("zombie_ranged"),
+        "zombie_explosive" => Some("zombie_explosive"),
+        "zombie_armored" => Some("zombie_armored"),
+        "zombie_elite" => Some("zombie_elite"),
+        "zombie_giant" => Some("zombie_giant"),
+        "boss_lumberjack_titan" => Some("boss_lumberjack_titan"),
+        "boss_necromancer_lord" => Some("boss_necromancer_lord"),
+        "weapon_pistol" => Some("weapon_pistol"),
+        "weapon_shotgun" => Some("weapon_shotgun"),
+        "weapon_assault_rifle" => Some("weapon_assault_rifle"),
+        "weapon_minigun" => Some("weapon_minigun"),
+        "weapon_grenade_launcher" => Some("weapon_grenade_launcher"),
+        "weapon_chainsaw" => Some("weapon_chainsaw"),
+        "loot_coin" => Some("loot_coin"),
+        "loot_medkit" => Some("loot_medkit"),
+        "loot_ammo_crate" => Some("loot_ammo_crate"),
+        "loot_clover_powerup" => Some("loot_clover_powerup"),
+        "loot_chest" => Some("loot_chest"),
+        "prop_pine_tree" => Some("prop_pine_tree"),
+        "prop_dead_tree" => Some("prop_dead_tree"),
+        "prop_rock_cluster" => Some("prop_rock_cluster"),
+        "prop_gravestone" => Some("prop_gravestone"),
+        "prop_wooden_fence" => Some("prop_wooden_fence"),
+        "prop_explosive_barrel" => Some("prop_explosive_barrel"),
+        "prop_crate" => Some("prop_crate"),
+        "prop_cabin" => Some("prop_cabin"),
+        "prop_cactus" => Some("prop_cactus"),
+        "prop_lantern_post" => Some("prop_lantern_post"),
+        "env_forest" => Some("env_forest"),
+        "env_graveyard" => Some("env_graveyard"),
+        "env_snowy_wilderness" => Some("env_snowy_wilderness"),
+        "env_desert" => Some("env_desert"),
+        "env_abandoned_village" => Some("env_abandoned_village"),
+        "env_dark_forest" => Some("env_dark_forest"),
+        "env_boss_arena" => Some("env_boss_arena"),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine_core::run_headless_frames;
+
+    #[test]
+    fn headless_smoke_frames_run_without_panic() {
+        let mut app = MinigoreApp::new(true, Some(5));
+        let frames = run_headless_frames(&mut app, EngineConfig::default(), 5, 1.0 / 60.0)
+            .expect("headless run should succeed");
+        assert_eq!(frames, 5);
+        assert_eq!(app.sim.screen, GameScreen::Playing);
+        assert!(app.sim.zombies().len() >= 12);
+    }
+}

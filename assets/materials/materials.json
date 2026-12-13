@@ -1,0 +1,822 @@
+{
+  "schema_version": 1,
+  "generated_utc": "2026-12-13T13:42:50.680146+00:00",
+  "inventory": {
+    "textures_count": 33,
+    "vfx_count": 3,
+    "audio_count": 19,
+    "textures": [
+      "textures/abandoned_village_albedo.png",
+      "textures/abandoned_village_normal.png",
+      "textures/abandoned_village_roughness.png",
+      "textures/boss_arena_albedo.png",
+      "textures/boss_arena_normal.png",
+      "textures/boss_arena_roughness.png",
+      "textures/crate_albedo.png",
+      "textures/crate_normal.png",
+      "textures/crate_roughness.png",
+      "textures/dark_forest_albedo.png",
+      "textures/dark_forest_normal.png",
+      "textures/dark_forest_roughness.png",
+      "textures/desert_albedo.png",
+      "textures/desert_normal.png",
+      "textures/desert_roughness.png",
+      "textures/forest_albedo.png",
+      "textures/forest_normal.png",
+      "textures/forest_roughness.png",
+      "textures/graveyard_albedo.png",
+      "textures/graveyard_normal.png",
+      "textures/graveyard_roughness.png",
+      "textures/metal_albedo.png",
+      "textures/metal_normal.png",
+      "textures/metal_roughness.png",
+      "textures/snowy_wilderness_albedo.png",
+      "textures/snowy_wilderness_normal.png",
+      "textures/snowy_wilderness_roughness.png",
+      "textures/stone_albedo.png",
+      "textures/stone_normal.png",
+      "textures/stone_roughness.png",
+      "textures/wood_albedo.png",
+      "textures/wood_normal.png",
+      "textures/wood_roughness.png"
+    ],
+    "vfx": [
+      "vfx/blood_decal.png",
+      "vfx/muzzle_sprite.png",
+      "vfx/particle_soft.png"
+    ],
+    "audio": [
+      "audio/bgm_combat.wav",
+      "audio/bgm_menu.wav",
+      "audio/boss_roar.wav",
+      "audio/chainsaw_loop.wav",
+      "audio/coin_pickup.wav",
+      "audio/explosion.wav",
+      "audio/grenade_fire.wav",
+      "audio/medkit_pickup.wav",
+      "audio/minigun_fire.wav",
+      "audio/pistol_fire.wav",
+      "audio/player_hit.wav",
+      "audio/rage_activate.wav",
+      "audio/reload.wav",
+      "audio/rifle_fire.wav",
+      "audio/shotgun_fire.wav",
+      "audio/ui_click.wav",
+      "audio/zombie_death.wav",
+      "audio/zombie_groan.wav",
+      "audio/zombie_hit.wav"
+    ]
+  },
+  "materials": {
+    "biome_forest": {
+      "category": "biome",
+      "albedo_texture": "textures/forest_albedo.png",
+      "normal_texture": "textures/forest_normal.png",
+      "roughness_texture": "textures/forest_roughness.png",
+      "base_color_factor": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.85,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        8.0,
+        8.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "biome_graveyard": {
+      "category": "biome",
+      "albedo_texture": "textures/graveyard_albedo.png",
+      "normal_texture": "textures/graveyard_normal.png",
+      "roughness_texture": "textures/graveyard_roughness.png",
+      "base_color_factor": [
+        0.95,
+        0.98,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.88,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        8.0,
+        8.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "biome_snowy_wilderness": {
+      "category": "biome",
+      "albedo_texture": "textures/snowy_wilderness_albedo.png",
+      "normal_texture": "textures/snowy_wilderness_normal.png",
+      "roughness_texture": "textures/snowy_wilderness_roughness.png",
+      "base_color_factor": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.68,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        10.0,
+        10.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "biome_desert": {
+      "category": "biome",
+      "albedo_texture": "textures/desert_albedo.png",
+      "normal_texture": "textures/desert_normal.png",
+      "roughness_texture": "textures/desert_roughness.png",
+      "base_color_factor": [
+        1.0,
+        0.96,
+        0.9,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.82,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        10.0,
+        10.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "biome_abandoned_village": {
+      "category": "biome",
+      "albedo_texture": "textures/abandoned_village_albedo.png",
+      "normal_texture": "textures/abandoned_village_normal.png",
+      "roughness_texture": "textures/abandoned_village_roughness.png",
+      "base_color_factor": [
+        1.0,
+        0.98,
+        0.95,
+        1.0
+      ],
+      "metallic": 0.04,
+      "roughness": 0.86,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        8.0,
+        8.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "biome_dark_forest": {
+      "category": "biome",
+      "albedo_texture": "textures/dark_forest_albedo.png",
+      "normal_texture": "textures/dark_forest_normal.png",
+      "roughness_texture": "textures/dark_forest_roughness.png",
+      "base_color_factor": [
+        0.88,
+        0.85,
+        0.95,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.8,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        8.0,
+        8.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "biome_boss_arena": {
+      "category": "biome",
+      "albedo_texture": "textures/boss_arena_albedo.png",
+      "normal_texture": "textures/boss_arena_normal.png",
+      "roughness_texture": "textures/boss_arena_roughness.png",
+      "base_color_factor": [
+        0.95,
+        0.9,
+        0.9,
+        1.0
+      ],
+      "metallic": 0.12,
+      "roughness": 0.72,
+      "emissive_factor": [
+        0.35,
+        0.08,
+        0.02
+      ],
+      "uv_scale": [
+        8.0,
+        8.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "wood": {
+      "category": "surface",
+      "albedo_texture": "textures/wood_albedo.png",
+      "normal_texture": "textures/wood_normal.png",
+      "roughness_texture": "textures/wood_roughness.png",
+      "base_color_factor": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.76,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "metal": {
+      "category": "surface",
+      "albedo_texture": "textures/metal_albedo.png",
+      "normal_texture": "textures/metal_normal.png",
+      "roughness_texture": "textures/metal_roughness.png",
+      "base_color_factor": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.88,
+      "roughness": 0.34,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "stone": {
+      "category": "surface",
+      "albedo_texture": "textures/stone_albedo.png",
+      "normal_texture": "textures/stone_normal.png",
+      "roughness_texture": "textures/stone_roughness.png",
+      "base_color_factor": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.85,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        2.0,
+        2.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "crate": {
+      "category": "surface",
+      "albedo_texture": "textures/crate_albedo.png",
+      "normal_texture": "textures/crate_normal.png",
+      "roughness_texture": "textures/crate_roughness.png",
+      "base_color_factor": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.05,
+      "roughness": 0.78,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "weapon_pistol": {
+      "category": "weapon",
+      "albedo_texture": "textures/metal_albedo.png",
+      "normal_texture": "textures/metal_normal.png",
+      "roughness_texture": "textures/metal_roughness.png",
+      "base_color_factor": [
+        0.28,
+        0.3,
+        0.34,
+        1.0
+      ],
+      "metallic": 0.85,
+      "roughness": 0.32,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "weapon_shotgun": {
+      "category": "weapon",
+      "albedo_texture": "textures/wood_albedo.png",
+      "normal_texture": "textures/metal_normal.png",
+      "roughness_texture": "textures/metal_roughness.png",
+      "base_color_factor": [
+        0.42,
+        0.28,
+        0.18,
+        1.0
+      ],
+      "metallic": 0.45,
+      "roughness": 0.55,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "weapon_rifle": {
+      "category": "weapon",
+      "albedo_texture": "textures/metal_albedo.png",
+      "normal_texture": "textures/metal_normal.png",
+      "roughness_texture": "textures/metal_roughness.png",
+      "base_color_factor": [
+        0.22,
+        0.25,
+        0.24,
+        1.0
+      ],
+      "metallic": 0.8,
+      "roughness": 0.36,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "weapon_minigun": {
+      "category": "weapon",
+      "albedo_texture": "textures/metal_albedo.png",
+      "normal_texture": "textures/metal_normal.png",
+      "roughness_texture": "textures/metal_roughness.png",
+      "base_color_factor": [
+        0.34,
+        0.36,
+        0.4,
+        1.0
+      ],
+      "metallic": 0.92,
+      "roughness": 0.28,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "weapon_grenade_launcher": {
+      "category": "weapon",
+      "albedo_texture": "textures/metal_albedo.png",
+      "normal_texture": "textures/metal_normal.png",
+      "roughness_texture": "textures/metal_roughness.png",
+      "base_color_factor": [
+        0.28,
+        0.36,
+        0.22,
+        1.0
+      ],
+      "metallic": 0.72,
+      "roughness": 0.42,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "weapon_chainsaw": {
+      "category": "weapon",
+      "albedo_texture": "textures/metal_albedo.png",
+      "normal_texture": "textures/metal_normal.png",
+      "roughness_texture": "textures/metal_roughness.png",
+      "base_color_factor": [
+        0.82,
+        0.24,
+        0.12,
+        1.0
+      ],
+      "metallic": 0.65,
+      "roughness": 0.38,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "char_john_gore": {
+      "category": "character",
+      "albedo_texture": null,
+      "normal_texture": null,
+      "roughness_texture": null,
+      "base_color_factor": [
+        0.85,
+        0.22,
+        0.2,
+        1.0
+      ],
+      "metallic": 0.05,
+      "roughness": 0.72,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "char_johnson": {
+      "category": "character",
+      "albedo_texture": null,
+      "normal_texture": null,
+      "roughness_texture": null,
+      "base_color_factor": [
+        0.3,
+        0.46,
+        0.34,
+        1.0
+      ],
+      "metallic": 0.08,
+      "roughness": 0.7,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "char_kid_gore": {
+      "category": "character",
+      "albedo_texture": null,
+      "normal_texture": null,
+      "roughness_texture": null,
+      "base_color_factor": [
+        0.26,
+        0.44,
+        0.82,
+        1.0
+      ],
+      "metallic": 0.04,
+      "roughness": 0.68,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "zombie_normal": {
+      "category": "zombie",
+      "albedo_texture": null,
+      "normal_texture": null,
+      "roughness_texture": null,
+      "base_color_factor": [
+        0.42,
+        0.56,
+        0.36,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.82,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "zombie_runner": {
+      "category": "zombie",
+      "albedo_texture": null,
+      "normal_texture": null,
+      "roughness_texture": null,
+      "base_color_factor": [
+        0.52,
+        0.62,
+        0.34,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.76,
+      "emissive_factor": [
+        0.08,
+        0.02,
+        0.0
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "zombie_brute": {
+      "category": "zombie",
+      "albedo_texture": null,
+      "normal_texture": null,
+      "roughness_texture": null,
+      "base_color_factor": [
+        0.36,
+        0.44,
+        0.34,
+        1.0
+      ],
+      "metallic": 0.05,
+      "roughness": 0.86,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "zombie_exploder": {
+      "category": "zombie",
+      "albedo_texture": null,
+      "normal_texture": null,
+      "roughness_texture": null,
+      "base_color_factor": [
+        0.62,
+        0.34,
+        0.24,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.72,
+      "emissive_factor": [
+        0.45,
+        0.14,
+        0.02
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "zombie_frost": {
+      "category": "zombie",
+      "albedo_texture": null,
+      "normal_texture": null,
+      "roughness_texture": null,
+      "base_color_factor": [
+        0.58,
+        0.76,
+        0.9,
+        1.0
+      ],
+      "metallic": 0.1,
+      "roughness": 0.45,
+      "emissive_factor": [
+        0.06,
+        0.14,
+        0.24
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "zombie_toxic": {
+      "category": "zombie",
+      "albedo_texture": null,
+      "normal_texture": null,
+      "roughness_texture": null,
+      "base_color_factor": [
+        0.38,
+        0.68,
+        0.26,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 0.65,
+      "emissive_factor": [
+        0.12,
+        0.32,
+        0.04
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "boss_furry": {
+      "category": "zombie",
+      "albedo_texture": null,
+      "normal_texture": null,
+      "roughness_texture": null,
+      "base_color_factor": [
+        0.24,
+        0.18,
+        0.26,
+        1.0
+      ],
+      "metallic": 0.12,
+      "roughness": 0.78,
+      "emissive_factor": [
+        0.35,
+        0.04,
+        0.08
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "OPAQUE",
+      "double_sided": false
+    },
+    "vfx_blood_decal": {
+      "category": "vfx",
+      "albedo_texture": "vfx/blood_decal.png",
+      "normal_texture": null,
+      "roughness_texture": null,
+      "base_color_factor": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 1.0,
+      "emissive_factor": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "BLEND",
+      "double_sided": true
+    },
+    "vfx_muzzle_sprite": {
+      "category": "vfx",
+      "albedo_texture": "vfx/muzzle_sprite.png",
+      "normal_texture": null,
+      "roughness_texture": null,
+      "base_color_factor": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 1.0,
+      "emissive_factor": [
+        1.0,
+        0.72,
+        0.28
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "BLEND",
+      "double_sided": true
+    },
+    "vfx_particle_soft": {
+      "category": "vfx",
+      "albedo_texture": "vfx/particle_soft.png",
+      "normal_texture": null,
+      "roughness_texture": null,
+      "base_color_factor": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 1.0,
+      "emissive_factor": [
+        0.2,
+        0.2,
+        0.2
+      ],
+      "uv_scale": [
+        1.0,
+        1.0
+      ],
+      "alpha_mode": "BLEND",
+      "double_sided": true
+    }
+  }
+}

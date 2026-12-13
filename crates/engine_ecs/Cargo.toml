@@ -1,0 +1,10 @@
+[package]
+name = "engine_ecs"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+engine_core = { workspace = true }
+bevy_ecs = { workspace = true }
+glam = { workspace = true }
+serde = { workspace = true }

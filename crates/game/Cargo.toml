@@ -1,0 +1,29 @@
+[package]
+name = "game"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "minigore2_remastered"
+path = "src/main.rs"
+
+[dependencies]
+engine_core = { workspace = true }
+engine_ecs = { workspace = true }
+engine_assets = { workspace = true }
+engine_animation = { workspace = true }
+engine_physics = { workspace = true }
+engine_audio = { workspace = true }
+engine_scene = { workspace = true }
+engine_renderer = { workspace = true }
+bevy_ecs = { workspace = true }
+winit = { workspace = true }
+wgpu = { workspace = true }
+egui = { workspace = true }
+glam = { workspace = true }
+rand = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+sysinfo = { workspace = true }

@@ -1,0 +1,9 @@
+# Issues & Resolutions Log — Minigore 2: Zombies Remastered
+
+| ID | Issue Found | Root Cause | Resolution | Status |
+|---|---|---|---|---|
+| BUG-001 | No MSVC C++ Build Tools installed in VS 18 Community; WinLibs UCRT `gcc.exe` on global `PATH` | Missing VC++ SDK and UCRT vs MSVCRT ABI mismatch | Installed `stable-x86_64-pc-windows-gnu` and configured `.cargo/config.toml` with `rustflags = ["-C", "link-self-contained=yes"]` | Resolved |
+| BUG-002 | `tools/mesh_validator.py` initially reported `28` `lod_pair_errors` for weapons and environment props | Validator enforced `_lod1` pairs on non-rigged categories (`weapons`, `environments`) that intentionally export single GLBs | Restricted mandatory LOD0/LOD1 pair check to `RIGGED_CATEGORIES` (`characters`, `zombies`, `bosses`) while still checking `LOD1 <= LOD0` if present | Resolved (`54/54` passed) |
+| BUG-003 | `AssetManifest::models` deserialization risked skipping `assets/asset_manifest.json` `"assets"` array | Blender `build_all.py` emitted `"assets": [...]` while Rust struct field was named `models` | Added `#[serde(alias = "assets")]` to `AssetManifest::models` and parent-path fallback in `load_manifest_assets` | Resolved (`41/41` loaded) |
+| BUG-004 | Biome prop scatter IDs in `engine_scene` differed from Blender prop GLB names | `scene_loader.rs` used `prop_boulder`, `prop_tombstone`, `prop_lantern`, `prop_barrel` | Aligned all scatter `mesh_id` values to exact Blender manifest IDs (`prop_rock_cluster`, `prop_gravestone`, `prop_lantern_post`, `prop_explosive_barrel`, `prop_cabin`) | Resolved |
+| NOTE-001 | `egui_wgpu::Renderer` logs sRGB surface hint (`Rgba8UnormSrgb` vs `Rgba8Unorm`) | Surface selects sRGB swapchain format for ACES + PBR output | Non-fatal warning; `COMPOSITE_WGSL` handles sRGB output encoding cleanly | Accepted |
