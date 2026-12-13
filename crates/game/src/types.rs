@@ -314,7 +314,7 @@ impl WeaponId {
     }
 }
 
-/// All 8 standard zombie classes mapped to GLB assets in `assets/asset_manifest.json`.
+/// All 16 standard & Giant Bomb enemy classes mapped to GLB assets in `assets/asset_manifest.json`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ZombieKind {
     Basic,
@@ -325,10 +325,18 @@ pub enum ZombieKind {
     Armored,
     Elite,
     Giant,
+    ChefMinion,
+    PorkGuard,
+    PorkDruid,
+    ZombieMoose,
+    FurryImp,
+    Penguin,
+    BunnyBeast,
+    GrimReaper,
 }
 
 impl ZombieKind {
-    pub const fn all() -> [ZombieKind; 8] {
+    pub const fn all() -> [ZombieKind; 16] {
         [
             ZombieKind::Basic,
             ZombieKind::Fast,
@@ -338,6 +346,14 @@ impl ZombieKind {
             ZombieKind::Armored,
             ZombieKind::Elite,
             ZombieKind::Giant,
+            ZombieKind::ChefMinion,
+            ZombieKind::PorkGuard,
+            ZombieKind::PorkDruid,
+            ZombieKind::ZombieMoose,
+            ZombieKind::FurryImp,
+            ZombieKind::Penguin,
+            ZombieKind::BunnyBeast,
+            ZombieKind::GrimReaper,
         ]
     }
 
@@ -351,6 +367,14 @@ impl ZombieKind {
             ZombieKind::Armored => "zombie_armored",
             ZombieKind::Elite => "zombie_elite",
             ZombieKind::Giant => "zombie_giant",
+            ZombieKind::ChefMinion => "zombie_chef_minion",
+            ZombieKind::PorkGuard => "zombie_pork_guard",
+            ZombieKind::PorkDruid => "zombie_pork_druid",
+            ZombieKind::ZombieMoose => "zombie_moose",
+            ZombieKind::FurryImp => "zombie_furry_imp",
+            ZombieKind::Penguin => "zombie_penguin",
+            ZombieKind::BunnyBeast => "zombie_bunny_beast",
+            ZombieKind::GrimReaper => "zombie_grim_reaper",
         }
     }
 
@@ -364,6 +388,14 @@ impl ZombieKind {
             ZombieKind::Armored => "Ironclad",
             ZombieKind::Elite => "Dread Stalker",
             ZombieKind::Giant => "Goliath",
+            ZombieKind::ChefMinion => "Chef Minion",
+            ZombieKind::PorkGuard => "Pork Guard",
+            ZombieKind::PorkDruid => "Pork Druid",
+            ZombieKind::ZombieMoose => "Zombie Moose",
+            ZombieKind::FurryImp => "Furry Imp",
+            ZombieKind::Penguin => "Zombie Penguin",
+            ZombieKind::BunnyBeast => "Bunny Beast",
+            ZombieKind::GrimReaper => "Grim Reaper",
         }
     }
 
@@ -377,6 +409,14 @@ impl ZombieKind {
             ZombieKind::Armored => 165.0,
             ZombieKind::Elite => 230.0,
             ZombieKind::Giant => 360.0,
+            ZombieKind::ChefMinion => 48.0,
+            ZombieKind::PorkGuard => 85.0,
+            ZombieKind::PorkDruid => 72.0,
+            ZombieKind::ZombieMoose => 110.0,
+            ZombieKind::FurryImp => 36.0,
+            ZombieKind::Penguin => 44.0,
+            ZombieKind::BunnyBeast => 290.0,
+            ZombieKind::GrimReaper => 210.0,
         }
     }
 
@@ -390,6 +430,14 @@ impl ZombieKind {
             ZombieKind::Armored => 2.8,
             ZombieKind::Elite => 4.6,
             ZombieKind::Giant => 2.3,
+            ZombieKind::ChefMinion => 3.9,
+            ZombieKind::PorkGuard => 4.5,
+            ZombieKind::PorkDruid => 3.3,
+            ZombieKind::ZombieMoose => 5.4,
+            ZombieKind::FurryImp => 6.1,
+            ZombieKind::Penguin => 3.8,
+            ZombieKind::BunnyBeast => 3.2,
+            ZombieKind::GrimReaper => 4.1,
         }
     }
 
@@ -403,6 +451,14 @@ impl ZombieKind {
             ZombieKind::Armored => 18.0,
             ZombieKind::Elite => 24.0,
             ZombieKind::Giant => 32.0,
+            ZombieKind::ChefMinion => 11.0,
+            ZombieKind::PorkGuard => 14.0,
+            ZombieKind::PorkDruid => 13.0,
+            ZombieKind::ZombieMoose => 18.0,
+            ZombieKind::FurryImp => 8.0,
+            ZombieKind::Penguin => 9.0,
+            ZombieKind::BunnyBeast => 28.0,
+            ZombieKind::GrimReaper => 24.0,
         }
     }
 
@@ -416,6 +472,14 @@ impl ZombieKind {
             ZombieKind::Armored => 0.62,
             ZombieKind::Elite => 0.65,
             ZombieKind::Giant => 0.92,
+            ZombieKind::ChefMinion => 0.45,
+            ZombieKind::PorkGuard => 0.50,
+            ZombieKind::PorkDruid => 0.50,
+            ZombieKind::ZombieMoose => 0.62,
+            ZombieKind::FurryImp => 0.38,
+            ZombieKind::Penguin => 0.42,
+            ZombieKind::BunnyBeast => 0.85,
+            ZombieKind::GrimReaper => 0.60,
         }
     }
 
@@ -429,6 +493,14 @@ impl ZombieKind {
             ZombieKind::Armored => 0.75,
             ZombieKind::Elite => 0.45,
             ZombieKind::Giant => 0.85,
+            ZombieKind::ChefMinion => 0.05,
+            ZombieKind::PorkGuard => 0.45,
+            ZombieKind::PorkDruid => 0.15,
+            ZombieKind::ZombieMoose => 0.35,
+            ZombieKind::FurryImp => 0.0,
+            ZombieKind::Penguin => 0.05,
+            ZombieKind::BunnyBeast => 0.72,
+            ZombieKind::GrimReaper => 0.50,
         }
     }
 
@@ -442,6 +514,14 @@ impl ZombieKind {
             ZombieKind::Armored => 80,
             ZombieKind::Elite => 140,
             ZombieKind::Giant => 200,
+            ZombieKind::ChefMinion => 30,
+            ZombieKind::PorkGuard => 50,
+            ZombieKind::PorkDruid => 60,
+            ZombieKind::ZombieMoose => 75,
+            ZombieKind::FurryImp => 32,
+            ZombieKind::Penguin => 30,
+            ZombieKind::BunnyBeast => 180,
+            ZombieKind::GrimReaper => 150,
         }
     }
 
@@ -455,6 +535,14 @@ impl ZombieKind {
             ZombieKind::Armored => 12,
             ZombieKind::Elite => 22,
             ZombieKind::Giant => 35,
+            ZombieKind::ChefMinion => 5,
+            ZombieKind::PorkGuard => 8,
+            ZombieKind::PorkDruid => 9,
+            ZombieKind::ZombieMoose => 12,
+            ZombieKind::FurryImp => 5,
+            ZombieKind::Penguin => 5,
+            ZombieKind::BunnyBeast => 28,
+            ZombieKind::GrimReaper => 24,
         }
     }
 
@@ -468,6 +556,14 @@ impl ZombieKind {
             ZombieKind::Armored => 1.18,
             ZombieKind::Elite => 1.25,
             ZombieKind::Giant => 1.65,
+            ZombieKind::ChefMinion => 0.92,
+            ZombieKind::PorkGuard => 0.95,
+            ZombieKind::PorkDruid => 1.0,
+            ZombieKind::ZombieMoose => 1.12,
+            ZombieKind::FurryImp => 0.80,
+            ZombieKind::Penguin => 0.85,
+            ZombieKind::BunnyBeast => 1.45,
+            ZombieKind::GrimReaper => 1.22,
         }
     }
 }
@@ -477,6 +573,8 @@ impl ZombieKind {
 pub enum BossKind {
     LumberjackTitan,
     NecromancerLord,
+    FrankensteinMonstrosity,
+    WinterGeneral,
 }
 
 impl BossKind {
@@ -484,6 +582,8 @@ impl BossKind {
         match self {
             BossKind::LumberjackTitan => "boss_lumberjack_titan",
             BossKind::NecromancerLord => "boss_necromancer_lord",
+            BossKind::FrankensteinMonstrosity => "boss_frankenstein",
+            BossKind::WinterGeneral => "boss_winter_general",
         }
     }
 
@@ -491,6 +591,8 @@ impl BossKind {
         match self {
             BossKind::LumberjackTitan => "Lumberjack Titan",
             BossKind::NecromancerLord => "Necromancer Lord",
+            BossKind::FrankensteinMonstrosity => "Frankenstein",
+            BossKind::WinterGeneral => "Winter General",
         }
     }
 
@@ -498,6 +600,8 @@ impl BossKind {
         match self {
             BossKind::LumberjackTitan => 2400.0,
             BossKind::NecromancerLord => 2050.0,
+            BossKind::FrankensteinMonstrosity => 2650.0,
+            BossKind::WinterGeneral => 2500.0,
         }
     }
 
@@ -505,6 +609,8 @@ impl BossKind {
         match self {
             BossKind::LumberjackTitan => 1.35,
             BossKind::NecromancerLord => 1.15,
+            BossKind::FrankensteinMonstrosity => 1.40,
+            BossKind::WinterGeneral => 1.35,
         }
     }
 
@@ -512,6 +618,8 @@ impl BossKind {
         match self {
             BossKind::LumberjackTitan => 1500,
             BossKind::NecromancerLord => 1800,
+            BossKind::FrankensteinMonstrosity => 2000,
+            BossKind::WinterGeneral => 1900,
         }
     }
 
@@ -519,6 +627,8 @@ impl BossKind {
         match self {
             BossKind::LumberjackTitan => 150,
             BossKind::NecromancerLord => 180,
+            BossKind::FrankensteinMonstrosity => 200,
+            BossKind::WinterGeneral => 190,
         }
     }
 }

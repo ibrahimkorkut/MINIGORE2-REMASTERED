@@ -195,7 +195,10 @@ impl BossEntity {
 
         match self.kind {
             BossKind::LumberjackTitan => {
-                self.update_lumberjack(dt, dist, dir, player_pos, rage_speed, rage_cd, &mut out);
+                self.update_lumberjack(dt, dist, dir, player_pos, max_x, max_z, false, rage_speed, rage_cd, &mut out);
+            }
+            BossKind::FrankensteinMonstrosity => {
+                self.update_lumberjack(dt, dist, dir, player_pos, max_x, max_z, true, rage_speed, rage_cd, &mut out);
             }
             BossKind::NecromancerLord => {
                 self.update_necromancer(
@@ -205,6 +208,22 @@ impl BossEntity {
                     player_pos,
                     max_x,
                     max_z,
+                    false,
+                    rage_speed,
+                    rage_cd,
+                    rng,
+                    &mut out,
+                );
+            }
+            BossKind::WinterGeneral => {
+                self.update_necromancer(
+                    dt,
+                    dist,
+                    dir,
+                    player_pos,
+                    max_x,
+                    max_z,
+                    true,
                     rage_speed,
                     rage_cd,
                     rng,
@@ -218,12 +237,16 @@ impl BossEntity {
         out
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn update_lumberjack(
         &mut self,
         dt: f32,
         dist: f32,
         dir: Vec3,
         player_pos: Vec3,
+        max_x: f32,
+        max_z: f32,
+        spawn_imps_on_slam: bool,
         rage_speed: f32,
         rage_cd: f32,
         out: &mut BossStepOutput,
@@ -301,6 +324,18 @@ impl BossEntity {
                         });
                         out.audio.push(AudioTrigger::Explosion(self.pos));
                         out.trauma = 0.55;
+                        if spawn_imps_on_slam {
+                            for side in [-1.0_f32, 1.0_f32] {
+                                out.minion_spawns.push(BossMinionSpawn {
+                                    kind: ZombieKind::FurryImp,
+                                    pos: Vec3::new(
+                                        (self.pos.x + side * 2.2).clamp(-max_x, max_x),
+                                        0.0,
+                                        (self.pos.z + 1.4).clamp(-max_z, max_z),
+                                    ),
+                                });
+                            }
+                        }
                         self.state = BossState::Pursuing;
                         self.active_ability = BossAbility::None;
                         self.ability_cooldown = 2.8 * rage_cd;
@@ -324,6 +359,7 @@ impl BossEntity {
         player_pos: Vec3,
         max_x: f32,
         max_z: f32,
+        winter_roster: bool,
         rage_speed: f32,
         rage_cd: f32,
         rng: &mut impl Rng,
@@ -404,7 +440,13 @@ impl BossEntity {
                             for i in 0..summon_count {
                                 let angle = (i as f32) * std::f32::consts::TAU / (summon_count as f32);
                                 let offset = Vec3::new(angle.cos() * 3.0, 0.0, angle.sin() * 3.0);
-                                let kind = if i % 2 == 0 {
+                                let kind = if winter_roster {
+                                    if i % 2 == 0 {
+                                        ZombieKind::Penguin
+                                    } else {
+                                        ZombieKind::Armored
+                                    }
+                                } else if i % 2 == 0 {
                                     ZombieKind::Fast
                                 } else {
                                     ZombieKind::Basic

@@ -899,7 +899,7 @@ def main():
     _run_group("characters", chars)
     groups["characters"]["elapsed_sec"] = round(time.time() - gt, 2)
 
-    # 2. Zombies (8)
+    # 2. Zombies (16)
     gt = time.time()
     zombies = [
         import_rigged_character("zombie_basic", "zombies", "Models/Zombie_Jake1st/Zombie_Jake1st.prefab", 1.76, "zombie_walker", guids),
@@ -910,15 +910,25 @@ def main():
         import_rigged_character("zombie_armored", "zombies", "Models/CossackGuard1st/CossackGuard1st.prefab", 1.90, "zombie_brute", guids),
         import_rigged_character("zombie_elite", "zombies", "Models/ZombieGore1st/ZombieGore1st.prefab", 1.98, "zombie_walker", guids),
         import_rigged_character("zombie_giant", "zombies", "Models/ChefGiant1st/ChefGiant1st.prefab", 2.68, "zombie_brute", guids),
+        import_rigged_character("zombie_chef_minion", "zombies", "Models/ChefGuard1st/ChefGuard1st.prefab", 1.58, "zombie_walker", guids),
+        import_rigged_character("zombie_pork_guard", "zombies", "Models/PorkGuard1st/PorkGuard1st.prefab", 1.38, "zombie_runner", guids),
+        import_rigged_character("zombie_pork_druid", "zombies", "Models/PorkDruid1st/PorkDruid1st.prefab", 1.62, "zombie_walker", guids),
+        import_rigged_character("zombie_moose", "zombies", "Models/Moose1st/Moose1st.prefab", 1.88, "zombie_runner", guids),
+        import_rigged_character("zombie_furry_imp", "zombies", "Models/FurrySmall1st/FurrySmall1st.prefab", 1.12, "zombie_runner", guids),
+        import_rigged_character("zombie_penguin", "zombies", "Models/Penguin1st/Penguin1st.prefab", 1.22, "zombie_walker", guids),
+        import_rigged_character("zombie_bunny_beast", "zombies", "Models/BunnyGiant1st/BunnyGiant1st.prefab", 2.45, "zombie_brute", guids),
+        import_rigged_character("zombie_grim_reaper", "zombies", "Models/GrimReaper1st/GrimReaper1st.prefab", 2.05, "zombie_walker", guids),
     ]
     _run_group("zombies", zombies)
     groups["zombies"]["elapsed_sec"] = round(time.time() - gt, 2)
 
-    # 3. Bosses (2)
+    # 3. Bosses (4)
     gt = time.time()
     bosses = [
         import_rigged_character("boss_lumberjack_titan", "bosses", "Models/LumberjackGiant1st/LumberjackGiant1st.prefab", 3.10, "boss", guids),
         import_rigged_character("boss_necromancer_lord", "bosses", "Models/MetusalemCarryingJenny/MetusalemCarryingJenny.prefab", 3.25, "boss", guids),
+        import_rigged_character("boss_frankenstein", "bosses", "Models/Monstrosity1st/Monstrosity1st.prefab", 3.20, "boss", guids),
+        import_rigged_character("boss_winter_general", "bosses", "Models/CossackGeneral1st/CossackGeneral1st.prefab", 3.15, "boss", guids),
     ]
     _run_group("bosses", bosses)
     groups["bosses"]["elapsed_sec"] = round(time.time() - gt, 2)

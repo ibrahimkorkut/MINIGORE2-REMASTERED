@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "blender_version": "5.2",
-  "total_assets": 42,
+  "total_assets": 52,
   "assets": [
     {
       "id": "john_hero",
@@ -256,6 +256,174 @@
       ]
     },
     {
+      "id": "zombie_chef_minion",
+      "category": "zombies",
+      "lod0": "assets/zombies/zombie_chef_minion_lod0.glb",
+      "lod1": "assets/zombies/zombie_chef_minion_lod1.glb",
+      "poly_count": 338,
+      "poly_count_lod0": 338,
+      "poly_count_lod1": 151,
+      "bones": 14,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Shoot",
+        "Reload",
+        "Attack",
+        "Hit",
+        "Death",
+        "Special"
+      ]
+    },
+    {
+      "id": "zombie_pork_guard",
+      "category": "zombies",
+      "lod0": "assets/zombies/zombie_pork_guard_lod0.glb",
+      "lod1": "assets/zombies/zombie_pork_guard_lod1.glb",
+      "poly_count": 944,
+      "poly_count_lod0": 944,
+      "poly_count_lod1": 424,
+      "bones": 14,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Shoot",
+        "Reload",
+        "Attack",
+        "Hit",
+        "Death",
+        "Special"
+      ]
+    },
+    {
+      "id": "zombie_pork_druid",
+      "category": "zombies",
+      "lod0": "assets/zombies/zombie_pork_druid_lod0.glb",
+      "lod1": "assets/zombies/zombie_pork_druid_lod1.glb",
+      "poly_count": 1194,
+      "poly_count_lod0": 1194,
+      "poly_count_lod1": 537,
+      "bones": 14,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Shoot",
+        "Reload",
+        "Attack",
+        "Hit",
+        "Death",
+        "Special"
+      ]
+    },
+    {
+      "id": "zombie_moose",
+      "category": "zombies",
+      "lod0": "assets/zombies/zombie_moose_lod0.glb",
+      "lod1": "assets/zombies/zombie_moose_lod1.glb",
+      "poly_count": 982,
+      "poly_count_lod0": 982,
+      "poly_count_lod1": 441,
+      "bones": 14,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Shoot",
+        "Reload",
+        "Attack",
+        "Hit",
+        "Death",
+        "Special"
+      ]
+    },
+    {
+      "id": "zombie_furry_imp",
+      "category": "zombies",
+      "lod0": "assets/zombies/zombie_furry_imp_lod0.glb",
+      "lod1": "assets/zombies/zombie_furry_imp_lod1.glb",
+      "poly_count": 827,
+      "poly_count_lod0": 827,
+      "poly_count_lod1": 372,
+      "bones": 14,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Shoot",
+        "Reload",
+        "Attack",
+        "Hit",
+        "Death",
+        "Special"
+      ]
+    },
+    {
+      "id": "zombie_penguin",
+      "category": "zombies",
+      "lod0": "assets/zombies/zombie_penguin_lod0.glb",
+      "lod1": "assets/zombies/zombie_penguin_lod1.glb",
+      "poly_count": 210,
+      "poly_count_lod0": 210,
+      "poly_count_lod1": 93,
+      "bones": 14,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Shoot",
+        "Reload",
+        "Attack",
+        "Hit",
+        "Death",
+        "Special"
+      ]
+    },
+    {
+      "id": "zombie_bunny_beast",
+      "category": "zombies",
+      "lod0": "assets/zombies/zombie_bunny_beast_lod0.glb",
+      "lod1": "assets/zombies/zombie_bunny_beast_lod1.glb",
+      "poly_count": 1008,
+      "poly_count_lod0": 1008,
+      "poly_count_lod1": 453,
+      "bones": 14,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Shoot",
+        "Reload",
+        "Attack",
+        "Hit",
+        "Death",
+        "Special"
+      ]
+    },
+    {
+      "id": "zombie_grim_reaper",
+      "category": "zombies",
+      "lod0": "assets/zombies/zombie_grim_reaper_lod0.glb",
+      "lod1": "assets/zombies/zombie_grim_reaper_lod1.glb",
+      "poly_count": 1666,
+      "poly_count_lod0": 1666,
+      "poly_count_lod1": 749,
+      "bones": 14,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Shoot",
+        "Reload",
+        "Attack",
+        "Hit",
+        "Death",
+        "Special"
+      ]
+    },
+    {
       "id": "boss_lumberjack_titan",
       "category": "bosses",
       "lod0": "assets/bosses/boss_lumberjack_titan_lod0.glb",
@@ -284,6 +452,48 @@
       "poly_count": 2370,
       "poly_count_lod0": 2370,
       "poly_count_lod1": 1066,
+      "bones": 14,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Shoot",
+        "Reload",
+        "Attack",
+        "Hit",
+        "Death",
+        "Special"
+      ]
+    },
+    {
+      "id": "boss_frankenstein",
+      "category": "bosses",
+      "lod0": "assets/bosses/boss_frankenstein_lod0.glb",
+      "lod1": "assets/bosses/boss_frankenstein_lod1.glb",
+      "poly_count": 2842,
+      "poly_count_lod0": 2842,
+      "poly_count_lod1": 1277,
+      "bones": 14,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Shoot",
+        "Reload",
+        "Attack",
+        "Hit",
+        "Death",
+        "Special"
+      ]
+    },
+    {
+      "id": "boss_winter_general",
+      "category": "bosses",
+      "lod0": "assets/bosses/boss_winter_general_lod0.glb",
+      "lod1": "assets/bosses/boss_winter_general_lod1.glb",
+      "poly_count": 2233,
+      "poly_count_lod0": 2233,
+      "poly_count_lod1": 1004,
       "bones": 14,
       "animations": [
         "Idle",

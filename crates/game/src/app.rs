@@ -1033,6 +1033,14 @@ const fn zombie_lod1_mesh_id(kind: ZombieKind) -> &'static str {
         ZombieKind::Armored => "zombie_armored_lod1",
         ZombieKind::Elite => "zombie_elite_lod1",
         ZombieKind::Giant => "zombie_giant_lod1",
+        ZombieKind::ChefMinion => "zombie_chef_minion_lod1",
+        ZombieKind::PorkGuard => "zombie_pork_guard_lod1",
+        ZombieKind::PorkDruid => "zombie_pork_druid_lod1",
+        ZombieKind::ZombieMoose => "zombie_moose_lod1",
+        ZombieKind::FurryImp => "zombie_furry_imp_lod1",
+        ZombieKind::Penguin => "zombie_penguin_lod1",
+        ZombieKind::BunnyBeast => "zombie_bunny_beast_lod1",
+        ZombieKind::GrimReaper => "zombie_grim_reaper_lod1",
     }
 }
 
@@ -1040,6 +1048,8 @@ const fn boss_lod1_mesh_id(kind: BossKind) -> &'static str {
     match kind {
         BossKind::LumberjackTitan => "boss_lumberjack_titan_lod1",
         BossKind::NecromancerLord => "boss_necromancer_lord_lod1",
+        BossKind::FrankensteinMonstrosity => "boss_frankenstein_lod1",
+        BossKind::WinterGeneral => "boss_winter_general_lod1",
     }
 }
 
@@ -1057,8 +1067,18 @@ fn static_mesh_id(id: &str) -> Option<&'static str> {
         "zombie_armored" => Some("zombie_armored"),
         "zombie_elite" => Some("zombie_elite"),
         "zombie_giant" => Some("zombie_giant"),
+        "zombie_chef_minion" => Some("zombie_chef_minion"),
+        "zombie_pork_guard" => Some("zombie_pork_guard"),
+        "zombie_pork_druid" => Some("zombie_pork_druid"),
+        "zombie_moose" => Some("zombie_moose"),
+        "zombie_furry_imp" => Some("zombie_furry_imp"),
+        "zombie_penguin" => Some("zombie_penguin"),
+        "zombie_bunny_beast" => Some("zombie_bunny_beast"),
+        "zombie_grim_reaper" => Some("zombie_grim_reaper"),
         "boss_lumberjack_titan" => Some("boss_lumberjack_titan"),
         "boss_necromancer_lord" => Some("boss_necromancer_lord"),
+        "boss_frankenstein" => Some("boss_frankenstein"),
+        "boss_winter_general" => Some("boss_winter_general"),
         "weapon_pistol" => Some("weapon_pistol"),
         "weapon_shotgun" => Some("weapon_shotgun"),
         "weapon_assault_rifle" => Some("weapon_assault_rifle"),

@@ -583,7 +583,13 @@ impl GameSimulation {
                 self.progression.total_kills += 1;
                 self.mission.score += ((kind.score_value() as f32) * mult).round() as u64;
 
-                let is_big = matches!(kind, ZombieKind::Elite | ZombieKind::Giant);
+                let is_big = matches!(
+                    kind,
+                    ZombieKind::Elite
+                        | ZombieKind::Giant
+                        | ZombieKind::BunnyBeast
+                        | ZombieKind::GrimReaper
+                );
                 let mut next_id = self.next_entity_id;
                 spawn_zombie_loot(
                     &mut next_id,
@@ -718,13 +724,42 @@ impl GameSimulation {
         let chest_id = self.alloc_id();
         self.loots.push(LootEntity::new(chest_id, LootKind::Coin, Vec3::new(2.2, 0.0, 1.8), 10));
 
+        let boss_kind = if self.scene_manager.active_scene.biome.id == BiomeId::Forest {
+            crate::types::BossKind::FrankensteinMonstrosity
+        } else {
+            self.wave_director.biome_boss_kind()
+        };
         let boss_id = self.alloc_id();
         self.bosses.push(BossEntity::new(
             boss_id,
-            crate::types::BossKind::NecromancerLord,
+            boss_kind,
             Vec3::new(-3.6, 0.0, -2.4),
             1.0,
         ));
+
+        let showcase_kinds = if self.scene_manager.active_scene.biome.id == BiomeId::SnowyWilderness {
+            [
+                (ZombieKind::Penguin, Vec3::new(2.2, 0.0, -1.6)),
+                (ZombieKind::BunnyBeast, Vec3::new(-2.0, 0.0, -3.4)),
+                (ZombieKind::ZombieMoose, Vec3::new(3.4, 0.0, -0.4)),
+                (ZombieKind::FurryImp, Vec3::new(-1.8, 0.0, 2.2)),
+                (ZombieKind::GrimReaper, Vec3::new(0.8, 0.0, -3.8)),
+                (ZombieKind::PorkGuard, Vec3::new(3.8, 0.0, 2.2)),
+            ]
+        } else {
+            [
+                (ZombieKind::ChefMinion, Vec3::new(2.0, 0.0, -1.6)),
+                (ZombieKind::PorkGuard, Vec3::new(-1.8, 0.0, -3.2)),
+                (ZombieKind::PorkDruid, Vec3::new(3.4, 0.0, -0.5)),
+                (ZombieKind::ZombieMoose, Vec3::new(-1.9, 0.0, 2.3)),
+                (ZombieKind::FurryImp, Vec3::new(1.0, 0.0, -3.6)),
+                (ZombieKind::GrimReaper, Vec3::new(3.6, 0.0, 2.1)),
+            ]
+        };
+        for (kind, pos) in showcase_kinds {
+            let id = self.alloc_id();
+            self.zombies.push(ZombieEntity::new(id, kind, pos, 1.0, 1.0, 1.0));
+        }
 
         for (x, z, s) in [
             (-1.8, 1.2, 1.7),
