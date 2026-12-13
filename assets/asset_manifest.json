@@ -71,9 +71,9 @@
       "category": "characters",
       "lod0": "assets/characters/ibrahim_hero_lod0.glb",
       "lod1": "assets/characters/ibrahim_hero_lod1.glb",
-      "poly_count": 5820,
-      "poly_count_lod0": 5820,
-      "poly_count_lod1": 2618,
+      "poly_count": 3872,
+      "poly_count_lod0": 3872,
+      "poly_count_lod1": 1742,
       "bones": 14,
       "animations": [
         "Idle",
