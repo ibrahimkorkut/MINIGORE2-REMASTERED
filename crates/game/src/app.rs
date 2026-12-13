@@ -80,6 +80,7 @@ pub struct MinigoreApp {
     last_render_stats: RenderStats,
 
     smoke_test_start_playing: bool,
+    initial_screen: Option<GameScreen>,
     smoke_test_frames: Option<u32>,
     screenshot_path: Option<std::path::PathBuf>,
     last_aim_world: Vec3,
@@ -105,11 +106,12 @@ fn resolve_workspace_root() -> std::path::PathBuf {
 
 impl MinigoreApp {
     pub fn new(smoke_test_start_playing: bool, smoke_test_frames: Option<u32>) -> Self {
-        Self::with_screenshot(smoke_test_start_playing, smoke_test_frames, None)
+        Self::with_screenshot(smoke_test_start_playing, None, smoke_test_frames, None)
     }
 
     pub fn with_screenshot(
         smoke_test_start_playing: bool,
+        initial_screen: Option<GameScreen>,
         smoke_test_frames: Option<u32>,
         screenshot_path: Option<std::path::PathBuf>,
     ) -> Self {
@@ -140,6 +142,7 @@ impl MinigoreApp {
             prev_screen: GameScreen::MainMenu,
             last_render_stats: RenderStats::default(),
             smoke_test_start_playing,
+            initial_screen,
             smoke_test_frames,
             screenshot_path,
             last_aim_world: Vec3::new(0.0, 0.0, 5.0),
@@ -424,6 +427,8 @@ impl GameApp for MinigoreApp {
         if self.smoke_test_start_playing {
             self.start_run_and_reset_visuals(BiomeId::Forest);
             self.sim.spawn_benchmark_swarm(12);
+        } else if let Some(screen) = self.initial_screen {
+            self.sim.screen = screen;
         }
 
         self.sync_music();
@@ -670,9 +675,9 @@ impl GameApp for MinigoreApp {
             };
             let right = Vec3::new(aim_fwd.z, 0.0, -aim_fwd.x);
             let weapon_pos = p_pos
-                + Vec3::Y * (0.86 * p_scale)
-                + aim_fwd * (0.50 * p_scale)
-                + right * (0.34 * p_scale);
+                + Vec3::Y * (0.48 * p_scale)
+                + aim_fwd * (0.46 * p_scale)
+                + right * (0.38 * p_scale);
             let w_mat = Mat4::from_translation(weapon_pos)
                 * Mat4::from_rotation_y(hero_yaw)
                 * Mat4::from_scale(Vec3::splat(p_scale * 1.1));

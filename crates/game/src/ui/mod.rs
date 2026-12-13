@@ -623,7 +623,8 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
             plaque_frame().show(ui, |ui| {
-                ui.set_min_width(720.0);
+                ui.set_min_width(740.0);
+                ui.set_max_width(760.0);
                 draw_screen_header(ui, "SELECT HERO", sim.progression().gold);
 
                 ui.columns(3, |cols| {
@@ -647,49 +648,52 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
                             .rounding(Rounding::same(8.0))
                             .inner_margin(Margin::same(14.0))
                             .show(ui, |ui| {
-                                ui.set_min_height(215.0);
-                                ui.label(
-                                    RichText::new(ch.display_name().to_uppercase())
-                                        .font(display_font(20.0))
-                                        .color(COLOR_GOLD),
-                                );
-                                ui.label(RichText::new(ch.description()).size(13.0).color(COLOR_TEXT_MUTED));
-                                ui.add_space(6.0);
-                                ui.label(format!("HP: {:.0}", ch.base_hp()));
-                                ui.label(format!("Speed: {:.1}", ch.base_speed()));
-                                ui.label(format!("Damage: {:.0}%", ch.damage_mult() * 100.0));
-                                ui.label(format!("Crit: +{:.0}%", ch.crit_bonus() * 100.0));
-                                ui.add_space(10.0);
+                                ui.vertical(|ui| {
+                                    ui.set_min_height(215.0);
+                                    ui.label(
+                                        RichText::new(ch.display_name().to_uppercase())
+                                            .font(display_font(20.0))
+                                            .color(COLOR_GOLD),
+                                    );
+                                    ui.label(RichText::new(ch.description()).size(13.0).color(COLOR_TEXT_MUTED));
+                                    ui.add_space(6.0);
+                                    ui.label(format!("HP: {:.0}", ch.base_hp()));
+                                    ui.label(format!("Speed: {:.1}", ch.base_speed()));
+                                    ui.label(format!("Damage: {:.0}%", ch.damage_mult() * 100.0));
+                                    ui.label(format!("Crit: +{:.0}%", ch.crit_bonus() * 100.0));
+                                    ui.add_space(10.0);
 
-                                if unlocked {
-                                    let label = if selected { "EQUIPPED" } else { "SELECT" };
-                                    let btn_style = if selected {
-                                        ArcadeBtnStyle::PlayGreen
-                                    } else {
-                                        ArcadeBtnStyle::Plaque
-                                    };
-                                    if arcade_button(ui, label, btn_style, 180.0, 38.0) {
-                                        sim.selected_character = ch;
-                                        action.play_click = true;
-                                    }
-                                } else {
-                                    let cost = ch.unlock_cost();
-                                    let can_afford = sim.progression().gold >= cost;
-                                    ui.add_enabled_ui(can_afford, |ui| {
-                                        if arcade_button(
-                                            ui,
-                                            &format!("UNLOCK {cost}G"),
-                                            ArcadeBtnStyle::AmberGold,
-                                            180.0,
-                                            38.0,
-                                        ) && sim.progression_mut().unlock_character(ch)
-                                        {
+                                    let btn_w = ui.available_width().clamp(120.0, 198.0);
+                                    if unlocked {
+                                        let label = if selected { "EQUIPPED" } else { "SELECT" };
+                                        let btn_style = if selected {
+                                            ArcadeBtnStyle::PlayGreen
+                                        } else {
+                                            ArcadeBtnStyle::Plaque
+                                        };
+                                        if arcade_button(ui, label, btn_style, btn_w, 38.0) {
                                             sim.selected_character = ch;
                                             action.play_click = true;
-                                            action.save_profile = true;
                                         }
-                                    });
-                                }
+                                    } else {
+                                        let cost = ch.unlock_cost();
+                                        let can_afford = sim.progression().gold >= cost;
+                                        ui.add_enabled_ui(can_afford, |ui| {
+                                            if arcade_button(
+                                                ui,
+                                                &format!("UNLOCK {cost}G"),
+                                                ArcadeBtnStyle::AmberGold,
+                                                btn_w,
+                                                38.0,
+                                            ) && sim.progression_mut().unlock_character(ch)
+                                            {
+                                                sim.selected_character = ch;
+                                                action.play_click = true;
+                                                action.save_profile = true;
+                                            }
+                                        });
+                                    }
+                                });
                             });
                     }
                 });
@@ -715,14 +719,18 @@ fn draw_weapon_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mu
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
             plaque_frame().show(ui, |ui| {
-                ui.set_min_width(720.0);
+                ui.set_min_width(740.0);
+                ui.set_max_width(760.0);
                 draw_screen_header(ui, "STARTING WEAPON", sim.progression().gold);
 
-                egui::Grid::new("weapon_grid")
-                    .num_columns(3)
-                    .spacing([12.0, 12.0])
-                    .show(ui, |ui| {
-                        for (idx, w) in WeaponId::all().into_iter().enumerate() {
+                let weapons = WeaponId::all();
+                for (row_idx, chunk) in weapons.chunks(3).enumerate() {
+                    if row_idx > 0 {
+                        ui.add_space(10.0);
+                    }
+                    ui.columns(3, |cols| {
+                        for (col_idx, &w) in chunk.iter().enumerate() {
+                            let ui = &mut cols[col_idx];
                             let unlocked = sim.progression().is_weapon_unlocked(w);
                             let selected = sim.selected_weapon == w;
                             let lvl = sim.progression().weapon_level(w);
@@ -744,65 +752,65 @@ fn draw_weapon_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mu
                                 .rounding(Rounding::same(8.0))
                                 .inner_margin(Margin::same(12.0))
                                 .show(ui, |ui| {
-                                    ui.set_min_size(EguiVec2::new(210.0, 146.0));
-                                    ui.label(
-                                        RichText::new(format!("{} (LV.{lvl})", w.display_name().to_uppercase()))
-                                            .font(display_font(18.0))
-                                            .color(COLOR_GOLD),
-                                    );
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "DMG {:.0}x{}  |  MAG {}",
-                                            base.damage, base.pellets, base.mag_size
-                                        ))
-                                        .size(13.0)
-                                        .color(COLOR_TEXT_MUTED),
-                                    );
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "Rate {:.2}s  |  Range {:.0}m",
-                                            base.fire_interval, base.range
-                                        ))
-                                        .size(13.0)
-                                        .color(COLOR_TEXT_MUTED),
-                                    );
-                                    ui.add_space(10.0);
-                                    if unlocked {
-                                        let label = if selected { "EQUIPPED" } else { "SELECT" };
-                                        let style = if selected {
-                                            ArcadeBtnStyle::PlayGreen
-                                        } else {
-                                            ArcadeBtnStyle::Plaque
-                                        };
-                                        if arcade_button(ui, label, style, 190.0, 36.0) {
-                                            sim.selected_weapon = w;
-                                            action.play_click = true;
-                                        }
-                                    } else {
-                                        let cost = w.unlock_cost();
-                                        let can_afford = sim.progression().gold >= cost;
-                                        ui.add_enabled_ui(can_afford, |ui| {
-                                            if arcade_button(
-                                                ui,
-                                                &format!("UNLOCK {cost}G"),
-                                                ArcadeBtnStyle::AmberGold,
-                                                190.0,
-                                                36.0,
-                                            ) && sim.progression_mut().unlock_weapon(w)
-                                            {
+                                    ui.vertical(|ui| {
+                                        ui.set_min_height(136.0);
+                                        ui.label(
+                                            RichText::new(format!("{} (LV.{lvl})", w.display_name().to_uppercase()))
+                                                .font(display_font(18.0))
+                                                .color(COLOR_GOLD),
+                                        );
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "DMG {:.0}x{}  |  MAG {}",
+                                                base.damage, base.pellets, base.mag_size
+                                            ))
+                                            .size(13.0)
+                                            .color(COLOR_TEXT_MUTED),
+                                        );
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "Rate {:.2}s  |  Range {:.0}m",
+                                                base.fire_interval, base.range
+                                            ))
+                                            .size(13.0)
+                                            .color(COLOR_TEXT_MUTED),
+                                        );
+                                        ui.add_space(10.0);
+                                        let btn_w = ui.available_width().clamp(120.0, 198.0);
+                                        if unlocked {
+                                            let label = if selected { "EQUIPPED" } else { "SELECT" };
+                                            let style = if selected {
+                                                ArcadeBtnStyle::PlayGreen
+                                            } else {
+                                                ArcadeBtnStyle::Plaque
+                                            };
+                                            if arcade_button(ui, label, style, btn_w, 36.0) {
                                                 sim.selected_weapon = w;
                                                 action.play_click = true;
-                                                action.save_profile = true;
                                             }
-                                        });
-                                    }
+                                        } else {
+                                            let cost = w.unlock_cost();
+                                            let can_afford = sim.progression().gold >= cost;
+                                            ui.add_enabled_ui(can_afford, |ui| {
+                                                if arcade_button(
+                                                    ui,
+                                                    &format!("UNLOCK {cost}G"),
+                                                    ArcadeBtnStyle::AmberGold,
+                                                    btn_w,
+                                                    36.0,
+                                                ) && sim.progression_mut().unlock_weapon(w)
+                                                {
+                                                    sim.selected_weapon = w;
+                                                    action.play_click = true;
+                                                    action.save_profile = true;
+                                                }
+                                            });
+                                        }
+                                    });
                                 });
-
-                            if (idx + 1) % 3 == 0 {
-                                ui.end_row();
-                            }
                         }
                     });
+                }
 
                 ui.add_space(12.0);
                 if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 160.0, 40.0) {
@@ -820,6 +828,7 @@ fn draw_biome_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
         .show(ctx, |ui| {
             plaque_frame().show(ui, |ui| {
                 ui.set_min_width(680.0);
+                ui.set_max_width(720.0);
                 draw_screen_header(ui, "SELECT STAGE", sim.progression().gold);
 
                 egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
@@ -907,7 +916,8 @@ fn draw_shop(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiActio
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
             plaque_frame().show(ui, |ui| {
-                ui.set_min_width(750.0);
+                ui.set_min_width(740.0);
+                ui.set_max_width(780.0);
                 draw_screen_header(ui, "ARMORY & UPGRADES", sim.progression().gold);
 
                 egui::ScrollArea::vertical().max_height(460.0).show(ui, |ui| {

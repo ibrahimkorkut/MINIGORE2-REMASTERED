@@ -11,3 +11,4 @@ __pycache__/
 .ipynb_checkpoints/
 builds/win64/*.exe
 builds/win64/assets/
+vendor/

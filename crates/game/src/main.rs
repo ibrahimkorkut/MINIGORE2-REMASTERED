@@ -7,7 +7,7 @@ use engine_core::{init_logging, run_app, AppRunnerConfig, EngineConfig};
 use engine_scene::BiomeId;
 use game::app::{ALL_AUDIO_IDS, CONFIG_PATH, MANIFEST_PATH};
 use game::progression::ProgressionState;
-use game::{CharacterId, GameSimulation, MinigoreApp, WeaponId};
+use game::{CharacterId, GameScreen, GameSimulation, MinigoreApp, WeaponId};
 use glam::{Vec2, Vec3};
 use std::fs;
 use std::path::Path;
@@ -36,6 +36,7 @@ fn main() -> anyhow::Result<()> {
                     .unwrap_or(60);
                 let mut screenshot_path: Option<std::path::PathBuf> = None;
                 let mut start_playing = true;
+                let mut initial_screen: Option<GameScreen> = None;
                 let mut i = 2;
                 while i < args.len() {
                     match args[i].as_str() {
@@ -47,12 +48,47 @@ fn main() -> anyhow::Result<()> {
                         }
                         "--menu" => {
                             start_playing = false;
+                            initial_screen = Some(GameScreen::MainMenu);
                             i += 1;
+                        }
+                        "--screen" => {
+                            if let Some(s) = args.get(i + 1) {
+                                match s.as_str() {
+                                    "menu" => {
+                                        start_playing = false;
+                                        initial_screen = Some(GameScreen::MainMenu);
+                                    }
+                                    "weapons" => {
+                                        start_playing = false;
+                                        initial_screen = Some(GameScreen::WeaponSelect);
+                                    }
+                                    "heroes" => {
+                                        start_playing = false;
+                                        initial_screen = Some(GameScreen::CharacterSelect);
+                                    }
+                                    "stages" => {
+                                        start_playing = false;
+                                        initial_screen = Some(GameScreen::BiomeSelect);
+                                    }
+                                    "shop" => {
+                                        start_playing = false;
+                                        initial_screen = Some(GameScreen::Shop);
+                                    }
+                                    "combat" => {
+                                        start_playing = true;
+                                        initial_screen = Some(GameScreen::Playing);
+                                    }
+                                    other => {
+                                        bail!("Unknown --screen value: {other}");
+                                    }
+                                }
+                            }
+                            i += 2;
                         }
                         _ => i += 1,
                     }
                 }
-                return run_windowed_game(Some(frames), start_playing, screenshot_path);
+                return run_windowed_game(Some(frames), start_playing, initial_screen, screenshot_path);
             }
             "--help" | "-h" => {
                 print_usage();
@@ -64,7 +100,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    run_windowed_game(None, false, None)
+    run_windowed_game(None, false, None, None)
 }
 
 fn print_usage() {
@@ -73,12 +109,13 @@ fn print_usage() {
     println!("  minigore2_remastered                    Launch full playable game");
     println!("  minigore2_remastered --validate-assets  Validate all GLBs, LODs, clips, textures, WAVs");
     println!("  minigore2_remastered --benchmark-swarm N  Run 300-tick N-zombie simulation benchmark");
-    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screenshot PATH]  Render N live wgpu frames and exit");
+    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--screenshot PATH]  Render N live wgpu frames and exit");
 }
 
 fn run_windowed_game(
     smoke_test_frames: Option<u32>,
     start_playing: bool,
+    initial_screen: Option<GameScreen>,
     screenshot_path: Option<std::path::PathBuf>,
 ) -> anyhow::Result<()> {
     let config = EngineConfig::load_or_default(CONFIG_PATH).sanitized();
@@ -86,7 +123,12 @@ fn run_windowed_game(
         title: "Minigore 2: Zombies Remastered".to_string(),
         smoke_test_frames,
     };
-    let app = MinigoreApp::with_screenshot(start_playing, smoke_test_frames, screenshot_path);
+    let app = MinigoreApp::with_screenshot(
+        start_playing,
+        initial_screen,
+        smoke_test_frames,
+        screenshot_path,
+    );
     run_app(app, config, runner_cfg)
 }
 
