@@ -745,7 +745,7 @@ impl VfxSystem {
                 let col = match l.kind {
                     LootKind::Medkit | LootKind::Clover => [0.18, 1.0, 0.35],
                     LootKind::Coin | LootKind::VictoryChest => [1.0, 0.82, 0.22],
-                    LootKind::AmmoCrate => [0.25, 0.85, 1.0],
+                    LootKind::AmmoCrate | LootKind::XpGem => [0.25, 0.85, 1.0],
                 };
                 out.push(PointLightGpu::new(l.pos + Vec3::Y * 0.55, 6.8, col, 4.8));
             }

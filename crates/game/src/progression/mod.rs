@@ -1,5 +1,6 @@
 //! Persistent meta-progression, shop unlocks, and player/weapon upgrade levels.
 
+use crate::challenges::ChallengeId;
 use crate::loot::DEFAULT_MAGNET_RADIUS;
 use crate::types::{CharacterId, WeaponId};
 use engine_scene::BiomeId;
@@ -55,6 +56,8 @@ pub struct ProgressionState {
     pub weapon_levels: [u8; 6],
     pub player_upgrade_levels: PlayerUpgradeLevels,
     pub completed_biomes: Vec<BiomeId>,
+    #[serde(default)]
+    pub completed_challenges: Vec<ChallengeId>,
 }
 
 impl Default for ProgressionState {
@@ -68,6 +71,7 @@ impl Default for ProgressionState {
             weapon_levels: [1; 6],
             player_upgrade_levels: PlayerUpgradeLevels::default(),
             completed_biomes: Vec::new(),
+            completed_challenges: Vec::new(),
         }
     }
 }

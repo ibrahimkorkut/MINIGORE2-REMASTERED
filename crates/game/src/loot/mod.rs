@@ -45,6 +45,8 @@ impl LootEntity {
 #[derive(Debug, Default)]
 pub struct LootStepOutput {
     pub gold_gained: u32,
+    pub xp_gained: u32,
+    pub pickups_collected: u32,
     pub victory_chest_collected: bool,
     pub rage_activated: bool,
     pub audio: Vec<AudioTrigger>,
@@ -59,6 +61,16 @@ pub fn spawn_zombie_loot(
     rng: &mut impl Rng,
     out_loots: &mut Vec<LootEntity>,
 ) {
+    let xp_id = *next_id;
+    *next_id += 1;
+    let xp_val = if is_elite_or_giant { 28 } else { 12 };
+    out_loots.push(LootEntity::new(
+        xp_id,
+        LootKind::XpGem,
+        pos + Vec3::new(-0.35, 0.0, 0.35),
+        xp_val,
+    ));
+
     let coin_id = *next_id;
     *next_id += 1;
     out_loots.push(LootEntity::new(coin_id, LootKind::Coin, pos, gold_value));
@@ -159,18 +171,27 @@ pub fn step_loots_multi(
             match loot.kind {
                 LootKind::Coin => {
                     out.gold_gained += loot.value;
+                    out.pickups_collected += 1;
+                    out.audio.push(AudioTrigger::CoinPickup);
+                }
+                LootKind::XpGem => {
+                    out.xp_gained += loot.value.max(8);
+                    out.pickups_collected += 1;
                     out.audio.push(AudioTrigger::CoinPickup);
                 }
                 LootKind::Medkit => {
                     let heal = if loot.value > 0 { loot.value as f32 } else { 35.0 };
                     player.heal(heal);
+                    out.pickups_collected += 1;
                     out.audio.push(AudioTrigger::MedkitPickup);
                 }
                 LootKind::AmmoCrate => {
                     weapons.add_ammo_all(0.35);
+                    out.pickups_collected += 1;
                     out.audio.push(AudioTrigger::Reload);
                 }
                 LootKind::Clover => {
+                    out.pickups_collected += 1;
                     out.audio.push(AudioTrigger::CoinPickup);
                     if player.collect_clover() {
                         out.rage_activated = true;
@@ -179,6 +200,7 @@ pub fn step_loots_multi(
                 }
                 LootKind::VictoryChest => {
                     out.gold_gained += loot.value.max(100);
+                    out.pickups_collected += 1;
                     out.victory_chest_collected = true;
                     out.audio.push(AudioTrigger::CoinPickup);
                 }

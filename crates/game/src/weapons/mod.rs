@@ -3,6 +3,70 @@
 use crate::types::{AudioTrigger, VfxEvent, WeaponBaseStats, WeaponId};
 use glam::Vec3;
 use rand::Rng;
+use serde::Deserialize;
+use std::path::Path;
+
+#[derive(Debug, Deserialize)]
+struct WeaponDataFile {
+    weapons: Vec<WeaponDataEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WeaponDataEntry {
+    id: WeaponId,
+    damage: f32,
+    fire_interval: f32,
+    mag_size: u32,
+    max_reserve: u32,
+    infinite_reserve: bool,
+    reload_time: f32,
+    spread_rad: f32,
+    pellets: u32,
+    projectile_speed: f32,
+    range: f32,
+    knockback: f32,
+    explosion_radius: f32,
+    is_melee: bool,
+}
+
+/// Loads central weapon definitions from `assets/data/weapons.json`, falling back safely to defaults.
+pub fn load_weapon_table_or_default(path: &Path) -> [WeaponBaseStats; 6] {
+    let mut table = [
+        WeaponId::Pistol.base_stats(),
+        WeaponId::Shotgun.base_stats(),
+        WeaponId::AssaultRifle.base_stats(),
+        WeaponId::Minigun.base_stats(),
+        WeaponId::GrenadeLauncher.base_stats(),
+        WeaponId::Chainsaw.base_stats(),
+    ];
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return table;
+    };
+    let Ok(parsed) = serde_json::from_str::<WeaponDataFile>(&raw) else {
+        return table;
+    };
+    for entry in parsed.weapons {
+        let base = entry.id.base_stats();
+        table[entry.id.index()] = WeaponBaseStats {
+            damage: entry.damage,
+            fire_interval: entry.fire_interval,
+            mag_size: entry.mag_size,
+            max_reserve: entry.max_reserve,
+            infinite_reserve: entry.infinite_reserve,
+            reload_time: entry.reload_time,
+            spread_rad: entry.spread_rad,
+            pellets: entry.pellets,
+            projectile_speed: entry.projectile_speed,
+            range: entry.range,
+            knockback: entry.knockback,
+            explosion_radius: entry.explosion_radius,
+            is_melee: entry.is_melee,
+            muzzle_color: base.muzzle_color,
+            tracer_color: base.tracer_color,
+        };
+    }
+    table
+}
 
 /// Effective runtime stats for a weapon after applying its upgrade level (1..=5).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -126,6 +190,8 @@ pub struct SpawnedShot {
     pub is_crit: bool,
     pub is_grenade: bool,
     pub explosion_radius: f32,
+    pub pierce_remaining: u8,
+    pub cluster_bomblets: u8,
     pub color: [f32; 3],
 }
 
@@ -140,6 +206,7 @@ pub struct MeleeCleave {
     pub damage: f32,
     pub knockback: f32,
     pub is_crit: bool,
+    pub lifesteal_on_kill: f32,
 }
 
 /// Result of a single weapon fire event.
@@ -231,6 +298,11 @@ impl WeaponInventory {
 
     /// Begins reloading the active weapon if applicable.
     pub fn start_reload(&mut self) -> bool {
+        self.start_reload_with_mult(1.0)
+    }
+
+    /// Begins reloading the active weapon with run-build reload speed multiplier.
+    pub fn start_reload_with_mult(&mut self, reload_time_mult: f32) -> bool {
         let slot = &mut self.slots[self.active_index];
         let stats = slot.effective_stats();
         if stats.is_melee || slot.is_reloading() || slot.mag_ammo >= slot.max_mag {
@@ -239,7 +311,7 @@ impl WeaponInventory {
         if !stats.infinite_reserve && slot.reserve_ammo == 0 {
             return false;
         }
-        slot.reload_timer = stats.reload_time;
+        slot.reload_timer = (stats.reload_time * reload_time_mult.clamp(0.35, 1.5)).max(0.2);
         true
     }
 
@@ -284,7 +356,7 @@ impl WeaponInventory {
         completed_reload
     }
 
-    /// Attempts to fire the currently active weapon.
+    /// Attempts to fire the currently active weapon using base multipliers.
     pub fn try_fire(
         &mut self,
         muzzle_origin: Vec3,
@@ -292,6 +364,35 @@ impl WeaponInventory {
         damage_mult: f32,
         fire_rate_mult: f32,
         crit_chance: f32,
+        rng: &mut impl Rng,
+    ) -> Option<WeaponFireResult> {
+        self.try_fire_with_build(
+            muzzle_origin,
+            aim_dir,
+            damage_mult,
+            fire_rate_mult,
+            1.0,
+            0,
+            crit_chance,
+            1,
+            false,
+            rng,
+        )
+    }
+
+    /// Attempts to fire with full run-build passives, rank scaling, and evolved weapon behavior.
+    #[allow(clippy::too_many_arguments)]
+    pub fn try_fire_with_build(
+        &mut self,
+        muzzle_origin: Vec3,
+        aim_dir: Vec3,
+        damage_mult: f32,
+        fire_rate_mult: f32,
+        projectile_speed_mult: f32,
+        bonus_pellets: u32,
+        crit_chance: f32,
+        run_rank: u8,
+        evolved: bool,
         rng: &mut impl Rng,
     ) -> Option<WeaponFireResult> {
         let slot = &mut self.slots[self.active_index];
@@ -314,7 +415,13 @@ impl WeaponInventory {
         } else {
             1.0
         };
-        slot.fire_cooldown = (stats.fire_interval * spin_factor) / fire_rate_mult.max(0.25);
+        let evo_rate_mult = if evolved && slot.id == WeaponId::AssaultRifle {
+            1.35
+        } else {
+            1.0
+        };
+        slot.fire_cooldown =
+            (stats.fire_interval * spin_factor) / (fire_rate_mult * evo_rate_mult).max(0.25);
         slot.recoil = 1.0;
 
         let base_dir = Vec3::new(aim_dir.x, 0.0, aim_dir.z)
@@ -323,18 +430,36 @@ impl WeaponInventory {
 
         let is_crit = rng.gen::<f32>() < crit_chance.clamp(0.0, 0.95);
         let crit_mult = if is_crit { 1.75 } else { 1.0 };
-        let final_dmg = stats.damage * damage_mult * crit_mult;
+        let run_rank_mult = 1.0 + f32::from(run_rank.saturating_sub(1)) * 0.10;
+        let evo_dmg_mult = if evolved {
+            match slot.id {
+                WeaponId::Pistol => 1.45,
+                WeaponId::Shotgun => 1.35,
+                WeaponId::Minigun => 1.30,
+                WeaponId::GrenadeLauncher | WeaponId::Chainsaw => 1.25,
+                WeaponId::AssaultRifle => 1.15,
+            }
+        } else {
+            1.0
+        };
+        let final_dmg = stats.damage * damage_mult * run_rank_mult * evo_dmg_mult * crit_mult;
 
         if stats.is_melee {
+            let evo_chainsaw = evolved && slot.id == WeaponId::Chainsaw;
             let cleave = MeleeCleave {
                 origin: muzzle_origin,
                 direction: base_dir,
-                range: stats.range,
-                blade_half_width: 0.22,
-                cos_half_angle: (stats.spread_rad * 0.5).cos(),
+                range: if evo_chainsaw { stats.range * 1.45 } else { stats.range },
+                blade_half_width: if evo_chainsaw { 0.42 } else { 0.22 },
+                cos_half_angle: if evo_chainsaw {
+                    -0.70
+                } else {
+                    (stats.spread_rad * 0.5).cos()
+                },
                 damage: final_dmg,
                 knockback: stats.knockback,
                 is_crit,
+                lifesteal_on_kill: if evo_chainsaw { 3.0 } else { 0.0 },
             };
             return Some(WeaponFireResult {
                 weapon_id: slot.id,
@@ -346,35 +471,99 @@ impl WeaponInventory {
             });
         }
 
-        let mut shots = Vec::with_capacity(stats.pellets as usize);
-        let mut vfx = Vec::with_capacity(1 + stats.pellets as usize);
+        let is_grenade = slot.id == WeaponId::GrenadeLauncher;
+        let evo_extra_pellets = if evolved {
+            match slot.id {
+                WeaponId::Pistol | WeaponId::AssaultRifle => 1,
+                WeaponId::Shotgun => 4,
+                _ => 0,
+            }
+        } else {
+            0
+        };
+        let total_pellets = if is_grenade {
+            1
+        } else {
+            stats.pellets + bonus_pellets + evo_extra_pellets
+        };
+        let spread = if evolved && matches!(slot.id, WeaponId::Pistol | WeaponId::AssaultRifle) {
+            stats.spread_rad.max(0.055)
+        } else if bonus_pellets > 0 && stats.pellets == 1 {
+            stats.spread_rad.max(0.08)
+        } else {
+            stats.spread_rad
+        };
+        let pierce_remaining = if evolved {
+            match slot.id {
+                WeaponId::Pistol => 2,
+                WeaponId::AssaultRifle => 1,
+                WeaponId::Minigun => 3,
+                _ => 0,
+            }
+        } else {
+            0
+        };
+        let cluster_bomblets = if evolved && is_grenade { 4 } else { 0 };
+        let explosion_radius = if evolved && is_grenade {
+            stats.explosion_radius * 1.45
+        } else {
+            stats.explosion_radius
+        };
+        let speed_mult = projectile_speed_mult
+            * if evolved && slot.id == WeaponId::Minigun {
+                1.40
+            } else {
+                1.0
+            };
+        let knockback = stats.knockback
+            * if evolved && slot.id == WeaponId::Shotgun {
+                1.45
+            } else {
+                1.0
+            };
+        let tracer_color = if evolved {
+            match slot.id {
+                WeaponId::Pistol => [1.0, 0.96, 0.45],
+                WeaponId::Shotgun => [1.0, 0.42, 0.14],
+                WeaponId::AssaultRifle => [0.55, 0.92, 1.0],
+                WeaponId::Minigun => [0.22, 0.96, 1.0],
+                WeaponId::GrenadeLauncher => [1.0, 0.30, 0.10],
+                WeaponId::Chainsaw => stats.tracer_color,
+            }
+        } else {
+            stats.tracer_color
+        };
+
+        let mut shots = Vec::with_capacity(total_pellets as usize);
+        let mut vfx = Vec::with_capacity(1 + total_pellets as usize);
         vfx.push(VfxEvent::MuzzleFlash {
             pos: muzzle_origin,
             dir: base_dir,
-            color: stats.muzzle_color,
+            color: tracer_color,
         });
 
-        let is_grenade = slot.id == WeaponId::GrenadeLauncher;
-        for _ in 0..stats.pellets {
-            let angle_offset = rng.gen_range(-stats.spread_rad * 0.5..=stats.spread_rad * 0.5);
+        for _ in 0..total_pellets {
+            let angle_offset = rng.gen_range(-spread * 0.5..=spread * 0.5);
             let dir = rotate_y(base_dir, angle_offset);
             shots.push(SpawnedShot {
                 origin: muzzle_origin,
                 direction: dir,
-                speed: stats.projectile_speed,
+                speed: stats.projectile_speed * speed_mult,
                 damage: final_dmg,
-                knockback: stats.knockback,
+                knockback,
                 range: stats.range,
                 is_crit,
                 is_grenade,
-                explosion_radius: stats.explosion_radius,
-                color: stats.tracer_color,
+                explosion_radius,
+                pierce_remaining,
+                cluster_bomblets,
+                color: tracer_color,
             });
             if !is_grenade {
                 vfx.push(VfxEvent::BulletTracer {
                     start: muzzle_origin,
                     end: muzzle_origin + dir * (stats.range * 0.5),
-                    color: stats.tracer_color,
+                    color: tracer_color,
                 });
             }
         }

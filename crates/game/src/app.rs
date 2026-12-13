@@ -529,6 +529,11 @@ impl MinigoreApp {
                 self.sim.clear_run_entities();
                 self.sim.screen = GameScreen::OnlineLobby;
             }
+            UiCommand::PickLevelUp(idx) => {
+                if self.sim.choose_level_up(idx) {
+                    self.audio.play_sfx("ui_click", 0.75);
+                }
+            }
         }
     }
 
@@ -767,6 +772,9 @@ impl GameApp for MinigoreApp {
             self.start_run_and_reset_visuals(biome);
             self.sim.spawn_benchmark_swarm(12);
             self.sim.spawn_visual_showcase_fx();
+            if self.initial_screen == Some(GameScreen::LevelUp) {
+                self.sim.setup_levelup_showcase();
+            }
             let vfx_ev = self.sim.drain_vfx();
             self.vfx.consume_events(&vfx_ev);
         } else if let Some(screen) = self.initial_screen {
@@ -904,6 +912,25 @@ impl GameApp for MinigoreApp {
             }
         }
 
+        if self.sim.screen == GameScreen::LevelUp
+            || (self.sim.screen == GameScreen::Playing && !self.sim.run_build.active_choices.is_empty())
+        {
+            let pick = if ctx.input.is_key_just_pressed(KeyCode::Digit1) {
+                Some(0)
+            } else if ctx.input.is_key_just_pressed(KeyCode::Digit2) {
+                Some(1)
+            } else if ctx.input.is_key_just_pressed(KeyCode::Digit3) {
+                Some(2)
+            } else {
+                None
+            };
+            if let Some(idx) = pick {
+                if self.sim.choose_level_up(idx) {
+                    self.audio.play_sfx("ui_click", 0.75);
+                }
+            }
+        }
+
         if self.sim.screen == GameScreen::Playing {
             if !self.fixed_consumed_this_frame {
                 self.latch_gameplay_inputs(&ctx.input);
@@ -920,6 +947,7 @@ impl GameApp for MinigoreApp {
                 | GameScreen::WeaponSelect
                 | GameScreen::BiomeSelect
                 | GameScreen::Shop
+                | GameScreen::Challenges
         ) {
             self.sim.preview_biome(self.sim.selected_biome);
             self.player_anim.play("Idle", 0.1);
@@ -1005,23 +1033,34 @@ impl GameApp for MinigoreApp {
                 crate::types::LootKind::Medkit | crate::types::LootKind::Clover => [0.20, 0.95, 0.30, 0.85],
                 crate::types::LootKind::Coin | crate::types::LootKind::VictoryChest => [0.95, 0.72, 0.18, 0.85],
                 crate::types::LootKind::AmmoCrate => [0.22, 0.72, 0.98, 0.85],
+                crate::types::LootKind::XpGem => [0.16, 0.85, 1.0, 0.90],
             };
             let aura_mat = Mat4::from_translation(Vec3::new(loot.pos.x, 0.032, loot.pos.z))
                 * Mat4::from_scale(Vec3::splat(pulse));
             static_instances.push((MESH_VFX_GLOW, InstanceRaw::new(aura_mat, aura_tint, 0.45)));
 
             let bob_y = 0.28 + 0.14 * loot.bob_phase.sin();
-            let model = Mat4::from_translation(Vec3::new(loot.pos.x, bob_y, loot.pos.z))
-                * Mat4::from_rotation_y(loot.bob_phase * 1.35);
-            let flash = match loot.kind {
-                crate::types::LootKind::VictoryChest => 0.55,
-                crate::types::LootKind::Clover => 0.45,
-                crate::types::LootKind::Coin => 0.30,
-                _ => 0.18,
+            let (model, tint, flash) = if loot.kind == crate::types::LootKind::XpGem {
+                let gem_mat = Mat4::from_translation(Vec3::new(loot.pos.x, bob_y + 0.08, loot.pos.z))
+                    * Mat4::from_rotation_y(loot.bob_phase * 2.1)
+                    * Mat4::from_rotation_x(0.78)
+                    * Mat4::from_rotation_z(0.78)
+                    * Mat4::from_scale(Vec3::splat(0.24));
+                (gem_mat, [0.18, 0.94, 1.0, 1.0], 0.95)
+            } else {
+                let m = Mat4::from_translation(Vec3::new(loot.pos.x, bob_y, loot.pos.z))
+                    * Mat4::from_rotation_y(loot.bob_phase * 1.35);
+                let f = match loot.kind {
+                    crate::types::LootKind::VictoryChest => 0.55,
+                    crate::types::LootKind::Clover => 0.45,
+                    crate::types::LootKind::Coin => 0.30,
+                    _ => 0.18,
+                };
+                (m, [1.0, 1.0, 1.0, 1.0], f)
             };
             static_instances.push((
                 loot.kind.mesh_id(),
-                InstanceRaw::new(model, [1.0, 1.0, 1.0, 1.0], flash),
+                InstanceRaw::new(model, tint, flash),
             ));
         }
 
@@ -1077,7 +1116,11 @@ impl GameApp for MinigoreApp {
             let player = self.sim.player();
             let in_menu_showcase = !matches!(
                 self.sim.screen,
-                GameScreen::Playing | GameScreen::Paused | GameScreen::MissionVictory | GameScreen::GameOver
+                GameScreen::Playing
+                    | GameScreen::LevelUp
+                    | GameScreen::Paused
+                    | GameScreen::MissionVictory
+                    | GameScreen::GameOver
             );
             let hero_mesh = if in_menu_showcase {
                 self.sim.selected_character.mesh_id()
@@ -1312,6 +1355,19 @@ impl GameApp for MinigoreApp {
                 .map(|anim| self.evaluate_skin_palette(b.kind.mesh_id(), anim))
                 .unwrap_or_else(|| [Mat4::IDENTITY.to_cols_array(); MAX_JOINTS]);
             skinned_entries.push((mesh_id, inst, palette));
+
+            if b.is_alive() && b.state == crate::bosses::BossState::Telegraphing {
+                let pulse = 1.0 + 0.18 * ((ctx.time.elapsed as f32) * 12.0).sin().abs();
+                let (ring_pos, ring_scale, ring_tint) =
+                    if b.active_ability == crate::bosses::BossAbility::LeapShockwave {
+                        (b.leap_target, 3.6 * pulse, [1.0, 0.16, 0.08, 0.92])
+                    } else {
+                        (b.pos, 2.8 * pulse, [1.0, 0.58, 0.10, 0.90])
+                    };
+                let ring_mat = Mat4::from_translation(Vec3::new(ring_pos.x, 0.05, ring_pos.z))
+                    * Mat4::from_scale(Vec3::splat(ring_scale));
+                static_instances.push((MESH_VFX_GLOW, InstanceRaw::new(ring_mat, ring_tint, 0.95)));
+            }
         }
 
         let skinned_draws: Vec<(&str, InstanceRaw, &[[f32; 16]; MAX_JOINTS])> = skinned_entries

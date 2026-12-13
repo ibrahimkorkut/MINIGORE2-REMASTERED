@@ -2,7 +2,9 @@
 //! custom-painted 3D-bevelled buttons, outlined display typography, open-viewport
 //! hero title diorama, glossy ink-bordered HUD, tactical radar, and single-layer plaques.
 
+use crate::challenges::ChallengeId;
 use crate::progression::UpgradeKind;
+use crate::roguelike::{evolution_spec, RunPassiveKind, RunUpgradeChoice};
 use crate::simulation::{biome_from_idx, character_from_idx, weapon_from_idx, GameSimulation};
 use crate::types::{CharacterId, GameMode, GameScreen, LootKind, WeaponId};
 use egui::{
@@ -106,6 +108,20 @@ impl UiThumbnails {
         }
     }
 
+    fn run_passive(&self, p: RunPassiveKind) -> &egui::TextureHandle {
+        match p {
+            RunPassiveKind::MaxHealth => &self.passive_max_hp,
+            RunPassiveKind::MovementSpeed
+            | RunPassiveKind::AttackSpeed
+            | RunPassiveKind::ReloadSpeed => &self.passive_move_speed,
+            RunPassiveKind::Armor
+            | RunPassiveKind::Damage
+            | RunPassiveKind::CriticalChance
+            | RunPassiveKind::ProjectileSpeed => &self.passive_armor,
+            RunPassiveKind::PickupRadius | RunPassiveKind::ProjectileCount => &self.passive_magnet,
+        }
+    }
+
     fn stage(&self, b: BiomeId) -> &egui::TextureHandle {
         match b {
             BiomeId::Forest => &self.stage_forest,
@@ -192,6 +208,7 @@ pub const COLOR_GOLD: Color32 = Color32::from_rgb(255, 210, 74);
 pub const COLOR_IVORY: Color32 = Color32::from_rgb(255, 244, 214);
 pub const COLOR_ARMOR_BLUE: Color32 = Color32::from_rgb(66, 162, 238);
 pub const COLOR_CLOVER_GREEN: Color32 = Color32::from_rgb(66, 214, 98);
+pub const COLOR_XP_CYAN: Color32 = Color32::from_rgb(46, 224, 248);
 pub const COLOR_TEXT_PRIMARY: Color32 = Color32::from_rgb(248, 242, 230);
 pub const COLOR_TEXT_MUTED: Color32 = Color32::from_rgb(202, 188, 166);
 pub const COLOR_BORDER: Color32 = Color32::from_rgb(104, 80, 56);
@@ -289,6 +306,7 @@ pub enum UiCommand {
     StartOnlineMatch,
     UpdateOnlineLobbyConfig,
     ReturnToOnlineLobby,
+    PickLevelUp(usize),
 }
 
 /// Persistent UI state for the Online Co-op P2P lobby.
@@ -577,6 +595,9 @@ pub fn draw_ui(
         GameScreen::Shop => {
             draw_shop(ctx, sim, &mut action);
         }
+        GameScreen::Challenges => {
+            draw_challenges_screen(ctx, sim, &mut action);
+        }
         GameScreen::Settings => {
             let return_to = ctx
                 .data(|d| d.get_temp::<GameScreen>(return_screen_id))
@@ -588,6 +609,10 @@ pub fn draw_ui(
         }
         GameScreen::Playing => {
             draw_playing_hud(ctx, sim, net_status, &mut action);
+        }
+        GameScreen::LevelUp => {
+            draw_playing_hud(ctx, sim, net_status, &mut action);
+            draw_level_up_modal(ctx, sim, &mut action);
         }
         GameScreen::Paused => {
             draw_playing_hud(ctx, sim, net_status, &mut action);
@@ -793,23 +818,27 @@ fn draw_main_menu(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut Ui
 
                 // Tactile horizontal arcade navigation bar
                 ui.horizontal(|ui| {
-                    if arcade_button(ui, "HEROES", ArcadeBtnStyle::Plaque, 128.0, 44.0) {
+                    if arcade_button(ui, "HEROES", ArcadeBtnStyle::Plaque, 106.0, 44.0) {
                         sim.screen = GameScreen::CharacterSelect;
                         action.play_click = true;
                     }
-                    if arcade_button(ui, "WEAPONS", ArcadeBtnStyle::Plaque, 128.0, 44.0) {
+                    if arcade_button(ui, "WEAPONS", ArcadeBtnStyle::Plaque, 106.0, 44.0) {
                         sim.screen = GameScreen::WeaponSelect;
                         action.play_click = true;
                     }
-                    if arcade_button(ui, "STAGES", ArcadeBtnStyle::Plaque, 128.0, 44.0) {
+                    if arcade_button(ui, "STAGES", ArcadeBtnStyle::Plaque, 106.0, 44.0) {
                         sim.screen = GameScreen::BiomeSelect;
                         action.play_click = true;
                     }
-                    if arcade_button(ui, "SHOP", ArcadeBtnStyle::AmberGold, 128.0, 44.0) {
+                    if arcade_button(ui, "SHOP", ArcadeBtnStyle::AmberGold, 106.0, 44.0) {
                         sim.screen = GameScreen::Shop;
                         action.play_click = true;
                     }
-                    if arcade_button(ui, "SETTINGS", ArcadeBtnStyle::Plaque, 128.0, 44.0) {
+                    if arcade_button(ui, "CHALLENGES", ArcadeBtnStyle::Plaque, 120.0, 44.0) {
+                        sim.screen = GameScreen::Challenges;
+                        action.play_click = true;
+                    }
+                    if arcade_button(ui, "SETTINGS", ArcadeBtnStyle::Plaque, 106.0, 44.0) {
                         sim.screen = GameScreen::Settings;
                         action.play_click = true;
                     }
@@ -2165,6 +2194,56 @@ fn draw_playing_hud(
                     }
                 }
             }
+
+            // Compact Active Build Strip (run passives + evolved weapons)
+            let passive_tags: Vec<String> = RunPassiveKind::all()
+                .into_iter()
+                .filter_map(|p| {
+                    let lvl = sim.run_build.passive_level(p);
+                    if lvl > 0 {
+                        Some(format!("{}+{}", p.short_code(), lvl))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            let evolved_names: Vec<&'static str> = WeaponId::all()
+                .into_iter()
+                .filter(|&w| sim.run_build.is_evolved(w))
+                .map(|w| evolution_spec(w).evolved_name)
+                .collect();
+            if !passive_tags.is_empty() || !evolved_names.is_empty() {
+                ui.add_space(4.0);
+                if !passive_tags.is_empty() {
+                    let line = passive_tags.join(" · ");
+                    let (b_rect, _) =
+                        ui.allocate_exact_size(EguiVec2::new(240.0, 18.0), Sense::hover());
+                    draw_outlined_text(
+                        ui.painter(),
+                        Pos2::new(b_rect.left() + 2.0, b_rect.center().y),
+                        Align2::LEFT_CENTER,
+                        &line,
+                        hud_font(12.5),
+                        COLOR_XP_CYAN,
+                        COLOR_INK,
+                        1.2,
+                    );
+                }
+                for ev in evolved_names {
+                    let (e_rect, _) =
+                        ui.allocate_exact_size(EguiVec2::new(240.0, 18.0), Sense::hover());
+                    draw_outlined_text(
+                        ui.painter(),
+                        Pos2::new(e_rect.left() + 2.0, e_rect.center().y),
+                        Align2::LEFT_CENTER,
+                        &format!("★ {}", ev.to_uppercase()),
+                        hud_font(13.0),
+                        COLOR_GOLD,
+                        COLOR_INK,
+                        1.3,
+                    );
+                }
+            }
         });
 
     // 2. Top-Center: Floating Wave Banner & Objective + Boss HP Bar
@@ -2218,6 +2297,76 @@ fn draw_playing_hud(
                         &format!("SCORE  {}", mission.score),
                     );
                 });
+
+                ui.add_space(3.0);
+                ui.allocate_ui(EguiVec2::new(340.0, 20.0), |ui| {
+                    draw_hud_bar(
+                        ui,
+                        sim.run_build.xp_fraction(),
+                        COLOR_XP_CYAN,
+                        &format!(
+                            "LV. {}  ·  XP {} / {}",
+                            sim.run_build.level, sim.run_build.xp, sim.run_build.xp_to_next
+                        ),
+                    );
+                });
+
+                if let Some((ref toast_title, _)) = sim.challenge_tracker.recent_toast {
+                    ui.add_space(4.0);
+                    let (t_rect, _) =
+                        ui.allocate_exact_size(EguiVec2::new(400.0, 22.0), Sense::hover());
+                    draw_outlined_text(
+                        ui.painter(),
+                        t_rect.center(),
+                        Align2::CENTER_CENTER,
+                        &format!("CHALLENGE COMPLETE: {}", toast_title.to_uppercase()),
+                        display_font(16.0),
+                        COLOR_GOLD,
+                        COLOR_INK,
+                        1.6,
+                    );
+                }
+
+                if sim.screen == GameScreen::Playing && !sim.run_build.active_choices.is_empty() {
+                    ui.add_space(4.0);
+                    let choices = sim.run_build.active_choices.clone();
+                    let (h_rect, _) =
+                        ui.allocate_exact_size(EguiVec2::new(420.0, 20.0), Sense::hover());
+                    draw_outlined_text(
+                        ui.painter(),
+                        h_rect.center(),
+                        Align2::CENTER_CENTER,
+                        "LEVEL UP READY! PICK [1] [2] [3]",
+                        hud_font(14.0),
+                        COLOR_XP_CYAN,
+                        COLOR_INK,
+                        1.4,
+                    );
+                    ui.horizontal(|ui| {
+                        for (idx, ch) in choices.iter().enumerate().take(3) {
+                            let label = match ch {
+                                RunUpgradeChoice::EvolveWeapon(w) => {
+                                    format!("[{}] ★ {}", idx + 1, evolution_spec(*w).evolved_name)
+                                }
+                                RunUpgradeChoice::UpgradeWeapon(w) => {
+                                    format!("[{}] {} +1", idx + 1, w.display_name())
+                                }
+                                RunUpgradeChoice::Passive(p) => {
+                                    format!("[{}] {}", idx + 1, p.short_code())
+                                }
+                            };
+                            let st = if matches!(ch, RunUpgradeChoice::EvolveWeapon(_)) {
+                                ArcadeBtnStyle::AmberGold
+                            } else {
+                                ArcadeBtnStyle::PlayGreen
+                            };
+                            if arcade_button(ui, &label, st, 134.0, 28.0) {
+                                action.command = UiCommand::PickLevelUp(idx);
+                                action.play_click = true;
+                            }
+                        }
+                    });
+                }
 
                 for boss in sim.bosses() {
                     if !boss.is_alive() {
@@ -2348,20 +2497,34 @@ fn draw_playing_hud(
                     format!("{} / {}", active.mag_ammo, active.reserve_ammo)
                 };
                 let (a_rect, _) =
-                    ui.allocate_exact_size(EguiVec2::new(420.0, 26.0), Sense::hover());
+                    ui.allocate_exact_size(EguiVec2::new(460.0, 26.0), Sense::hover());
+                let is_evolved = sim.run_build.is_evolved(active.id);
+                let run_lvl = sim.run_build.weapon_run_level(active.id);
+                let wpn_label = if is_evolved {
+                    format!(
+                        "★ {}  EVOLVED   ·   {}",
+                        sim.run_build.weapon_display_name(active.id).to_uppercase(),
+                        ammo_text
+                    )
+                } else {
+                    format!(
+                        "{}  LV.{}+{}   ·   {}",
+                        sim.run_build.weapon_display_name(active.id).to_uppercase(),
+                        active.level,
+                        run_lvl,
+                        ammo_text
+                    )
+                };
                 draw_outlined_text(
                     ui.painter(),
                     a_rect.center(),
                     Align2::CENTER_CENTER,
-                    &format!(
-                        "{}  LV.{}   ·   {}",
-                        active.id.display_name().to_uppercase(),
-                        active.level,
-                        ammo_text
-                    ),
+                    &wpn_label,
                     display_font(19.0),
                     if active.mag_ammo == 0 && !stats.is_melee {
                         COLOR_CRIMSON
+                    } else if is_evolved {
+                        COLOR_XP_CYAN
                     } else {
                         COLOR_GOLD
                     },
@@ -2493,6 +2656,7 @@ fn draw_tactical_radar(ui: &mut Ui, sim: &GameSimulation) {
             LootKind::Coin | LootKind::VictoryChest => COLOR_GOLD,
             LootKind::Medkit | LootKind::Clover => COLOR_CLOVER_GREEN,
             LootKind::AmmoCrate => COLOR_ARMOR_BLUE,
+            LootKind::XpGem => COLOR_XP_CYAN,
         };
         let r = if loot.kind == LootKind::VictoryChest { 4.0 } else { 2.2 };
         painter.circle_filled(to_radar(loot.pos), r, col);
@@ -2648,6 +2812,14 @@ fn draw_end_screen(
                         RichText::new(format!("Gold Earned: +{gold_earned}   |   Time: {mins:02}:{secs:02}"))
                             .color(COLOR_GOLD),
                     );
+                    ui.label(
+                        RichText::new(format!(
+                            "Run Level: LV.{}   |   Evolved Weapons: {}",
+                            sim.run_build.level,
+                            sim.run_build.evolved_count()
+                        ))
+                        .color(COLOR_XP_CYAN),
+                    );
 
                     ui.add_space(12.0);
                     if net_status.role != NetRole::Offline {
@@ -2769,5 +2941,264 @@ fn draw_debug_profiler(ctx: &egui::Context, stats: &DebugHudStats, show_debug: &
             ));
             ui.label(format!("Process Memory: {:.1} MB", stats.memory_mb));
             ui.label(format!("GPU: {} ({})", stats.gpu_name, stats.gpu_backend));
+        });
+}
+
+fn draw_level_up_modal(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAction) {
+    let thumbs = UiThumbnails::get(ctx);
+    let choices = sim.run_build.active_choices.clone();
+    let run_lvl = sim.run_build.level;
+
+    egui::Area::new(egui::Id::new("levelup_backdrop"))
+        .fixed_pos(Pos2::ZERO)
+        .show(ctx, |ui| {
+            let screen_rect = ctx.screen_rect();
+            ui.painter().rect_filled(
+                screen_rect,
+                Rounding::ZERO,
+                Color32::from_rgba_unmultiplied(8, 10, 14, 178),
+            );
+        });
+
+    egui::Area::new(egui::Id::new("levelup_modal"))
+        .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
+        .show(ctx, |ui| {
+            plaque_frame().show(ui, |ui| {
+                ui.set_width(780.0);
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        RichText::new(format!("LEVEL {}  —  CHOOSE YOUR UPGRADE", run_lvl))
+                            .font(display_font(30.0))
+                            .color(COLOR_GOLD),
+                    );
+                    ui.label(
+                        RichText::new(
+                            "Twin-stick build upgrade  ·  Press [1], [2], [3] or click a card",
+                        )
+                        .size(14.0)
+                        .color(COLOR_TEXT_MUTED),
+                    );
+                    ui.add_space(12.0);
+
+                    if choices.is_empty() {
+                        if arcade_button(ui, "CONTINUE", ArcadeBtnStyle::PlayGreen, 200.0, 42.0) {
+                            sim.screen = GameScreen::Playing;
+                            action.play_click = true;
+                        }
+                    } else {
+                        ui.horizontal(|ui| {
+                            for (idx, choice) in choices.iter().enumerate().take(3) {
+                                let is_evo = matches!(choice, RunUpgradeChoice::EvolveWeapon(_));
+                                let border_col = if is_evo {
+                                    COLOR_GOLD
+                                } else {
+                                    COLOR_BORDER
+                                };
+                                let fill_col = if is_evo {
+                                    Color32::from_rgb(48, 36, 22)
+                                } else {
+                                    COLOR_PLAQUE_ALT
+                                };
+                                Frame::none()
+                                    .fill(fill_col)
+                                    .stroke(Stroke::new(2.0_f32, border_col))
+                                    .rounding(Rounding::same(8.0))
+                                    .inner_margin(Margin::same(12.0))
+                                    .show(ui, |ui| {
+                                        ui.set_width(226.0);
+                                        ui.set_min_height(282.0);
+                                        ui.vertical_centered(|ui| {
+                                            ui.label(
+                                                RichText::new(choice.category_tag())
+                                                    .font(hud_font(14.0))
+                                                    .color(if is_evo {
+                                                        COLOR_GOLD
+                                                    } else {
+                                                        COLOR_XP_CYAN
+                                                    }),
+                                            );
+                                            ui.add_space(6.0);
+
+                                            let (tex, desc, rank_line) = match *choice {
+                                                RunUpgradeChoice::EvolveWeapon(w) => {
+                                                    let spec = evolution_spec(w);
+                                                    (
+                                                        thumbs.weapon(w),
+                                                        spec.effect_summary.to_string(),
+                                                        format!(
+                                                            "Catalyst: {} MAX",
+                                                            spec.catalyst.display_name()
+                                                        ),
+                                                    )
+                                                }
+                                                RunUpgradeChoice::UpgradeWeapon(w) => {
+                                                    let cur = sim.run_build.weapon_run_level(w);
+                                                    let spec = evolution_spec(w);
+                                                    (
+                                                        thumbs.weapon(w),
+                                                        format!(
+                                                            "+14% damage & +7% fire rate. Evolves with {} at Rank 3.",
+                                                            spec.catalyst.display_name()
+                                                        ),
+                                                        format!("Rank {} -> {}", cur, (cur + 1).min(5)),
+                                                    )
+                                                }
+                                                RunUpgradeChoice::Passive(p) => {
+                                                    let cur = sim.run_build.passive_level(p);
+                                                    (
+                                                        thumbs.run_passive(p),
+                                                        p.description().to_string(),
+                                                        format!("Rank {} -> {} / {}", cur, cur + 1, p.max_level()),
+                                                    )
+                                                }
+                                            };
+
+                                            draw_thumb_box(
+                                                ui,
+                                                tex,
+                                                EguiVec2::new(76.0, 76.0),
+                                                is_evo,
+                                                false,
+                                            );
+                                            ui.add_space(8.0);
+                                            ui.label(
+                                                RichText::new(choice.title())
+                                                    .font(display_font(17.0))
+                                                    .color(COLOR_IVORY),
+                                            );
+                                            ui.label(
+                                                RichText::new(rank_line)
+                                                    .font(hud_font(13.0))
+                                                    .color(COLOR_GOLD),
+                                            );
+                                            ui.add_space(4.0);
+                                            ui.label(
+                                                RichText::new(desc)
+                                                    .size(13.0)
+                                                    .color(COLOR_TEXT_MUTED),
+                                            );
+                                            ui.add_space(10.0);
+
+                                            let btn_label = if is_evo {
+                                                format!("[{}] EVOLVE!", idx + 1)
+                                            } else {
+                                                format!("[{}] SELECT", idx + 1)
+                                            };
+                                            let btn_style = if is_evo {
+                                                ArcadeBtnStyle::AmberGold
+                                            } else {
+                                                ArcadeBtnStyle::PlayGreen
+                                            };
+                                            if arcade_button(ui, &btn_label, btn_style, 196.0, 38.0)
+                                            {
+                                                action.command = UiCommand::PickLevelUp(idx);
+                                                action.play_click = true;
+                                            }
+                                        });
+                                    });
+                            }
+                        });
+                    }
+                });
+                draw_plaque_inner_trim(ui, COLOR_GOLD);
+            });
+        });
+}
+
+fn draw_challenges_screen(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAction) {
+    let all = ChallengeId::all();
+    let done_count = all
+        .iter()
+        .filter(|id| sim.progression().completed_challenges.contains(id))
+        .count();
+
+    egui::Area::new(egui::Id::new("challenges_area"))
+        .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
+        .show(ctx, |ui| {
+            plaque_frame().show(ui, |ui| {
+                ui.set_min_width(640.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("CHALLENGES")
+                            .font(display_font(28.0))
+                            .color(COLOR_GOLD),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!("{done_count} / {} CLEARED", all.len()))
+                                .font(display_font(18.0))
+                                .color(COLOR_CLOVER_GREEN),
+                        );
+                    });
+                });
+                ui.separator();
+
+                egui::ScrollArea::vertical().max_height(400.0).show(ui, |ui| {
+                    for id in all {
+                        let done = sim.progression().completed_challenges.contains(&id);
+                        Frame::none()
+                            .fill(COLOR_PLAQUE_ALT)
+                            .stroke(Stroke::new(
+                                1.5_f32,
+                                if done { COLOR_CLOVER_GREEN } else { COLOR_BORDER },
+                            ))
+                            .rounding(Rounding::same(6.0))
+                            .inner_margin(Margin::same(10.0))
+                            .show(ui, |ui| {
+                                ui.set_width(600.0);
+                                ui.horizontal(|ui| {
+                                    ui.vertical(|ui| {
+                                        ui.label(
+                                            RichText::new(id.title())
+                                                .font(display_font(18.0))
+                                                .color(if done {
+                                                    COLOR_GOLD
+                                                } else {
+                                                    COLOR_IVORY
+                                                }),
+                                        );
+                                        ui.label(
+                                            RichText::new(id.description())
+                                                .size(13.5)
+                                                .color(COLOR_TEXT_MUTED),
+                                        );
+                                    });
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if done {
+                                                ui.label(
+                                                    RichText::new("[COMPLETED]")
+                                                        .font(hud_font(15.0))
+                                                        .color(COLOR_CLOVER_GREEN),
+                                                );
+                                            } else {
+                                                ui.label(
+                                                    RichText::new("[IN PROGRESS]")
+                                                        .font(hud_font(15.0))
+                                                        .color(COLOR_TEXT_MUTED),
+                                                );
+                                            }
+                                            ui.add_space(8.0);
+                                            ui.label(
+                                                RichText::new(format!("+{}G", id.reward_gold()))
+                                                    .font(display_font(16.0))
+                                                    .color(COLOR_GOLD),
+                                            );
+                                        },
+                                    );
+                                });
+                            });
+                        ui.add_space(4.0);
+                    }
+                });
+
+                ui.add_space(10.0);
+                if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 160.0, 40.0) {
+                    sim.screen = GameScreen::MainMenu;
+                    action.play_click = true;
+                }
+                draw_plaque_inner_trim(ui, COLOR_BRASS);
+            });
         });
 }

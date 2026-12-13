@@ -37,6 +37,8 @@ pub struct Projectile {
     pub is_crit: bool,
     pub is_explosive: bool,
     pub explosion_radius: f32,
+    pub pierce_remaining: u8,
+    pub cluster_bomblets: u8,
     pub ttl: f32,
     pub color: [f32; 3],
     pub gravity: f32,
@@ -352,6 +354,9 @@ pub fn resolve_melee_cleave(
                 scale: z.kind.scale(),
             });
             if killed {
+                if cleave.lifesteal_on_kill > 0.0 {
+                    player.heal(cleave.lifesteal_on_kill);
+                }
                 out.audio.push(AudioTrigger::ZombieDeath(z.pos));
                 out.vfx.push(VfxEvent::BloodDecal {
                     pos: z.pos,
@@ -454,7 +459,8 @@ pub fn step_projectiles_coop(
     dt: f32,
 ) -> CombatStepOutput {
     let mut out = CombatStepOutput::default();
-    let mut pending_explosions: Vec<(Vec3, f32, f32, bool)> = Vec::new();
+    let mut pending_explosions: Vec<(Vec3, f32, f32, bool, u8)> = Vec::new();
+    let mut cluster_spawns: Vec<Projectile> = Vec::new();
 
     for proj in projectiles.iter_mut() {
         if !proj.alive {
@@ -469,6 +475,7 @@ pub fn step_projectiles_coop(
                     proj.explosion_radius,
                     proj.damage,
                     false,
+                    proj.cluster_bomblets,
                 ));
             }
             continue;
@@ -484,7 +491,13 @@ pub fn step_projectiles_coop(
         if proj.kind == ProjectileKind::Grenade && proj.pos.y <= 0.1 {
             proj.pos.y = 0.0;
             proj.alive = false;
-            pending_explosions.push((proj.pos, proj.explosion_radius, proj.damage, false));
+            pending_explosions.push((
+                proj.pos,
+                proj.explosion_radius,
+                proj.damage,
+                false,
+                proj.cluster_bomblets,
+            ));
             continue;
         }
 
@@ -497,6 +510,7 @@ pub fn step_projectiles_coop(
                     proj.explosion_radius,
                     proj.damage,
                     false,
+                    proj.cluster_bomblets,
                 ));
             }
             continue;
@@ -526,6 +540,7 @@ pub fn step_projectiles_coop(
                                 proj.explosion_radius,
                                 proj.damage,
                                 false,
+                                proj.cluster_bomblets,
                             ));
                         } else {
                             barrel.hp -= proj.damage;
@@ -537,6 +552,7 @@ pub fn step_projectiles_coop(
                                     barrel.explosion_radius,
                                     barrel.explosion_damage,
                                     true,
+                                    0,
                                 ));
                             }
                         }
@@ -557,13 +573,14 @@ pub fn step_projectiles_coop(
                     let r = proj.radius + z.radius;
                     if segment_point_dist_sq_xz(seg_a, seg_b, z_xz) <= r * r {
                         hit = true;
-                        proj.alive = false;
                         if proj.is_explosive {
+                            proj.alive = false;
                             pending_explosions.push((
                                 Vec3::new(proj.pos.x, 0.0, proj.pos.z),
                                 proj.explosion_radius,
                                 proj.damage,
                                 false,
+                                proj.cluster_bomblets,
                             ));
                         } else {
                             let (_, killed) = z.apply_damage(
@@ -591,6 +608,13 @@ pub fn step_projectiles_coop(
                                     boss_index: None,
                                 });
                             }
+                            if proj.pierce_remaining > 0 {
+                                proj.pierce_remaining -= 1;
+                                proj.damage *= 0.85;
+                                proj.pos += dir * (z.radius + 0.45);
+                            } else {
+                                proj.alive = false;
+                            }
                         }
                         break;
                     }
@@ -608,13 +632,14 @@ pub fn step_projectiles_coop(
                     let b_xz = Vec2::new(b.pos.x, b.pos.z);
                     let r = proj.radius + b.radius;
                     if segment_point_dist_sq_xz(seg_a, seg_b, b_xz) <= r * r {
-                        proj.alive = false;
                         if proj.is_explosive {
+                            proj.alive = false;
                             pending_explosions.push((
                                 Vec3::new(proj.pos.x, 0.0, proj.pos.z),
                                 proj.explosion_radius,
                                 proj.damage,
                                 false,
+                                proj.cluster_bomblets,
                             ));
                         } else {
                             let (_, killed, enrage) =
@@ -632,6 +657,13 @@ pub fn step_projectiles_coop(
                                     zombie_index: None,
                                     boss_index: Some(bi),
                                 });
+                            }
+                            if proj.pierce_remaining > 0 {
+                                proj.pierce_remaining -= 1;
+                                proj.damage *= 0.85;
+                                proj.pos += dir * (b.radius + 0.45);
+                            } else {
+                                proj.alive = false;
                             }
                         }
                         break;
@@ -664,7 +696,7 @@ pub fn step_projectiles_coop(
         }
     }
 
-    for (pos, radius, damage, hurt_player) in pending_explosions {
+    for (pos, radius, damage, hurt_player, clusters) in pending_explosions {
         resolve_explosion_chain_coop(
             pos,
             radius,
@@ -677,9 +709,35 @@ pub fn step_projectiles_coop(
             extra_players,
             &mut out,
         );
+        for c in 0..clusters {
+            let ang = (c as f32) * std::f32::consts::FRAC_PI_2 + 0.35;
+            let vel = Vec3::new(ang.cos() * 7.5, 4.6, ang.sin() * 7.5);
+            let origin = Vec3::new(pos.x, 0.45, pos.z);
+            cluster_spawns.push(Projectile {
+                id: 900_000 + u32::from(c),
+                owner: ProjectileOwner::Player,
+                kind: ProjectileKind::Grenade,
+                pos: origin,
+                prev_pos: origin,
+                vel,
+                radius: 0.20,
+                damage: damage * 0.45,
+                knockback: 5.0,
+                is_crit: false,
+                is_explosive: true,
+                explosion_radius: 2.6,
+                pierce_remaining: 0,
+                cluster_bomblets: 0,
+                ttl: 0.55,
+                color: [1.0, 0.38, 0.12],
+                gravity: 14.5,
+                alive: true,
+            });
+        }
     }
 
     projectiles.retain(|p| p.alive);
+    projectiles.extend(cluster_spawns);
     out
 }
 
@@ -720,6 +778,8 @@ mod tests {
             is_crit: false,
             is_explosive: false,
             explosion_radius: 0.0,
+            pierce_remaining: 0,
+            cluster_bomblets: 0,
             ttl: 1.0,
             color: [1.0, 1.0, 0.5],
             gravity: 0.0,
@@ -763,6 +823,7 @@ mod tests {
             damage: 34.0,
             knockback: 4.2,
             is_crit: false,
+            lifesteal_on_kill: 0.0,
         };
 
         resolve_melee_cleave(

@@ -631,6 +631,7 @@ pub enum LootKind {
     AmmoCrate,
     Clover,
     VictoryChest,
+    XpGem,
 }
 
 impl LootKind {
@@ -641,6 +642,7 @@ impl LootKind {
             LootKind::AmmoCrate => "loot_ammo_crate",
             LootKind::Clover => "loot_clover_powerup",
             LootKind::VictoryChest => "loot_chest",
+            LootKind::XpGem => "vfx_cube",
         }
     }
 }
@@ -662,9 +664,11 @@ pub enum GameScreen {
     BiomeSelect,
     OnlineLobby,
     Shop,
+    Challenges,
     Settings,
     Credits,
     Playing,
+    LevelUp,
     Paused,
     MissionVictory,
     GameOver,

@@ -1,6 +1,7 @@
 //! Top-level gameplay simulation orchestrating physics, player, weapons, swarm AI, bosses, combat, loot, and missions.
 
 use crate::bosses::BossEntity;
+use crate::challenges::RunChallengeTracker;
 use crate::combat::{
     resolve_explosion_chain_coop, resolve_melee_cleave, step_projectiles_coop, BarrelEntity,
     CombatStepOutput, ComboTracker, Projectile, ProjectileKind, ProjectileOwner,
@@ -12,11 +13,12 @@ use crate::loot::{spawn_zombie_loot, step_loots_multi, LootEntity};
 use crate::missions::{MissionState, MissionStatus};
 use crate::player::{PlayerState, REVIVE_DURATION_SECS, REVIVE_RADIUS};
 use crate::progression::ProgressionState;
+use crate::roguelike::{RunBuildState, RunPassiveKind, RunUpgradeChoice};
 use crate::types::{
     AudioTrigger, BossKind, CharacterId, GameMode, GameScreen, LootKind, VfxEvent, WeaponId,
     ZombieKind,
 };
-use crate::weapons::WeaponInventory;
+use crate::weapons::{load_weapon_table_or_default, WeaponInventory};
 use engine_core::InputState;
 use engine_net::{
     NetBarrelState, NetBossState, NetLobbyState, NetLootState, NetMode, NetPlayerInput,
@@ -57,6 +59,8 @@ pub struct GameSimulation {
     pub local_revive_held: bool,
     pub nearby_revive_target: Option<(u8, String, f32)>,
     pub net_vfx_outbox: Vec<NetVfxHint>,
+    pub run_build: RunBuildState,
+    pub challenge_tracker: RunChallengeTracker,
 
     physics: PhysicsWorld,
     spatial_grid: SpatialGrid,
@@ -104,6 +108,7 @@ impl GameSimulation {
             &progression.unlocked_weapons,
             &progression.weapon_levels,
         );
+        let _weapon_table = load_weapon_table_or_default(std::path::Path::new("assets/data/weapons.json"));
         let mission = MissionState::for_biome(biome);
         let wave_director = WaveDirector::new(biome, mission.target_waves);
 
@@ -121,6 +126,8 @@ impl GameSimulation {
             local_revive_held: false,
             nearby_revive_target: None,
             net_vfx_outbox: Vec::new(),
+            run_build: RunBuildState::new_for_run(),
+            challenge_tracker: RunChallengeTracker::default(),
             physics: PhysicsWorld::default(),
             spatial_grid: SpatialGrid::new(2.5),
             swarm_scratch: SwarmScratch::default(),
@@ -174,6 +181,8 @@ impl GameSimulation {
         self.local_revive_held = false;
         self.nearby_revive_target = None;
         self.net_vfx_outbox.clear();
+        self.run_build = RunBuildState::new_for_run();
+        self.challenge_tracker = RunChallengeTracker::default();
 
         self.scene_manager.load_biome(biome);
         self.player = PlayerState::new(
@@ -500,12 +509,13 @@ impl GameSimulation {
         }
 
         // Weapon switching & reload for Peer 0 (local/host).
+        self.challenge_tracker.tick(dt);
         if let Some(idx) = weapon_switch {
             if self.weapons.switch_to(idx) {
                 self.pending_audio.push(AudioTrigger::UiClick);
             }
         }
-        if reload_pressed && self.weapons.start_reload() {
+        if reload_pressed && self.weapons.start_reload_with_mult(self.run_build.reload_time_mult()) {
             self.pending_audio.push(AudioTrigger::Reload);
         }
 
@@ -545,6 +555,7 @@ impl GameSimulation {
             Self::fire_actor_weapon(
                 &mut self.player,
                 &mut self.weapons,
+                Some(&self.run_build),
                 &mut self.projectiles,
                 &mut self.zombies,
                 &mut self.bosses,
@@ -590,6 +601,7 @@ impl GameSimulation {
                 Self::fire_actor_weapon(
                     &mut peer_ptr.player,
                     &mut peer_ptr.weapons,
+                    None,
                     &mut self.projectiles,
                     &mut self.zombies,
                     &mut self.bosses,
@@ -610,6 +622,7 @@ impl GameSimulation {
 
         // Projectiles & hit resolution across all players.
         let arena_ext = self.scene_manager.active_scene.biome.arena_half_extents;
+        let def_before_proj = self.player.hp + self.player.armor;
         let proj_out = {
             let mut extra_players: Vec<&mut PlayerState> = self
                 .coop_peers
@@ -632,6 +645,9 @@ impl GameSimulation {
         combat_out.audio.extend(proj_out.audio);
         combat_out.vfx.extend(proj_out.vfx);
         combat_out.trauma = (combat_out.trauma + proj_out.trauma).min(1.0);
+        if self.player.hp + self.player.armor < def_before_proj {
+            self.challenge_tracker.on_damage_taken();
+        }
 
         // Swarm AI (multi-player targeting + O(1) SpatialGrid separation).
         let mut player_targets: Vec<(Vec3, f32, bool)> = Vec::with_capacity(4);
@@ -664,6 +680,7 @@ impl GameSimulation {
                 let other_standing = standing_count.saturating_sub(usize::from(self.player.is_standing())) > 0;
                 let dealt = self.player.take_damage_with_coop(dmg0, other_standing);
                 if dealt > 0.0 {
+                    self.challenge_tracker.on_damage_taken();
                     self.pending_audio.push(AudioTrigger::PlayerHit);
                     self.screen_shake_trauma = (self.screen_shake_trauma + 0.25).min(1.0);
                 }
@@ -701,12 +718,15 @@ impl GameSimulation {
                 is_crit: false,
                 is_explosive: false,
                 explosion_radius: 0.0,
+                pierce_remaining: 0,
+                cluster_bomblets: 0,
                 ttl: 2.2,
                 color: [0.4, 1.0, 0.2],
                 gravity: 0.0,
                 alive: true,
             });
         }
+        let def_before_hazards = self.player.hp + self.player.armor;
         for exp in swarm_out.explosions {
             let mut extra_players: Vec<&mut PlayerState> = self
                 .coop_peers
@@ -798,6 +818,9 @@ impl GameSimulation {
             self.pending_vfx.extend(b_out.vfx);
             self.screen_shake_trauma = (self.screen_shake_trauma + b_out.trauma).min(1.0);
         }
+        if self.player.hp + self.player.armor < def_before_hazards {
+            self.challenge_tracker.on_damage_taken();
+        }
 
         for orb in boss_orbs {
             let id = self.alloc_id();
@@ -814,6 +837,8 @@ impl GameSimulation {
                 is_crit: false,
                 is_explosive: false,
                 explosion_radius: 0.0,
+                pierce_remaining: 0,
+                cluster_bomblets: 0,
                 ttl: 2.8,
                 color: [0.35, 1.0, 0.28],
                 gravity: 0.0,
@@ -839,6 +864,10 @@ impl GameSimulation {
                 let kind = self.zombies[zi].kind;
                 self.mission.current_kills += 1;
                 self.progression.total_kills += 1;
+                self.challenge_tracker.run_kills += 1;
+                if self.weapons.active_weapon() == WeaponId::Shotgun {
+                    self.challenge_tracker.shotgun_kills += 1;
+                }
                 self.mission.score += ((kind.score_value() as f32) * mult).round() as u64;
 
                 let is_big = matches!(
@@ -864,7 +893,17 @@ impl GameSimulation {
                 let bkind = self.bosses[bi].kind;
                 self.mission.current_kills += 1;
                 self.progression.total_kills += 1;
+                self.challenge_tracker.run_kills += 1;
+                self.challenge_tracker.bosses_slain += 1;
                 self.mission.score += ((bkind.score_value() as f32) * mult).round() as u64;
+
+                let xp_id = self.alloc_id();
+                self.loots.push(LootEntity::new(
+                    xp_id,
+                    LootKind::XpGem,
+                    kill.pos + Vec3::new(0.8, 0.0, 0.8),
+                    80,
+                ));
 
                 let chest_id = self.alloc_id();
                 if self.mission.on_boss_defeated() {
@@ -891,7 +930,7 @@ impl GameSimulation {
 
         // Loot magnetic pull & pickup effects across all standing players.
         let loot_out = {
-            let magnet = self.progression.effective_magnet_radius();
+            let magnet = self.progression.effective_magnet_radius() * self.run_build.pickup_radius_mult();
             let mut collectors: Vec<(&mut PlayerState, &mut WeaponInventory)> = Vec::with_capacity(4);
             collectors.push((&mut self.player, &mut self.weapons));
             for peer in &mut self.coop_peers {
@@ -902,9 +941,22 @@ impl GameSimulation {
             step_loots_multi(&mut self.loots, &mut collectors, magnet, dt)
         };
         self.pending_audio.extend(loot_out.audio);
+        self.challenge_tracker.pickups_collected += loot_out.pickups_collected;
         if loot_out.gold_gained > 0 {
+            self.run_build.run_gold += loot_out.gold_gained;
             self.mission.gold_earned += loot_out.gold_gained;
             self.progression.gold += loot_out.gold_gained;
+        }
+        if loot_out.xp_gained > 0 {
+            let gained_lvls = self.run_build.add_xp(loot_out.xp_gained);
+            if gained_lvls > 0 && self.run_build.active_choices.is_empty() {
+                self.run_build
+                    .roll_choices(&self.progression.unlocked_weapons, &mut self.rng);
+                self.pending_audio.push(AudioTrigger::UiClick);
+                if self.coop_peers.is_empty() && !self.is_net_client {
+                    self.screen = GameScreen::LevelUp;
+                }
+            }
         }
         if loot_out.rage_activated {
             self.screen_shake_trauma = (self.screen_shake_trauma + 0.4).min(1.0);
@@ -913,6 +965,15 @@ impl GameSimulation {
             self.mission.on_victory_chest_collected();
             self.progression.mark_biome_completed(self.mission.biome);
             self.screen = GameScreen::MissionVictory;
+        }
+
+        let challenge_bonus = self
+            .challenge_tracker
+            .evaluate(&mut self.progression.completed_challenges);
+        if challenge_bonus > 0 {
+            self.progression.gold += challenge_bonus;
+            self.mission.gold_earned += challenge_bonus;
+            self.pending_audio.push(AudioTrigger::RageActivate);
         }
 
         // WaveDirector spawning.
@@ -1187,10 +1248,71 @@ impl GameSimulation {
         }
     }
 
+    /// Applies a selected Level-Up card (`0..active_choices.len()`), updates player stats,
+    /// and rolls the next pending level-up or resumes gameplay.
+    pub fn choose_level_up(&mut self, index: usize) -> bool {
+        let Some(choice) = self.run_build.apply_choice(index) else {
+            return false;
+        };
+        match choice {
+            RunUpgradeChoice::EvolveWeapon(w) => {
+                self.challenge_tracker.evolved_count += 1;
+                let _ = self.weapons.switch_to_weapon(w);
+                self.pending_audio.push(AudioTrigger::RageActivate);
+            }
+            RunUpgradeChoice::UpgradeWeapon(_) => {
+                self.pending_audio.push(AudioTrigger::UiClick);
+            }
+            RunUpgradeChoice::Passive(p) => {
+                match p {
+                    RunPassiveKind::MaxHealth => {
+                        self.player.max_hp += 25.0;
+                        self.player.hp = (self.player.hp + 25.0).min(self.player.max_hp);
+                    }
+                    RunPassiveKind::Armor => {
+                        self.player.max_armor += 20.0;
+                        self.player.armor = (self.player.armor + 20.0).min(self.player.max_armor);
+                    }
+                    RunPassiveKind::MovementSpeed => {
+                        self.player.speed += self.player.character.base_speed() * 0.07;
+                    }
+                    _ => {}
+                }
+                self.pending_audio.push(AudioTrigger::UiClick);
+            }
+        }
+
+        if self.run_build.pending_level_ups > 0 {
+            self.run_build
+                .roll_choices(&self.progression.unlocked_weapons, &mut self.rng);
+        } else if self.screen == GameScreen::LevelUp {
+            self.screen = GameScreen::Playing;
+        }
+        true
+    }
+
+    /// Populates a realistic Level 3 showcase with a ready Weapon Evolution card for `--screen levelup`.
+    pub fn setup_levelup_showcase(&mut self) {
+        self.run_build.level = 3;
+        self.run_build.xp = 42;
+        self.run_build.xp_to_next = 144;
+        self.run_build.pending_level_ups = 1;
+        self.run_build.weapon_run_levels[WeaponId::Shotgun.index()] = 3;
+        self.run_build.passives[RunPassiveKind::ProjectileCount.index()] = 1;
+        self.run_build.passives[RunPassiveKind::Damage.index()] = 1;
+        self.run_build.active_choices = vec![
+            RunUpgradeChoice::EvolveWeapon(WeaponId::Shotgun),
+            RunUpgradeChoice::UpgradeWeapon(WeaponId::Pistol),
+            RunUpgradeChoice::Passive(RunPassiveKind::AttackSpeed),
+        ];
+        self.screen = GameScreen::LevelUp;
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn fire_actor_weapon(
         actor: &mut PlayerState,
         weapons: &mut WeaponInventory,
+        run_build: Option<&RunBuildState>,
         projectiles: &mut Vec<Projectile>,
         zombies: &mut [ZombieEntity],
         bosses: &mut [BossEntity],
@@ -1202,13 +1324,15 @@ impl GameSimulation {
         pending_vfx: &mut Vec<VfxEvent>,
         screen_shake_trauma: &mut f32,
     ) {
+        let reload_mult = run_build.map_or(1.0, |b| b.reload_time_mult());
         let need_auto_reload = {
             let slot = weapons.active_slot();
             !slot.effective_stats().is_melee && !slot.is_reloading() && slot.mag_ammo == 0
         };
-        if need_auto_reload && weapons.start_reload() {
+        if need_auto_reload && weapons.start_reload_with_mult(reload_mult) {
             pending_audio.push(AudioTrigger::Reload);
         }
+        let active_id = weapons.active_weapon();
         let is_melee = weapons.active_slot().effective_stats().is_melee;
         let aim_dir = actor.aim_direction();
         let scale = actor.model_scale();
@@ -1217,12 +1341,24 @@ impl GameSimulation {
         } else {
             actor.position + Vec3::Y * 1.05 + aim_dir * 0.75
         };
-        if let Some(fire_res) = weapons.try_fire(
+        let dmg_mult = actor.damage_multiplier() * run_build.map_or(1.0, |b| b.damage_mult());
+        let rate_mult = actor.fire_rate_multiplier() * run_build.map_or(1.0, |b| b.attack_speed_mult());
+        let proj_spd_mult = run_build.map_or(1.0, |b| b.projectile_speed_mult());
+        let bonus_pellets = run_build.map_or(0, |b| b.bonus_projectiles());
+        let crit = actor.character.crit_bonus() + run_build.map_or(0.0, |b| b.bonus_crit_chance());
+        let run_rank = run_build.map_or(1, |b| b.weapon_run_level(active_id));
+        let evolved = run_build.is_some_and(|b| b.is_evolved(active_id));
+
+        if let Some(fire_res) = weapons.try_fire_with_build(
             muzzle,
             aim_dir,
-            actor.damage_multiplier(),
-            actor.fire_rate_multiplier(),
-            actor.character.crit_bonus(),
+            dmg_mult,
+            rate_mult,
+            proj_spd_mult,
+            bonus_pellets,
+            crit,
+            run_rank,
+            evolved,
             rng,
         ) {
             pending_audio.push(fire_res.audio);
@@ -1255,6 +1391,8 @@ impl GameSimulation {
                     is_crit: shot.is_crit,
                     is_explosive: shot.is_grenade,
                     explosion_radius: shot.explosion_radius,
+                    pierce_remaining: shot.pierce_remaining,
+                    cluster_bomblets: shot.cluster_bomblets,
                     ttl,
                     color: shot.color,
                     gravity: if shot.is_grenade { 14.5 } else { 0.0 },
@@ -1454,6 +1592,7 @@ impl GameSimulation {
                     LootKind::AmmoCrate => 2,
                     LootKind::Clover => 3,
                     LootKind::VictoryChest => 4,
+                    LootKind::XpGem => 5,
                 },
                 pos: l.pos.to_array(),
             })
@@ -1618,6 +1757,8 @@ impl GameSimulation {
                 is_crit: false,
                 is_explosive: np.is_grenade,
                 explosion_radius: 0.0,
+                pierce_remaining: 0,
+                cluster_bomblets: 0,
                 ttl: 1.0,
                 color: np.color,
                 gravity: 0.0,
@@ -1642,6 +1783,7 @@ impl GameSimulation {
                     2 => LootKind::AmmoCrate,
                     3 => LootKind::Clover,
                     4 => LootKind::VictoryChest,
+                    5 => LootKind::XpGem,
                     _ => LootKind::Coin,
                 };
                 LootEntity::new(nl.id, kind, Vec3::from(nl.pos), 5)
@@ -2041,5 +2183,32 @@ mod tests {
         assert_eq!(sim.game_mode, GameMode::Endless);
         assert!(!sim.mission.on_boss_defeated(), "Endless boss kill should not spawn VictoryChest");
         assert_eq!(sim.screen, GameScreen::Playing);
+    }
+
+    #[test]
+    fn xp_gem_collection_opens_levelup_and_choosing_evolution_transforms_weapon() {
+        let mut sim = GameSimulation::default();
+        sim.start_new_run(BiomeId::Forest, CharacterId::JohnHero, WeaponId::Shotgun);
+        sim.run_build.weapon_run_levels[WeaponId::Shotgun.index()] = 3;
+        sim.run_build.passives[RunPassiveKind::ProjectileCount.index()] = 1;
+        sim.loots.push(LootEntity::new(
+            777,
+            LootKind::XpGem,
+            sim.player.position + Vec3::new(0.2, 0.0, 0.0),
+            90,
+        ));
+
+        sim.step(0.05, Vec2::ZERO, Vec3::Z, false, false, false, false, None);
+        assert_eq!(sim.screen, GameScreen::LevelUp);
+        assert_eq!(sim.run_build.level, 2);
+        assert!(sim
+            .run_build
+            .active_choices
+            .contains(&RunUpgradeChoice::EvolveWeapon(WeaponId::Shotgun)));
+
+        assert!(sim.choose_level_up(0));
+        assert_eq!(sim.screen, GameScreen::Playing);
+        assert!(sim.run_build.is_evolved(WeaponId::Shotgun));
+        assert_eq!(sim.challenge_tracker.evolved_count, 1);
     }
 }

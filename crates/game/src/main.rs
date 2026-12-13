@@ -88,6 +88,14 @@ fn main() -> anyhow::Result<()> {
                                         start_playing = true;
                                         initial_screen = Some(GameScreen::Playing);
                                     }
+                                    "levelup" => {
+                                        start_playing = true;
+                                        initial_screen = Some(GameScreen::LevelUp);
+                                    }
+                                    "challenges" => {
+                                        start_playing = false;
+                                        initial_screen = Some(GameScreen::Challenges);
+                                    }
                                     other => {
                                         bail!("Unknown --screen value: {other}");
                                     }

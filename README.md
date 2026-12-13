@@ -14,6 +14,13 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 
 ## Key Features
 
+- **Roguelike XP, Level-Up & 6 Weapon Evolutions (`V1.1`)**:
+  - Enemies and bosses drop glowing cyan **XP Gems** (`XpGem`) pulled cleanly by your loot magnet.
+  - Leveling up presents a 3-card upgrade modal (`[1]/[2]/[3]` hotkeys; non-blocking quick-pick bar in P2P Co-op) featuring **10 Run Passives**, weapon rank upgrades, and **6 Weapon Evolutions** (*Silver Twin Magnums*, *Hellfire Flak Cannon*, *Hyper Pulse Carbine*, *Rotary Rail-Shredder*, *Cluster Hellbomb*, *Bloodstorm Sawblade*).
+  - Data-driven weapon tuning via `assets/data/weapons.json`, piercing projectiles, 4-way cluster bomblets, and sawblade kill lifesteal.
+- **6 Run Challenges & Boss Telegraph Rings (`V1.1`)**:
+  - Dedicated **Challenges** screen tracking 6 milestone objectives (*Horde Slayer*, *Untouchable Footwork*, *Apex Engineer*, *Buckshot Virtuoso*, *Giant Killer*, *Relic Scavenger*) with persistent completion flags, gold bonuses, and live HUD completion toasts.
+  - Clear pulsing ground telegraph rings on bosses (`BossState::Telegraphing`) before *Leap Shockwave* and cleave/volley attacks.
 - **Campaign & Endless Modes**: Fight through **7 handcrafted biomes** (*Whispering Forest*, *Cursed Graveyard*, *Snowy Wilderness*, *Scorched Desert*, *Abandoned Village*, *Dark Forest*, *Necro Boss Arena*) with sequential **Stage 1 → Stage 7** campaign unlocking, or survive infinitely scaling **Endless** waves with bosses every 3rd wave.
 - **2–4 Player Portless P2P Online Co-op (`iroh 1.7`)**:
   - Instant peer-to-peer rooms using copy-pasteable **`MG2-...` Room Codes** — zero port forwarding or VPN setup required.
@@ -49,6 +56,11 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 |---|---|
 | ![Online Co-op Lobby](documentation/ingame_online_lobby.png) | ![UI Thumbnails Contact Sheet](documentation/ui_thumbs_sheet.png) |
 
+### V1.1 Roguelike Level-Up & Challenges
+| Level-Up Card Selection & Evolutions | Run Challenges Tracker |
+|---|---|
+| ![Level-Up Modal](documentation/ingame_levelup.png) | ![Challenges Screen](documentation/ingame_challenges.png) |
+
 ---
 
 ## Controls
@@ -62,6 +74,7 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 | `Shift` / `Space` | Combat Dash (brief i-frames) |
 | `Q` / `Space` | Activate 10s **Clover Rage** (at 3/3 Clovers) |
 | Hold `E` (2.5s) | Revive Downed Co-op Teammate |
+| `1`–`3` (on Level Up) | Pick Roguelike Upgrade / Evolution Card |
 | `1`–`6` / Mouse Wheel | Switch Unlocked Weapons |
 | `Ctrl` + Mouse Wheel | Zoom Top-Down Camera |
 | `Esc` | Pause / Resume |
