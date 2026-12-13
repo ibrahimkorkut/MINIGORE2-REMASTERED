@@ -1056,7 +1056,6 @@ const fn boss_lod1_mesh_id(kind: BossKind) -> &'static str {
 fn static_mesh_id(id: &str) -> Option<&'static str> {
     match id {
         "john_hero" => Some("john_hero"),
-        "ibrahim_hero" => Some("ibrahim_hero"),
         "jenny_hunter" => Some("jenny_hunter"),
         "ranger_warden" => Some("ranger_warden"),
         "zombie_basic" => Some("zombie_basic"),

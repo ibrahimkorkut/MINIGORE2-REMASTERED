@@ -631,85 +631,76 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
                 ui.set_max_width(760.0);
                 draw_screen_header(ui, "SELECT HERO", sim.progression().gold);
 
-                for row in CharacterId::all().chunks(2) {
-                    ui.columns(2, |cols| {
-                        for (idx, &ch) in row.iter().enumerate() {
-                            let ui = &mut cols[idx];
-                            let unlocked = sim.progression().is_character_unlocked(ch);
-                            let selected = sim.selected_character == ch;
+                ui.columns(3, |cols| {
+                    for (idx, ch) in CharacterId::all().into_iter().enumerate() {
+                        let ui = &mut cols[idx];
+                        let unlocked = sim.progression().is_character_unlocked(ch);
+                        let selected = sim.selected_character == ch;
 
-                            let bg = if selected {
-                                Color32::from_rgb(56, 36, 26)
-                            } else {
-                                COLOR_PLAQUE_ALT
-                            };
-                            let stroke = Stroke::new(
-                                2.0_f32,
-                                if selected { COLOR_GOLD } else { COLOR_BORDER },
-                            );
-                            Frame::none()
-                                .fill(bg)
-                                .stroke(stroke)
-                                .rounding(Rounding::same(8.0))
-                                .inner_margin(Margin::same(14.0))
-                                .show(ui, |ui| {
-                                    ui.vertical(|ui| {
-                                        ui.set_min_height(185.0);
-                                        ui.label(
-                                            RichText::new(ch.display_name().to_uppercase())
-                                                .font(display_font(20.0))
-                                                .color(COLOR_GOLD),
-                                        );
-                                        ui.label(RichText::new(ch.description()).size(13.0).color(COLOR_TEXT_MUTED));
-                                        ui.add_space(6.0);
-                                        ui.label(format!(
-                                            "HP: {:.0}  |  Speed: {:.1}",
-                                            ch.base_hp(),
-                                            ch.base_speed()
-                                        ));
-                                        ui.label(format!(
-                                            "Damage: {:.0}%  |  Crit: +{:.0}%",
-                                            ch.damage_mult() * 100.0,
-                                            ch.crit_bonus() * 100.0
-                                        ));
-                                        ui.add_space(10.0);
+                        let bg = if selected {
+                            Color32::from_rgb(56, 36, 26)
+                        } else {
+                            COLOR_PLAQUE_ALT
+                        };
+                        let stroke = Stroke::new(
+                            2.0_f32,
+                            if selected { COLOR_GOLD } else { COLOR_BORDER },
+                        );
+                        Frame::none()
+                            .fill(bg)
+                            .stroke(stroke)
+                            .rounding(Rounding::same(8.0))
+                            .inner_margin(Margin::same(14.0))
+                            .show(ui, |ui| {
+                                ui.vertical(|ui| {
+                                    ui.set_min_height(215.0);
+                                    ui.label(
+                                        RichText::new(ch.display_name().to_uppercase())
+                                            .font(display_font(20.0))
+                                            .color(COLOR_GOLD),
+                                    );
+                                    ui.label(RichText::new(ch.description()).size(13.0).color(COLOR_TEXT_MUTED));
+                                    ui.add_space(6.0);
+                                    ui.label(format!("HP: {:.0}", ch.base_hp()));
+                                    ui.label(format!("Speed: {:.1}", ch.base_speed()));
+                                    ui.label(format!("Damage: {:.0}%", ch.damage_mult() * 100.0));
+                                    ui.label(format!("Crit: +{:.0}%", ch.crit_bonus() * 100.0));
+                                    ui.add_space(10.0);
 
-                                        let btn_w = ui.available_width().clamp(140.0, 290.0);
-                                        if unlocked {
-                                            let label = if selected { "EQUIPPED" } else { "SELECT" };
-                                            let btn_style = if selected {
-                                                ArcadeBtnStyle::PlayGreen
-                                            } else {
-                                                ArcadeBtnStyle::Plaque
-                                            };
-                                            if arcade_button(ui, label, btn_style, btn_w, 36.0) {
+                                    let btn_w = ui.available_width().clamp(120.0, 198.0);
+                                    if unlocked {
+                                        let label = if selected { "EQUIPPED" } else { "SELECT" };
+                                        let btn_style = if selected {
+                                            ArcadeBtnStyle::PlayGreen
+                                        } else {
+                                            ArcadeBtnStyle::Plaque
+                                        };
+                                        if arcade_button(ui, label, btn_style, btn_w, 38.0) {
+                                            sim.selected_character = ch;
+                                            action.play_click = true;
+                                        }
+                                    } else {
+                                        let cost = ch.unlock_cost();
+                                        let can_afford = sim.progression().gold >= cost;
+                                        ui.add_enabled_ui(can_afford, |ui| {
+                                            if arcade_button(
+                                                ui,
+                                                &format!("UNLOCK {cost}G"),
+                                                ArcadeBtnStyle::AmberGold,
+                                                btn_w,
+                                                38.0,
+                                            ) && sim.progression_mut().unlock_character(ch)
+                                            {
                                                 sim.selected_character = ch;
                                                 action.play_click = true;
+                                                action.save_profile = true;
                                             }
-                                        } else {
-                                            let cost = ch.unlock_cost();
-                                            let can_afford = sim.progression().gold >= cost;
-                                            ui.add_enabled_ui(can_afford, |ui| {
-                                                if arcade_button(
-                                                    ui,
-                                                    &format!("UNLOCK {cost}G"),
-                                                    ArcadeBtnStyle::AmberGold,
-                                                    btn_w,
-                                                    36.0,
-                                                ) && sim.progression_mut().unlock_character(ch)
-                                                {
-                                                    sim.selected_character = ch;
-                                                    action.play_click = true;
-                                                    action.save_profile = true;
-                                                }
-                                            });
-                                        }
-                                    });
+                                        });
+                                    }
                                 });
-                        }
-                    });
-                    ui.add_space(10.0);
-                }
+                            });
+                    }
+                });
 
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {

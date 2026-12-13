@@ -110,7 +110,6 @@ fn main() -> anyhow::Result<()> {
                             if let Some(h) = args.get(i + 1) {
                                 smoke_hero = Some(match h.as_str() {
                                     "john" => CharacterId::JohnHero,
-                                    "ibrahim" => CharacterId::Ibrahim,
                                     "jenny" => CharacterId::JennyHunter,
                                     "warden" => CharacterId::RangerWarden,
                                     other => bail!("Unknown --hero value: {other}"),
@@ -266,16 +265,16 @@ fn validate_all_assets() -> anyhow::Result<()> {
 
     println!("=== ASSET VALIDATION SUMMARY ===");
     println!("Models (LOD0):   {lod0_count}/{} loaded", manifest.models.len());
-    println!("Models (LOD1):   {lod1_count}/24 loaded");
+    println!("Models (LOD1):   {lod1_count}/23 loaded");
     println!("Animation clips: {clip_count} verified");
     println!("Textures (.png): {tex_loaded}/{} loaded", tex_files.len());
     println!("Audio (.wav):    {audio_loaded}/{} loaded", ALL_AUDIO_IDS.len());
 
-    if lod0_count != 52 {
-        missing.push(format!("expected 52 LOD0 models, got {lod0_count}"));
+    if lod0_count != 51 {
+        missing.push(format!("expected 51 LOD0 models, got {lod0_count}"));
     }
-    if lod1_count != 24 {
-        missing.push(format!("expected 24 LOD1 models, got {lod1_count}"));
+    if lod1_count != 23 {
+        missing.push(format!("expected 23 LOD1 models, got {lod1_count}"));
     }
     if tex_loaded < 33 {
         missing.push(format!("expected at least 33 PNG textures, got {tex_loaded}"));
@@ -291,7 +290,7 @@ fn validate_all_assets() -> anyhow::Result<()> {
         bail!("Asset validation failed with {} issue(s)", missing.len());
     }
 
-    println!("VALIDATION_PASSED: All 52 models, 24 LOD1 variants, animations, {tex_loaded} textures, and 19 WAVs loaded cleanly.");
+    println!("VALIDATION_PASSED: All 51 models, 23 LOD1 variants, animations, {tex_loaded} textures, and 19 WAVs loaded cleanly.");
     Ok(())
 }
 

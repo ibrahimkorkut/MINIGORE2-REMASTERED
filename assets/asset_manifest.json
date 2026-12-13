@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "blender_version": "5.2",
-  "total_assets": 52,
+  "total_assets": 51,
   "assets": [
     {
       "id": "john_hero",
@@ -53,27 +53,6 @@
       "poly_count": 415,
       "poly_count_lod0": 415,
       "poly_count_lod1": 186,
-      "bones": 14,
-      "animations": [
-        "Idle",
-        "Walk",
-        "Run",
-        "Shoot",
-        "Reload",
-        "Attack",
-        "Hit",
-        "Death",
-        "Special"
-      ]
-    },
-    {
-      "id": "ibrahim_hero",
-      "category": "characters",
-      "lod0": "assets/characters/ibrahim_hero_lod0.glb",
-      "lod1": "assets/characters/ibrahim_hero_lod1.glb",
-      "poly_count": 3872,
-      "poly_count_lod0": 3872,
-      "poly_count_lod1": 1742,
       "bones": 14,
       "animations": [
         "Idle",

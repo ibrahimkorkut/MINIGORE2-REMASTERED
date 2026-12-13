@@ -1,7 +1,7 @@
 {
-  "timestamp_utc": "2026-12-13T19:57:37.965627+00:00",
-  "total_glb_files": 76,
-  "passed": 76,
+  "timestamp_utc": "2026-12-13T20:10:57.013100+00:00",
+  "total_glb_files": 74,
+  "passed": 74,
   "failed": 0,
   "lod_pair_errors": [],
   "all_passed": true,
@@ -28,36 +28,6 @@
     }
   },
   "files": [
-    {
-      "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\characters\\ibrahim_hero_lod0.glb",
-      "category": "characters",
-      "asset_base": "ibrahim_hero",
-      "lod_role": "lod0",
-      "passed": true,
-      "errors": [],
-      "warnings": [],
-      "triangles": 3872,
-      "triangle_budget": 12000,
-      "meshes": 1,
-      "skins": 1,
-      "animations": 9,
-      "bin_bytes": 494696
-    },
-    {
-      "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\characters\\ibrahim_hero_lod1.glb",
-      "category": "characters",
-      "asset_base": "ibrahim_hero",
-      "lod_role": "lod1",
-      "passed": true,
-      "errors": [],
-      "warnings": [],
-      "triangles": 1742,
-      "triangle_budget": 6000,
-      "meshes": 1,
-      "skins": 1,
-      "animations": 9,
-      "bin_bytes": 238812
-    },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\characters\\jenny_hunter_lod0.glb",
       "category": "characters",
