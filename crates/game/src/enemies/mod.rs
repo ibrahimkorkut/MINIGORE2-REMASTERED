@@ -1,6 +1,6 @@
 //! Zombie swarm entities, distance-tiered AI, `SpatialGrid` O(1) separation, and `WaveDirector`.
 
-use crate::types::{AudioTrigger, BossKind, VfxEvent, ZombieKind};
+use crate::types::{AudioTrigger, BossKind, GameMode, VfxEvent, ZombieKind};
 use engine_physics::SpatialGrid;
 use engine_scene::BiomeId;
 use glam::{Vec2, Vec3};
@@ -154,6 +154,7 @@ pub struct ZombieExplosion {
 #[derive(Debug, Default)]
 pub struct SwarmStepOutput {
     pub player_melee_damage: f32,
+    pub per_player_melee_damage: Vec<f32>,
     pub spit_spawns: Vec<EnemySpitSpawn>,
     pub explosions: Vec<ZombieExplosion>,
     pub audio: Vec<AudioTrigger>,
@@ -166,7 +167,7 @@ pub struct SwarmScratch {
     pub neighbors: Vec<(u32, Vec2)>,
 }
 
-/// Updates all zombies with 3-tier distance AI, O(1) `SpatialGrid` separation, and arena clamping.
+/// Single-player wrapper delegating to `step_zombie_swarm_multi`.
 pub fn step_zombie_swarm(
     zombies: &mut [ZombieEntity],
     grid: &mut SpatialGrid,
@@ -178,7 +179,31 @@ pub fn step_zombie_swarm(
     tick_index: u64,
     dt: f32,
 ) -> SwarmStepOutput {
-    let mut out = SwarmStepOutput::default();
+    step_zombie_swarm_multi(
+        zombies,
+        grid,
+        scratch,
+        &[(player_pos, player_radius, player_alive)],
+        arena_half_extents,
+        tick_index,
+        dt,
+    )
+}
+
+/// Updates all zombies targeting the nearest standing player across `[0..N]` co-op peers.
+pub fn step_zombie_swarm_multi(
+    zombies: &mut [ZombieEntity],
+    grid: &mut SpatialGrid,
+    scratch: &mut SwarmScratch,
+    players: &[(Vec3, f32, bool)],
+    arena_half_extents: Vec2,
+    tick_index: u64,
+    dt: f32,
+) -> SwarmStepOutput {
+    let mut out = SwarmStepOutput {
+        per_player_melee_damage: vec![0.0; players.len().max(1)],
+        ..Default::default()
+    };
 
     grid.clear();
     for (idx, z) in zombies.iter().enumerate() {
@@ -187,7 +212,7 @@ pub fn step_zombie_swarm(
         }
     }
 
-    let player_xz = Vec2::new(player_pos.x, player_pos.z);
+    let any_alive = players.iter().any(|p| p.2);
     let max_x = (arena_half_extents.x - 0.8).max(4.0);
     let max_z = (arena_half_extents.y - 0.8).max(4.0);
 
@@ -222,6 +247,24 @@ pub fn step_zombie_swarm(
         }
 
         let z_xz = Vec2::new(z.pos.x, z.pos.z);
+        let mut target_idx = 0usize;
+        let mut best_dist_sq = f32::MAX;
+        for (pi, &(p_pos, _, p_standing)) in players.iter().enumerate() {
+            if !p_standing {
+                continue;
+            }
+            let d2 = Vec2::new(p_pos.x, p_pos.z).distance_squared(z_xz);
+            if d2 < best_dist_sq {
+                best_dist_sq = d2;
+                target_idx = pi;
+            }
+        }
+        let (target_pos, target_radius, target_alive) = if !players.is_empty() {
+            players[target_idx]
+        } else {
+            (Vec3::ZERO, 0.45, false)
+        };
+        let player_xz = Vec2::new(target_pos.x, target_pos.z);
         let to_player = player_xz - z_xz;
         let dist_sq = to_player.length_squared();
         let dist = dist_sq.sqrt();
@@ -245,7 +288,7 @@ pub fn step_zombie_swarm(
             _ => (tick_index + z.id as u64) % 4 == 0,
         };
 
-        if should_think && z.state != ZombieAiState::Stagger && player_alive {
+        if should_think && z.state != ZombieAiState::Stagger && any_alive && target_alive {
             let dir_xz = if dist > 1e-4 {
                 to_player / dist
             } else {
@@ -305,11 +348,12 @@ pub fn step_zombie_swarm(
                     }
                 }
                 _ => {
-                    if dist <= z.radius + player_radius + 0.55 {
+                    if dist <= z.radius + target_radius + 0.55 {
                         z.state = ZombieAiState::Attacking;
                         if z.attack_cooldown <= 0.0 {
                             z.attack_cooldown = 0.95;
-                            out.player_melee_damage += z.kind.base_damage() * z.damage_scale;
+                            out.per_player_melee_damage[target_idx] +=
+                                z.kind.base_damage() * z.damage_scale;
                         }
                         dir_xz * (base_speed * 0.2)
                     } else {
@@ -323,12 +367,12 @@ pub fn step_zombie_swarm(
             if matches!(
                 z.kind,
                 ZombieKind::Fast | ZombieKind::FurryImp | ZombieKind::ZombieMoose
-            ) && dist <= z.radius + player_radius + 0.5
+            ) && dist <= z.radius + target_radius + 0.5
                 && z.attack_cooldown <= 0.0
             {
                 z.attack_cooldown = 0.75;
                 z.state = ZombieAiState::Attacking;
-                out.player_melee_damage += z.kind.base_damage() * z.damage_scale;
+                out.per_player_melee_damage[target_idx] += z.kind.base_damage() * z.damage_scale;
             }
 
             // O(1) spatial hash separation for Tier 0 & Tier 1.
@@ -368,15 +412,20 @@ pub fn step_zombie_swarm(
             z.pos.x = (z.pos.x + z.vel.x * dt).clamp(-max_x, max_x);
             z.pos.z = (z.pos.z + z.vel.z * dt).clamp(-max_z, max_z);
 
-            // Prevent overlap with player.
-            let p_diff = Vec2::new(z.pos.x - player_pos.x, z.pos.z - player_pos.z);
-            let min_player_d = z.radius + player_radius;
-            let pd2 = p_diff.length_squared();
-            if pd2 > 1e-6 && pd2 < min_player_d * min_player_d {
-                let pd = pd2.sqrt();
-                let push = (p_diff / pd) * (min_player_d - pd);
-                z.pos.x += push.x;
-                z.pos.z += push.y;
+            // Prevent overlap with standing players.
+            for &(p_pos, p_radius, p_standing) in players {
+                if !p_standing {
+                    continue;
+                }
+                let p_diff = Vec2::new(z.pos.x - p_pos.x, z.pos.z - p_pos.z);
+                let min_player_d = z.radius + p_radius;
+                let pd2 = p_diff.length_squared();
+                if pd2 > 1e-6 && pd2 < min_player_d * min_player_d {
+                    let pd = pd2.sqrt();
+                    let push = (p_diff / pd) * (min_player_d - pd);
+                    z.pos.x += push.x;
+                    z.pos.z += push.y;
+                }
             }
 
             let spd_sq = Vec2::new(z.vel.x, z.vel.z).length_squared();
@@ -394,6 +443,7 @@ pub fn step_zombie_swarm(
         }
     }
 
+    out.player_melee_damage = out.per_player_melee_damage.first().copied().unwrap_or(0.0);
     out
 }
 
@@ -401,6 +451,8 @@ pub fn step_zombie_swarm(
 #[derive(Debug, Clone)]
 pub struct WaveDirector {
     pub biome: BiomeId,
+    pub mode: GameMode,
+    pub player_count: usize,
     pub wave_number: u32,
     pub mission_waves: u32,
     pub wave_active: bool,
@@ -421,8 +473,19 @@ pub struct WaveSpawnBatch {
 
 impl WaveDirector {
     pub fn new(biome: BiomeId, mission_waves: u32) -> Self {
+        Self::new_with_mode(biome, mission_waves, GameMode::Campaign, 1)
+    }
+
+    pub fn new_with_mode(
+        biome: BiomeId,
+        mission_waves: u32,
+        mode: GameMode,
+        player_count: usize,
+    ) -> Self {
         let mut director = Self {
             biome,
+            mode,
+            player_count: player_count.max(1),
             wave_number: 0,
             mission_waves: mission_waves.max(1),
             wave_active: false,
@@ -452,15 +515,21 @@ impl WaveDirector {
             BiomeId::BossArena => 4,
         };
 
-        self.remaining_to_spawn = if self.biome == BiomeId::BossArena && self.wave_number == 1 {
+        let base_count = if self.biome == BiomeId::BossArena && self.wave_number == 1 {
             8
         } else {
             14 + self.wave_number * 7 + biome_bonus
         };
+        let coop_mult = 1.0 + 0.45 * (self.player_count.max(1) - 1) as f32;
+        self.remaining_to_spawn = ((base_count as f32) * coop_mult).round() as u32;
     }
 
     pub fn is_boss_wave(&self) -> bool {
-        self.wave_number >= self.mission_waves || (self.wave_number % 3 == 0)
+        if self.mode == GameMode::Endless {
+            self.wave_number % 3 == 0
+        } else {
+            self.wave_number >= self.mission_waves || (self.wave_number % 3 == 0)
+        }
     }
 
     pub fn biome_boss_kind(&self) -> BossKind {

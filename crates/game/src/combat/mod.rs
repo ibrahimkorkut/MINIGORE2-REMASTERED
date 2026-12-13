@@ -135,8 +135,7 @@ pub fn segment_point_dist_sq_xz(a: Vec2, b: Vec2, p: Vec2) -> f32 {
     proj.distance_squared(p)
 }
 
-/// Triggers an AoE explosion at `origin`, damaging zombies, bosses, player (if `hurt_player`),
-/// and chain-detonating nearby `BarrelEntity` instances iteratively.
+/// Triggers an AoE explosion at `origin`, delegating to `resolve_explosion_chain_coop`.
 pub fn resolve_explosion_chain(
     initial_origin: Vec3,
     initial_radius: f32,
@@ -146,6 +145,34 @@ pub fn resolve_explosion_chain(
     bosses: &mut [BossEntity],
     barrels: &mut [BarrelEntity],
     player: &mut PlayerState,
+    out: &mut CombatStepOutput,
+) {
+    resolve_explosion_chain_coop(
+        initial_origin,
+        initial_radius,
+        initial_damage,
+        hurt_player,
+        zombies,
+        bosses,
+        barrels,
+        player,
+        &mut [],
+        out,
+    );
+}
+
+/// Co-op aware AoE explosion resolution across `player` and any connected peers.
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_explosion_chain_coop(
+    initial_origin: Vec3,
+    initial_radius: f32,
+    initial_damage: f32,
+    hurt_player: bool,
+    zombies: &mut [ZombieEntity],
+    bosses: &mut [BossEntity],
+    barrels: &mut [BarrelEntity],
+    player: &mut PlayerState,
+    extra_players: &mut [&mut PlayerState],
     out: &mut CombatStepOutput,
 ) {
     let mut queue = VecDeque::new();
@@ -226,15 +253,23 @@ pub fn resolve_explosion_chain(
             }
         }
 
-        // Optionally damage player (enemy explosions / close barrel blast).
-        if can_hurt_player && player.is_alive() {
-            let p_xz = Vec2::new(player.position.x, player.position.z);
-            let dist = p_xz.distance(origin_xz);
-            if dist <= radius + player.radius {
-                let falloff = (1.0 - (dist / (radius + player.radius)) * 0.5).clamp(0.35, 1.0);
-                let dealt = player.take_damage(damage * 0.45 * falloff);
-                if dealt > 0.0 {
-                    out.audio.push(AudioTrigger::PlayerHit);
+        // Optionally damage standing players (enemy explosions / close barrel blast).
+        if can_hurt_player {
+            let standing_count = usize::from(player.is_standing())
+                + extra_players.iter().filter(|p| p.is_standing()).count();
+            for p in std::iter::once(&mut *player).chain(extra_players.iter_mut().map(|x| &mut **x)) {
+                if !p.is_standing() {
+                    continue;
+                }
+                let p_xz = Vec2::new(p.position.x, p.position.z);
+                let dist = p_xz.distance(origin_xz);
+                if dist <= radius + p.radius {
+                    let falloff = (1.0 - (dist / (radius + p.radius)) * 0.5).clamp(0.35, 1.0);
+                    let other_standing = standing_count > 1;
+                    let dealt = p.take_damage_with_coop(damage * 0.45 * falloff, other_standing);
+                    if dealt > 0.0 {
+                        out.audio.push(AudioTrigger::PlayerHit);
+                    }
                 }
             }
         }
@@ -384,13 +419,37 @@ pub fn resolve_melee_cleave(
     }
 }
 
-/// Integrates all projectiles and checks swept hits against zombies, bosses, barrels, and the player.
+/// Integrates all projectiles for solo runs; delegates to `step_projectiles_coop`.
 pub fn step_projectiles(
     projectiles: &mut Vec<Projectile>,
     zombies: &mut [ZombieEntity],
     bosses: &mut [BossEntity],
     barrels: &mut [BarrelEntity],
     player: &mut PlayerState,
+    arena_half_extents: Vec2,
+    dt: f32,
+) -> CombatStepOutput {
+    step_projectiles_coop(
+        projectiles,
+        zombies,
+        bosses,
+        barrels,
+        player,
+        &mut [],
+        arena_half_extents,
+        dt,
+    )
+}
+
+/// Integrates all projectiles and checks swept hits against zombies, bosses, barrels, and co-op players.
+#[allow(clippy::too_many_arguments)]
+pub fn step_projectiles_coop(
+    projectiles: &mut Vec<Projectile>,
+    zombies: &mut [ZombieEntity],
+    bosses: &mut [BossEntity],
+    barrels: &mut [BarrelEntity],
+    player: &mut PlayerState,
+    extra_players: &mut [&mut PlayerState],
     arena_half_extents: Vec2,
     dt: f32,
 ) -> CombatStepOutput {
@@ -580,18 +639,25 @@ pub fn step_projectiles(
                 }
             }
             ProjectileOwner::Enemy => {
-                if player.is_alive() {
-                    let p_xz = Vec2::new(player.position.x, player.position.z);
-                    let r = proj.radius + player.radius;
+                let standing_count = usize::from(player.is_standing())
+                    + extra_players.iter().filter(|p| p.is_standing()).count();
+                for p in std::iter::once(&mut *player).chain(extra_players.iter_mut().map(|x| &mut **x)) {
+                    if !p.is_standing() {
+                        continue;
+                    }
+                    let p_xz = Vec2::new(p.position.x, p.position.z);
+                    let r = proj.radius + p.radius;
                     if segment_point_dist_sq_xz(seg_a, seg_b, p_xz) <= r * r {
                         proj.alive = false;
-                        let dealt = player.take_damage(proj.damage);
+                        let other_standing = standing_count > 1;
+                        let dealt = p.take_damage_with_coop(proj.damage, other_standing);
                         if dealt > 0.0 {
                             out.audio.push(AudioTrigger::PlayerHit);
                             out.vfx.push(VfxEvent::HitSpark {
-                                pos: player.position + Vec3::Y * 1.0,
+                                pos: p.position + Vec3::Y * 1.0,
                             });
                         }
+                        break;
                     }
                 }
             }
@@ -599,7 +665,7 @@ pub fn step_projectiles(
     }
 
     for (pos, radius, damage, hurt_player) in pending_explosions {
-        resolve_explosion_chain(
+        resolve_explosion_chain_coop(
             pos,
             radius,
             damage,
@@ -608,6 +674,7 @@ pub fn step_projectiles(
             bosses,
             barrels,
             player,
+            extra_players,
             &mut out,
         );
     }

@@ -2,19 +2,26 @@
 
 use crate::bosses::BossEntity;
 use crate::combat::{
-    resolve_explosion_chain, resolve_melee_cleave, step_projectiles, BarrelEntity,
+    resolve_explosion_chain_coop, resolve_melee_cleave, step_projectiles_coop, BarrelEntity,
     CombatStepOutput, ComboTracker, Projectile, ProjectileKind, ProjectileOwner,
 };
-use crate::enemies::{step_zombie_swarm, SwarmScratch, WaveDirector, ZombieEntity};
-use crate::loot::{spawn_zombie_loot, step_loots, LootEntity};
+use crate::enemies::{
+    step_zombie_swarm_multi, SwarmScratch, WaveDirector, ZombieAiState, ZombieEntity,
+};
+use crate::loot::{spawn_zombie_loot, step_loots_multi, LootEntity};
 use crate::missions::{MissionState, MissionStatus};
-use crate::player::PlayerState;
+use crate::player::{PlayerState, REVIVE_DURATION_SECS, REVIVE_RADIUS};
 use crate::progression::ProgressionState;
 use crate::types::{
-    AudioTrigger, CharacterId, GameScreen, LootKind, VfxEvent, WeaponId, ZombieKind,
+    AudioTrigger, BossKind, CharacterId, GameMode, GameScreen, LootKind, VfxEvent, WeaponId,
+    ZombieKind,
 };
 use crate::weapons::WeaponInventory;
 use engine_core::InputState;
+use engine_net::{
+    NetBarrelState, NetBossState, NetLobbyState, NetLootState, NetMode, NetPlayerInput,
+    NetPlayerState, NetProjectileState, NetVfxHint, NetWorldSnapshot, NetZombieState,
+};
 use engine_physics::{PhysicsWorld, SpatialGrid};
 use engine_scene::{BiomeId, LoadedScene, SceneManager};
 use glam::{Vec2, Vec3};
@@ -23,13 +30,33 @@ use rand::{Rng, SeedableRng};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
+/// Remote or co-op teammate runtime state managed by the simulation host/snapshot.
+#[derive(Debug, Clone)]
+pub struct CoopPeer {
+    pub peer_id: u8,
+    pub name: String,
+    pub player: PlayerState,
+    pub weapons: WeaponInventory,
+    pub last_input: NetPlayerInput,
+    pub connected: bool,
+    pub ping_ms: u32,
+}
+
 /// Master gameplay state container and fixed-timestep simulation driver.
 pub struct GameSimulation {
     pub screen: GameScreen,
     pub selected_character: CharacterId,
     pub selected_weapon: WeaponId,
     pub selected_biome: BiomeId,
+    pub game_mode: GameMode,
     pub progression: ProgressionState,
+    pub coop_peers: Vec<CoopPeer>,
+    pub local_peer_id: u8,
+    pub local_player_name: String,
+    pub is_net_client: bool,
+    pub local_revive_held: bool,
+    pub nearby_revive_target: Option<(u8, String, f32)>,
+    pub net_vfx_outbox: Vec<NetVfxHint>,
 
     physics: PhysicsWorld,
     spatial_grid: SpatialGrid,
@@ -85,7 +112,15 @@ impl GameSimulation {
             selected_character: CharacterId::JohnHero,
             selected_weapon: WeaponId::Pistol,
             selected_biome: biome,
+            game_mode: GameMode::Campaign,
             progression,
+            coop_peers: Vec::new(),
+            local_peer_id: 0,
+            local_player_name: "Player".to_string(),
+            is_net_client: false,
+            local_revive_held: false,
+            nearby_revive_target: None,
+            net_vfx_outbox: Vec::new(),
             physics: PhysicsWorld::default(),
             spatial_grid: SpatialGrid::new(2.5),
             swarm_scratch: SwarmScratch::default(),
@@ -111,16 +146,34 @@ impl GameSimulation {
         sim
     }
 
-    /// Initializes a fresh arena run for the chosen biome, hero, and starting weapon.
+    /// Initializes a fresh solo arena run in the chosen mode (Campaign or Endless).
     pub fn start_new_run(
         &mut self,
         biome: BiomeId,
         character: CharacterId,
         starting_weapon: WeaponId,
     ) {
+        self.start_new_run_with_mode(biome, character, starting_weapon, GameMode::Campaign);
+    }
+
+    /// Initializes a fresh solo arena run in either `Campaign` or `Endless` mode.
+    pub fn start_new_run_with_mode(
+        &mut self,
+        biome: BiomeId,
+        character: CharacterId,
+        starting_weapon: WeaponId,
+        mode: GameMode,
+    ) {
         self.selected_biome = biome;
         self.selected_character = character;
         self.selected_weapon = starting_weapon;
+        self.game_mode = mode;
+        self.coop_peers.clear();
+        self.local_peer_id = 0;
+        self.is_net_client = false;
+        self.local_revive_held = false;
+        self.nearby_revive_target = None;
+        self.net_vfx_outbox.clear();
 
         self.scene_manager.load_biome(biome);
         self.player = PlayerState::new(
@@ -145,11 +198,99 @@ impl GameSimulation {
         self.screen_shake_trauma = 0.0;
         self.tick_index = 0;
 
-        self.mission = MissionState::for_biome(biome);
-        self.wave_director = WaveDirector::new(biome, self.mission.target_waves);
+        self.mission = MissionState::for_biome_and_mode(biome, mode);
+        self.wave_director = WaveDirector::new_with_mode(biome, self.mission.target_waves, mode, 1);
         self.rebuild_world_physics_and_barrels();
 
         self.screen = GameScreen::Playing;
+    }
+
+    /// Initializes a host-authoritative 2-4 player online co-op match from the P2P lobby.
+    pub fn start_coop_host_run(&mut self, biome: BiomeId, mode: GameMode, lobby: &NetLobbyState) {
+        let host_entry = lobby.players.iter().find(|p| p.peer_id == 0);
+        let host_ch = host_entry
+            .and_then(|p| character_from_idx(p.hero_idx))
+            .unwrap_or(self.selected_character);
+        let host_wp = host_entry
+            .and_then(|p| weapon_from_idx(p.weapon_idx))
+            .unwrap_or(self.selected_weapon);
+        let host_name = host_entry
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| "Host".to_string());
+
+        self.start_new_run_with_mode(biome, host_ch, host_wp, mode);
+        self.local_player_name = host_name;
+
+        let remote_players: Vec<_> = lobby
+            .players
+            .iter()
+            .filter(|p| p.peer_id != 0 && p.connected)
+            .collect();
+        let total_players = 1 + remote_players.len();
+        self.wave_director =
+            WaveDirector::new_with_mode(biome, self.mission.target_waves, mode, total_players);
+
+        let offsets = [
+            Vec3::new(2.2, 0.0, 0.0),
+            Vec3::new(-2.2, 0.0, 0.0),
+            Vec3::new(0.0, 0.0, -2.2),
+        ];
+        for (idx, lp) in remote_players.into_iter().enumerate() {
+            let ch = character_from_idx(lp.hero_idx).unwrap_or(CharacterId::JohnHero);
+            let wp = weapon_from_idx(lp.weapon_idx).unwrap_or(WeaponId::Pistol);
+            let mut p = PlayerState::new(
+                ch,
+                self.progression.bonus_max_hp(),
+                self.progression.bonus_move_speed(),
+                self.progression.bonus_max_armor(),
+            );
+            p.position = offsets[idx % offsets.len()];
+            let mut inv = WeaponInventory::from_progression(&WeaponId::all(), &[1; 6]);
+            inv.switch_to_weapon(wp);
+            self.coop_peers.push(CoopPeer {
+                peer_id: lp.peer_id,
+                name: lp.name.clone(),
+                player: p,
+                weapons: inv,
+                last_input: NetPlayerInput::default(),
+                connected: true,
+                ping_ms: lp.ping_ms,
+            });
+        }
+    }
+
+    /// Initializes a client match shell before receiving authoritative host snapshots.
+    pub fn start_coop_client_run(
+        &mut self,
+        biome: BiomeId,
+        mode: GameMode,
+        local_peer_id: u8,
+        local_hero: CharacterId,
+        local_weapon: WeaponId,
+    ) {
+        self.start_new_run_with_mode(biome, local_hero, local_weapon, mode);
+        self.is_net_client = true;
+        self.local_peer_id = local_peer_id;
+    }
+
+    pub fn set_coop_peer_input(&mut self, peer_id: u8, input: NetPlayerInput) {
+        if let Some(peer) = self
+            .coop_peers
+            .iter_mut()
+            .find(|p| p.peer_id == peer_id && p.connected)
+        {
+            peer.last_input = input;
+        }
+    }
+
+    pub fn remove_coop_peer(&mut self, peer_id: u8) {
+        for peer in &mut self.coop_peers {
+            if peer.peer_id == peer_id {
+                peer.connected = false;
+                peer.player.downed = false;
+                peer.player.hp = 0.0;
+            }
+        }
     }
 
     fn rebuild_world_physics_and_barrels(&mut self) {
@@ -272,6 +413,7 @@ impl GameSimulation {
 
         let fire_held = input.is_mouse_pressed(MouseButton::Left)
             || input.gamepad.right_trigger > 0.25;
+        self.local_revive_held = input.is_key_pressed(KeyCode::KeyE);
 
         if let Some(stick) = input.gamepad_aim_axis() {
             let stick_target = self.player.position + Vec3::new(stick.x, 0.0, -stick.y) * 8.0;
@@ -320,12 +462,44 @@ impl GameSimulation {
         self.tick_index += 1;
         self.screen_shake_trauma = (self.screen_shake_trauma - dt * 1.4).max(0.0);
         self.combo.tick(dt);
+        let vfx_start = self.pending_vfx.len();
 
-        if self.screen == GameScreen::Playing && self.player.is_alive() {
+        // Net clients only run smooth local movement prediction; host drives all combat & AI.
+        if self.is_net_client {
+            let move_dir = if move_axis.length_squared() > 1e-4 {
+                let n = move_axis.normalize();
+                Vec3::new(n.x, 0.0, n.y)
+            } else {
+                Vec3::ZERO
+            };
+            if self.player.is_standing() {
+                self.player.aim_at_world(aim_world);
+                let delta = move_dir * self.player.effective_speed() * dt;
+                let capsule_y = self.player.half_height + self.player.radius;
+                let moved = self.physics.move_and_slide(
+                    Vec3::new(self.player.position.x, capsule_y, self.player.position.z),
+                    Vec3::new(delta.x, 0.0, delta.z),
+                    self.player.radius,
+                    self.player.half_height,
+                    None,
+                );
+                self.player.position = Vec3::new(moved.x, 0.0, moved.z);
+                self.player.anim_time += dt;
+            }
+            for peer in &mut self.coop_peers {
+                peer.player.anim_time += dt;
+            }
+            self.update_nearby_revive_prompt();
+            return;
+        }
+
+        let any_standing_pre = self.player.is_standing()
+            || self.coop_peers.iter().any(|p| p.connected && p.player.is_standing());
+        if self.screen == GameScreen::Playing && any_standing_pre {
             self.mission.elapsed_seconds += dt;
         }
 
-        // Weapon switching & reload.
+        // Weapon switching & reload for Peer 0 (local/host).
         if let Some(idx) = weapon_switch {
             if self.weapons.switch_to(idx) {
                 self.pending_audio.push(AudioTrigger::UiClick);
@@ -340,13 +514,21 @@ impl GameSimulation {
             self.pending_audio.push(AudioTrigger::UiClick);
         }
 
-        // Player movement, dash, rage, aim.
+        // Downed bleedout ticking.
+        self.player.tick_downed(dt);
+        for peer in &mut self.coop_peers {
+            if peer.connected {
+                peer.player.tick_downed(dt);
+            }
+        }
+
+        // Player 0 movement, dash, rage, aim.
         let is_reloading = self.weapons.active_slot().is_reloading();
         let player_events = self.player.update(
             dt,
             move_axis,
             aim_world,
-            fire_held && self.player.is_alive(),
+            fire_held && self.player.is_standing(),
             is_reloading,
             dash_pressed,
             rage_pressed,
@@ -357,122 +539,153 @@ impl GameSimulation {
             self.screen_shake_trauma = (self.screen_shake_trauma + 0.4).min(1.0);
         }
 
-        // Weapon firing (auto-reloads when pulling the trigger on an empty magazine).
+        // Update connected remote co-op peers' movement, weapons, and firing.
         let mut combat_out = CombatStepOutput::default();
-        if fire_held && self.player.is_alive() {
-            let need_auto_reload = {
-                let slot = self.weapons.active_slot();
-                !slot.effective_stats().is_melee && !slot.is_reloading() && slot.mag_ammo == 0
-            };
-            if need_auto_reload && self.weapons.start_reload() {
-                self.pending_audio.push(AudioTrigger::Reload);
-            }
-            let is_melee = self.weapons.active_slot().effective_stats().is_melee;
-            let aim_dir = self.player.aim_direction();
-            let scale = self.player.model_scale();
-            let muzzle = if is_melee {
-                self.player.position + Vec3::Y * (0.52 * scale)
-            } else {
-                self.player.position + Vec3::Y * 1.05 + aim_dir * 0.75
-            };
-            if let Some(fire_res) = self.weapons.try_fire(
-                muzzle,
-                aim_dir,
-                self.player.damage_multiplier(),
-                self.player.fire_rate_multiplier(),
-                self.player.character.crit_bonus(),
+        if fire_held && self.player.is_standing() {
+            Self::fire_actor_weapon(
+                &mut self.player,
+                &mut self.weapons,
+                &mut self.projectiles,
+                &mut self.zombies,
+                &mut self.bosses,
+                &mut self.barrels,
+                &mut self.next_entity_id,
                 &mut self.rng,
-            ) {
-                self.pending_audio.push(fire_res.audio);
-                self.pending_vfx.extend(fire_res.vfx);
-                self.screen_shake_trauma = (self.screen_shake_trauma + fire_res.trauma).min(1.0);
+                &mut combat_out,
+                &mut self.pending_audio,
+                &mut self.pending_vfx,
+                &mut self.screen_shake_trauma,
+            );
+        }
 
-                for shot in fire_res.shots {
-                    let id = self.alloc_id();
-                    let ttl = (shot.range / shot.speed.max(1.0)).max(0.25);
-                    let vel = if shot.is_grenade {
-                        Vec3::new(
-                            shot.direction.x * shot.speed,
-                            5.2,
-                            shot.direction.z * shot.speed,
-                        )
-                    } else {
-                        shot.direction * shot.speed
-                    };
-                    self.projectiles.push(Projectile {
-                        id,
-                        owner: ProjectileOwner::Player,
-                        kind: if shot.is_grenade {
-                            ProjectileKind::Grenade
-                        } else {
-                            ProjectileKind::Bullet
-                        },
-                        pos: shot.origin,
-                        prev_pos: shot.origin,
-                        vel,
-                        radius: if shot.is_grenade { 0.25 } else { 0.14 },
-                        damage: shot.damage,
-                        knockback: shot.knockback,
-                        is_crit: shot.is_crit,
-                        is_explosive: shot.is_grenade,
-                        explosion_radius: shot.explosion_radius,
-                        ttl,
-                        color: shot.color,
-                        gravity: if shot.is_grenade { 14.5 } else { 0.0 },
-                        alive: true,
-                    });
-                }
+        for pi in 0..self.coop_peers.len() {
+            if !self.coop_peers[pi].connected {
+                continue;
+            }
+            let inp = self.coop_peers[pi].last_input;
+            self.coop_peers[pi].weapons.switch_to(inp.weapon_idx as usize);
+            if inp.reload_pressed {
+                let _ = self.coop_peers[pi].weapons.start_reload();
+            }
+            self.coop_peers[pi].weapons.tick(dt, inp.fire_held);
+            let p_reloading = self.coop_peers[pi].weapons.active_slot().is_reloading();
+            let peer_standing = self.coop_peers[pi].player.is_standing();
+            let ev = self.coop_peers[pi].player.update(
+                dt,
+                Vec2::from(inp.move_axis),
+                Vec3::from(inp.aim_world),
+                inp.fire_held && peer_standing,
+                p_reloading,
+                inp.dash_pressed,
+                inp.rage_pressed,
+                &self.physics,
+            );
+            self.pending_audio.extend(ev.audio);
+            self.coop_peers[pi].last_input.dash_pressed = false;
+            self.coop_peers[pi].last_input.rage_pressed = false;
+            self.coop_peers[pi].last_input.reload_pressed = false;
 
-                if let Some(mut cleave) = fire_res.melee {
-                    cleave.range *= scale;
-                    cleave.blade_half_width *= scale;
-                    resolve_melee_cleave(
-                        &cleave,
-                        &mut self.zombies,
-                        &mut self.bosses,
-                        &mut self.barrels,
-                        &mut self.player,
-                        &mut combat_out,
-                    );
-                }
+            if inp.fire_held && peer_standing {
+                let peer_ptr = &mut self.coop_peers[pi];
+                Self::fire_actor_weapon(
+                    &mut peer_ptr.player,
+                    &mut peer_ptr.weapons,
+                    &mut self.projectiles,
+                    &mut self.zombies,
+                    &mut self.bosses,
+                    &mut self.barrels,
+                    &mut self.next_entity_id,
+                    &mut self.rng,
+                    &mut combat_out,
+                    &mut self.pending_audio,
+                    &mut self.pending_vfx,
+                    &mut self.screen_shake_trauma,
+                );
             }
         }
 
-        // Projectiles & hit resolution.
+        // Revive channel resolution across all standing <-> downed pairs.
+        self.resolve_coop_revives(dt);
+        self.update_nearby_revive_prompt();
+
+        // Projectiles & hit resolution across all players.
         let arena_ext = self.scene_manager.active_scene.biome.arena_half_extents;
-        let proj_out = step_projectiles(
-            &mut self.projectiles,
-            &mut self.zombies,
-            &mut self.bosses,
-            &mut self.barrels,
-            &mut self.player,
-            arena_ext,
-            dt,
-        );
+        let proj_out = {
+            let mut extra_players: Vec<&mut PlayerState> = self
+                .coop_peers
+                .iter_mut()
+                .filter(|p| p.connected)
+                .map(|p| &mut p.player)
+                .collect();
+            step_projectiles_coop(
+                &mut self.projectiles,
+                &mut self.zombies,
+                &mut self.bosses,
+                &mut self.barrels,
+                &mut self.player,
+                &mut extra_players,
+                arena_ext,
+                dt,
+            )
+        };
         combat_out.kills.extend(proj_out.kills);
         combat_out.audio.extend(proj_out.audio);
         combat_out.vfx.extend(proj_out.vfx);
         combat_out.trauma = (combat_out.trauma + proj_out.trauma).min(1.0);
 
-        // Swarm AI (Distance-tiered + SpatialGrid O(1)).
-        let swarm_out = step_zombie_swarm(
+        // Swarm AI (multi-player targeting + O(1) SpatialGrid separation).
+        let mut player_targets: Vec<(Vec3, f32, bool)> = Vec::with_capacity(4);
+        player_targets.push((
+            self.player.position,
+            self.player.radius,
+            self.player.is_standing(),
+        ));
+        for peer in &self.coop_peers {
+            if peer.connected {
+                player_targets.push((
+                    peer.player.position,
+                    peer.player.radius,
+                    peer.player.is_standing(),
+                ));
+            }
+        }
+        let swarm_out = step_zombie_swarm_multi(
             &mut self.zombies,
             &mut self.spatial_grid,
             &mut self.swarm_scratch,
-            self.player.position,
-            self.player.radius,
-            self.player.is_alive(),
+            &player_targets,
             arena_ext,
             self.tick_index,
             dt,
         );
-        if swarm_out.player_melee_damage > 0.0 {
-            let dealt = self.player.take_damage(swarm_out.player_melee_damage);
-            if dealt > 0.0 {
-                self.pending_audio.push(AudioTrigger::PlayerHit);
-                self.screen_shake_trauma = (self.screen_shake_trauma + 0.25).min(1.0);
+        let standing_count = player_targets.iter().filter(|t| t.2).count();
+        if let Some(&dmg0) = swarm_out.per_player_melee_damage.first() {
+            if dmg0 > 0.0 {
+                let other_standing = standing_count.saturating_sub(usize::from(self.player.is_standing())) > 0;
+                let dealt = self.player.take_damage_with_coop(dmg0, other_standing);
+                if dealt > 0.0 {
+                    self.pending_audio.push(AudioTrigger::PlayerHit);
+                    self.screen_shake_trauma = (self.screen_shake_trauma + 0.25).min(1.0);
+                }
             }
         }
+        let mut target_cursor = 1usize;
+        for peer in &mut self.coop_peers {
+            if !peer.connected {
+                continue;
+            }
+            if let Some(&pdmg) = swarm_out.per_player_melee_damage.get(target_cursor) {
+                if pdmg > 0.0 {
+                    let other_standing = standing_count.saturating_sub(usize::from(peer.player.is_standing())) > 0;
+                    let dealt = peer.player.take_damage_with_coop(pdmg, other_standing);
+                    if dealt > 0.0 {
+                        self.pending_audio.push(AudioTrigger::PlayerHit);
+                    }
+                }
+            }
+            target_cursor += 1;
+        }
+
         for spit in swarm_out.spit_spawns {
             let id = self.alloc_id();
             self.projectiles.push(Projectile {
@@ -495,7 +708,13 @@ impl GameSimulation {
             });
         }
         for exp in swarm_out.explosions {
-            resolve_explosion_chain(
+            let mut extra_players: Vec<&mut PlayerState> = self
+                .coop_peers
+                .iter_mut()
+                .filter(|p| p.connected)
+                .map(|p| &mut p.player)
+                .collect();
+            resolve_explosion_chain_coop(
                 exp.pos,
                 exp.radius,
                 exp.damage,
@@ -504,33 +723,72 @@ impl GameSimulation {
                 &mut self.bosses,
                 &mut self.barrels,
                 &mut self.player,
+                &mut extra_players,
                 &mut combat_out,
             );
         }
 
-        // Boss AI updates.
+        // Boss AI updates targeting nearest standing player.
         let mut boss_minions = Vec::new();
         let mut boss_orbs = Vec::new();
         for boss in &mut self.bosses {
-            let b_out = boss.update(
-                dt,
-                self.player.position,
-                self.player.is_alive(),
-                arena_ext,
-                &mut self.rng,
-            );
+            let mut target_pos = self.player.position;
+            let mut target_alive = self.player.is_standing();
+            let mut best_d2 = if target_alive {
+                Vec2::new(target_pos.x - boss.pos.x, target_pos.z - boss.pos.z).length_squared()
+            } else {
+                f32::MAX
+            };
+            for peer in &self.coop_peers {
+                if !peer.connected || !peer.player.is_standing() {
+                    continue;
+                }
+                let d2 = Vec2::new(peer.player.position.x - boss.pos.x, peer.player.position.z - boss.pos.z)
+                    .length_squared();
+                if d2 < best_d2 {
+                    best_d2 = d2;
+                    target_pos = peer.player.position;
+                    target_alive = true;
+                }
+            }
+            let b_out = boss.update(dt, target_pos, target_alive, arena_ext, &mut self.rng);
+            let standing_now = usize::from(self.player.is_standing())
+                + self
+                    .coop_peers
+                    .iter()
+                    .filter(|p| p.connected && p.player.is_standing())
+                    .count();
             if b_out.player_damage > 0.0 {
-                let dealt = self.player.take_damage(b_out.player_damage);
-                if dealt > 0.0 {
-                    self.pending_audio.push(AudioTrigger::PlayerHit);
+                for p in std::iter::once(&mut self.player)
+                    .chain(self.coop_peers.iter_mut().filter(|c| c.connected).map(|c| &mut c.player))
+                {
+                    if !p.is_standing() {
+                        continue;
+                    }
+                    let d = Vec2::new(p.position.x - boss.pos.x, p.position.z - boss.pos.z).length();
+                    if d <= 4.3 {
+                        let other_standing = standing_now > 1;
+                        let dealt = p.take_damage_with_coop(b_out.player_damage, other_standing);
+                        if dealt > 0.0 {
+                            self.pending_audio.push(AudioTrigger::PlayerHit);
+                        }
+                    }
                 }
             }
             if let Some((center, radius, dmg)) = b_out.shockwave_aoe {
-                let p_dist = Vec2::new(self.player.position.x - center.x, self.player.position.z - center.z).length();
-                if p_dist <= radius + self.player.radius {
-                    let dealt = self.player.take_damage(dmg);
-                    if dealt > 0.0 {
-                        self.pending_audio.push(AudioTrigger::PlayerHit);
+                for p in std::iter::once(&mut self.player)
+                    .chain(self.coop_peers.iter_mut().filter(|c| c.connected).map(|c| &mut c.player))
+                {
+                    if !p.is_standing() {
+                        continue;
+                    }
+                    let p_dist = Vec2::new(p.position.x - center.x, p.position.z - center.z).length();
+                    if p_dist <= radius + p.radius {
+                        let other_standing = standing_now > 1;
+                        let dealt = p.take_damage_with_coop(dmg, other_standing);
+                        if dealt > 0.0 {
+                            self.pending_audio.push(AudioTrigger::PlayerHit);
+                        }
                     }
                 }
             }
@@ -631,14 +889,18 @@ impl GameSimulation {
         self.zombies.retain(|z| z.is_alive() || z.death_timer > 0.0);
         self.barrels.retain(|b| !b.exploded);
 
-        // Loot magnetic pull & pickup effects.
-        let loot_out = step_loots(
-            &mut self.loots,
-            &mut self.player,
-            &mut self.weapons,
-            self.progression.effective_magnet_radius(),
-            dt,
-        );
+        // Loot magnetic pull & pickup effects across all standing players.
+        let loot_out = {
+            let magnet = self.progression.effective_magnet_radius();
+            let mut collectors: Vec<(&mut PlayerState, &mut WeaponInventory)> = Vec::with_capacity(4);
+            collectors.push((&mut self.player, &mut self.weapons));
+            for peer in &mut self.coop_peers {
+                if peer.connected {
+                    collectors.push((&mut peer.player, &mut peer.weapons));
+                }
+            }
+            step_loots_multi(&mut self.loots, &mut collectors, magnet, dt)
+        };
         self.pending_audio.extend(loot_out.audio);
         if loot_out.gold_gained > 0 {
             self.mission.gold_earned += loot_out.gold_gained;
@@ -647,14 +909,18 @@ impl GameSimulation {
         if loot_out.rage_activated {
             self.screen_shake_trauma = (self.screen_shake_trauma + 0.4).min(1.0);
         }
-        if loot_out.victory_chest_collected {
+        if loot_out.victory_chest_collected && self.game_mode == GameMode::Campaign {
             self.mission.on_victory_chest_collected();
             self.progression.mark_biome_completed(self.mission.biome);
             self.screen = GameScreen::MissionVictory;
         }
 
         // WaveDirector spawning.
-        if self.player.is_alive()
+        let any_standing_now = self.player.is_standing()
+            || self.coop_peers.iter().any(|p| p.connected && p.player.is_standing());
+        let any_alive_now = self.player.is_alive()
+            || self.coop_peers.iter().any(|p| p.connected && p.player.is_alive());
+        if any_alive_now
             && !matches!(
                 self.mission.status,
                 MissionStatus::ChestSpawned | MissionStatus::Completed | MissionStatus::Failed
@@ -681,7 +947,9 @@ impl GameSimulation {
             }
             if let Some((bkind, bpos)) = batch.spawn_boss {
                 let id = self.alloc_id();
-                let scale = 1.0 + (self.wave_director.wave_number.saturating_sub(1) as f32) * 0.1;
+                let coop_hp_scale = 1.0 + 0.45 * self.coop_peers.iter().filter(|p| p.connected).count() as f32;
+                let scale = (1.0 + (self.wave_director.wave_number.saturating_sub(1) as f32) * 0.1)
+                    * coop_hp_scale;
                 self.bosses.push(BossEntity::new(id, bkind, bpos, scale));
                 self.mission.on_boss_spawned();
                 self.pending_audio.push(AudioTrigger::BossRoar(bpos));
@@ -692,8 +960,19 @@ impl GameSimulation {
             self.progression.highest_wave = self.wave_director.wave_number;
         }
 
-        // Check player death -> GameOver.
-        if !self.player.is_alive() && self.mission.status != MissionStatus::Failed {
+        // Record new VFX hints for co-op clients when hosting.
+        if !self.coop_peers.is_empty() && vfx_start < self.pending_vfx.len() {
+            for ev in &self.pending_vfx[vfx_start..] {
+                if let Some(hint) = vfx_to_hint(ev) {
+                    if self.net_vfx_outbox.len() < 128 {
+                        self.net_vfx_outbox.push(hint);
+                    }
+                }
+            }
+        }
+
+        // Check team wipe: GameOver triggers only when zero connected players remain standing.
+        if !any_standing_now && self.mission.status != MissionStatus::Failed {
             self.mission.on_player_died();
             self.screen = GameScreen::GameOver;
         }
@@ -907,6 +1186,692 @@ impl GameSimulation {
             self.rebuild_world_physics_and_barrels();
         }
     }
+
+    #[allow(clippy::too_many_arguments)]
+    fn fire_actor_weapon(
+        actor: &mut PlayerState,
+        weapons: &mut WeaponInventory,
+        projectiles: &mut Vec<Projectile>,
+        zombies: &mut [ZombieEntity],
+        bosses: &mut [BossEntity],
+        barrels: &mut [BarrelEntity],
+        next_entity_id: &mut u32,
+        rng: &mut StdRng,
+        combat_out: &mut CombatStepOutput,
+        pending_audio: &mut Vec<AudioTrigger>,
+        pending_vfx: &mut Vec<VfxEvent>,
+        screen_shake_trauma: &mut f32,
+    ) {
+        let need_auto_reload = {
+            let slot = weapons.active_slot();
+            !slot.effective_stats().is_melee && !slot.is_reloading() && slot.mag_ammo == 0
+        };
+        if need_auto_reload && weapons.start_reload() {
+            pending_audio.push(AudioTrigger::Reload);
+        }
+        let is_melee = weapons.active_slot().effective_stats().is_melee;
+        let aim_dir = actor.aim_direction();
+        let scale = actor.model_scale();
+        let muzzle = if is_melee {
+            actor.position + Vec3::Y * (0.52 * scale)
+        } else {
+            actor.position + Vec3::Y * 1.05 + aim_dir * 0.75
+        };
+        if let Some(fire_res) = weapons.try_fire(
+            muzzle,
+            aim_dir,
+            actor.damage_multiplier(),
+            actor.fire_rate_multiplier(),
+            actor.character.crit_bonus(),
+            rng,
+        ) {
+            pending_audio.push(fire_res.audio);
+            pending_vfx.extend(fire_res.vfx);
+            *screen_shake_trauma = (*screen_shake_trauma + fire_res.trauma).min(1.0);
+
+            for shot in fire_res.shots {
+                let id = *next_entity_id;
+                *next_entity_id = (*next_entity_id).wrapping_add(1).max(1);
+                let ttl = (shot.range / shot.speed.max(1.0)).max(0.25);
+                let vel = if shot.is_grenade {
+                    Vec3::new(shot.direction.x * shot.speed, 5.2, shot.direction.z * shot.speed)
+                } else {
+                    shot.direction * shot.speed
+                };
+                projectiles.push(Projectile {
+                    id,
+                    owner: ProjectileOwner::Player,
+                    kind: if shot.is_grenade {
+                        ProjectileKind::Grenade
+                    } else {
+                        ProjectileKind::Bullet
+                    },
+                    pos: shot.origin,
+                    prev_pos: shot.origin,
+                    vel,
+                    radius: if shot.is_grenade { 0.25 } else { 0.14 },
+                    damage: shot.damage,
+                    knockback: shot.knockback,
+                    is_crit: shot.is_crit,
+                    is_explosive: shot.is_grenade,
+                    explosion_radius: shot.explosion_radius,
+                    ttl,
+                    color: shot.color,
+                    gravity: if shot.is_grenade { 14.5 } else { 0.0 },
+                    alive: true,
+                });
+            }
+
+            if let Some(mut cleave) = fire_res.melee {
+                cleave.range *= scale;
+                cleave.blade_half_width *= scale;
+                resolve_melee_cleave(&cleave, zombies, bosses, barrels, actor, combat_out);
+            }
+        }
+    }
+
+    fn resolve_coop_revives(&mut self, dt: f32) {
+        let mut saviors: Vec<(Vec3, bool)> = Vec::with_capacity(4);
+        saviors.push((
+            self.player.position,
+            self.player.is_standing() && self.local_revive_held,
+        ));
+        for peer in &self.coop_peers {
+            saviors.push((
+                peer.player.position,
+                peer.connected && peer.player.is_standing() && peer.last_input.revive_held,
+            ));
+        }
+
+        // Check Peer 0 downed revive by peers 1..=3
+        if self.player.is_downed() {
+            let being_revived = saviors.iter().enumerate().any(|(si, &(s_pos, held))| {
+                si != 0
+                    && held
+                    && Vec2::new(s_pos.x - self.player.position.x, s_pos.z - self.player.position.z)
+                        .length()
+                        <= REVIVE_RADIUS
+            });
+            if being_revived {
+                self.player.revive_progress += dt / REVIVE_DURATION_SECS;
+                if self.player.revive_progress >= 1.0 {
+                    self.player.revive();
+                    self.pending_audio.push(AudioTrigger::MedkitPickup);
+                }
+            } else {
+                self.player.revive_progress = (self.player.revive_progress - dt * 0.4).max(0.0);
+            }
+        }
+
+        // Check each connected peer downed revive
+        for (pi, peer) in self.coop_peers.iter_mut().enumerate() {
+            if !peer.connected || !peer.player.is_downed() {
+                continue;
+            }
+            let savior_slot = pi + 1;
+            let being_revived = saviors.iter().enumerate().any(|(si, &(s_pos, held))| {
+                si != savior_slot
+                    && held
+                    && Vec2::new(s_pos.x - peer.player.position.x, s_pos.z - peer.player.position.z)
+                        .length()
+                        <= REVIVE_RADIUS
+            });
+            if being_revived {
+                peer.player.revive_progress += dt / REVIVE_DURATION_SECS;
+                if peer.player.revive_progress >= 1.0 {
+                    peer.player.revive();
+                    self.pending_audio.push(AudioTrigger::MedkitPickup);
+                }
+            } else {
+                peer.player.revive_progress = (peer.player.revive_progress - dt * 0.4).max(0.0);
+            }
+        }
+    }
+
+    fn update_nearby_revive_prompt(&mut self) {
+        self.nearby_revive_target = None;
+        if !self.player.is_standing() {
+            return;
+        }
+        let mut best_d = REVIVE_RADIUS;
+        for peer in &self.coop_peers {
+            if !peer.connected || !peer.player.is_downed() {
+                continue;
+            }
+            let d = Vec2::new(
+                peer.player.position.x - self.player.position.x,
+                peer.player.position.z - self.player.position.z,
+            )
+            .length();
+            if d <= best_d {
+                best_d = d;
+                self.nearby_revive_target =
+                    Some((peer.peer_id, peer.name.clone(), peer.player.revive_progress));
+            }
+        }
+    }
+
+    /// Serializes the authoritative world state into a compact network snapshot for co-op clients.
+    pub fn build_net_snapshot(&mut self, lobby_pings: &[(u8, u32)]) -> NetWorldSnapshot {
+        let mut players = Vec::with_capacity(1 + self.coop_peers.len());
+        players.push(player_to_net(
+            0,
+            &self.local_player_name,
+            &self.player,
+            &self.weapons,
+            0,
+        ));
+        for peer in &self.coop_peers {
+            if !peer.connected {
+                continue;
+            }
+            let ping = lobby_pings
+                .iter()
+                .find(|&&(id, _)| id == peer.peer_id)
+                .map(|&(_, ms)| ms)
+                .unwrap_or(peer.ping_ms);
+            players.push(player_to_net(
+                peer.peer_id,
+                &peer.name,
+                &peer.player,
+                &peer.weapons,
+                ping,
+            ));
+        }
+
+        let zombies = self
+            .zombies
+            .iter()
+            .map(|z| NetZombieState {
+                id: z.id,
+                kind_idx: zombie_to_idx(z.kind),
+                pos: z.pos.to_array(),
+                yaw: z.yaw,
+                hp: z.hp,
+                max_hp: z.max_hp,
+                dead: !z.is_alive(),
+                death_timer: z.death_timer,
+                hit_flash: z.hit_flash,
+                anim_id: anim_to_id(z.anim_clip),
+                anim_time: z.anim_time,
+            })
+            .collect();
+
+        let bosses = self
+            .bosses
+            .iter()
+            .map(|b| NetBossState {
+                id: b.id,
+                kind_idx: boss_to_idx(b.kind),
+                pos: b.pos.to_array(),
+                yaw: b.yaw,
+                hp: b.hp,
+                max_hp: b.max_hp,
+                enraged: b.enraged,
+                dead: !b.is_alive(),
+                hit_flash: b.hit_flash,
+                anim_id: anim_to_id(b.anim_clip),
+                anim_time: b.anim_time,
+            })
+            .collect();
+
+        let projectiles = self
+            .projectiles
+            .iter()
+            .map(|p| NetProjectileState {
+                id: p.id,
+                owner_enemy: p.owner == ProjectileOwner::Enemy,
+                is_grenade: p.kind == ProjectileKind::Grenade,
+                kind_idx: match p.kind {
+                    ProjectileKind::Bullet => 0,
+                    ProjectileKind::Grenade => 1,
+                    ProjectileKind::ToxicSpit => 2,
+                    ProjectileKind::AcidOrb => 3,
+                },
+                pos: p.pos.to_array(),
+                color: p.color,
+            })
+            .collect();
+
+        let barrels = self
+            .barrels
+            .iter()
+            .map(|b| NetBarrelState {
+                id: b.id,
+                pos: b.pos.to_array(),
+                exploded: b.exploded,
+            })
+            .collect();
+
+        let loots = self
+            .loots
+            .iter()
+            .map(|l| NetLootState {
+                id: l.id,
+                kind_idx: match l.kind {
+                    LootKind::Coin => 0,
+                    LootKind::Medkit => 1,
+                    LootKind::AmmoCrate => 2,
+                    LootKind::Clover => 3,
+                    LootKind::VictoryChest => 4,
+                },
+                pos: l.pos.to_array(),
+            })
+            .collect();
+
+        NetWorldSnapshot {
+            tick: self.tick_index,
+            mode: match self.game_mode {
+                GameMode::Campaign => NetMode::Campaign,
+                GameMode::Endless => NetMode::Endless,
+            },
+            biome_idx: biome_to_idx(self.mission.biome),
+            mission_status: match self.mission.status {
+                MissionStatus::InProgress => 0,
+                MissionStatus::BossSpawned => 1,
+                MissionStatus::ChestSpawned => 2,
+                MissionStatus::Completed => 3,
+                MissionStatus::Failed => 4,
+            },
+            current_wave: self.mission.current_wave,
+            target_waves: self.mission.target_waves,
+            current_kills: self.mission.current_kills,
+            target_kills: self.mission.target_kills,
+            score: self.mission.score,
+            gold_earned: self.mission.gold_earned,
+            screen_shake: self.screen_shake_trauma,
+            players,
+            zombies,
+            bosses,
+            projectiles,
+            barrels,
+            loots,
+            vfx: std::mem::take(&mut self.net_vfx_outbox),
+        }
+    }
+
+    /// Applies an authoritative host snapshot onto this client simulation.
+    pub fn apply_net_snapshot(&mut self, snap: &NetWorldSnapshot, local_peer_id: u8) {
+        self.tick_index = snap.tick;
+        self.local_peer_id = local_peer_id;
+        self.game_mode = match snap.mode {
+            NetMode::Campaign => GameMode::Campaign,
+            NetMode::Endless => GameMode::Endless,
+        };
+        if let Some(biome) = biome_from_idx(snap.biome_idx) {
+            if self.scene_manager.active_scene.biome.id != biome {
+                self.selected_biome = biome;
+                self.scene_manager.load_biome(biome);
+                self.rebuild_world_physics_and_barrels();
+            }
+        }
+
+        self.mission.mode = self.game_mode;
+        self.mission.current_wave = snap.current_wave;
+        self.mission.target_waves = snap.target_waves;
+        self.mission.current_kills = snap.current_kills;
+        self.mission.target_kills = snap.target_kills;
+        self.mission.score = snap.score;
+        self.mission.gold_earned = snap.gold_earned;
+        self.mission.status = match snap.mission_status {
+            1 => MissionStatus::BossSpawned,
+            2 => MissionStatus::ChestSpawned,
+            3 => {
+                self.screen = GameScreen::MissionVictory;
+                MissionStatus::Completed
+            }
+            4 => {
+                self.screen = GameScreen::GameOver;
+                MissionStatus::Failed
+            }
+            _ => MissionStatus::InProgress,
+        };
+        self.wave_director.wave_number = snap.current_wave;
+        self.screen_shake_trauma = self.screen_shake_trauma.max(snap.screen_shake);
+
+        let mut next_peers = Vec::with_capacity(4);
+        for np in &snap.players {
+            if np.peer_id == local_peer_id {
+                apply_net_to_player(np, &mut self.player, &mut self.weapons, true);
+                self.selected_character = self.player.character;
+                self.selected_weapon = self.weapons.active_weapon();
+            } else {
+                let ch = character_from_idx(np.hero_idx).unwrap_or(CharacterId::JohnHero);
+                let mut ps = PlayerState::new(ch, 0.0, 0.0, 0.0);
+                let mut inv = WeaponInventory::from_progression(&WeaponId::all(), &[1; 6]);
+                apply_net_to_player(np, &mut ps, &mut inv, false);
+                next_peers.push(CoopPeer {
+                    peer_id: np.peer_id,
+                    name: np.name.clone(),
+                    player: ps,
+                    weapons: inv,
+                    last_input: NetPlayerInput::default(),
+                    connected: true,
+                    ping_ms: np.ping_ms,
+                });
+            }
+        }
+        self.coop_peers = next_peers;
+
+        self.zombies = snap
+            .zombies
+            .iter()
+            .map(|nz| {
+                let kind = zombie_from_idx(nz.kind_idx);
+                let mut z = ZombieEntity::new(nz.id, kind, Vec3::from(nz.pos), 1.0, 1.0, 1.0);
+                z.yaw = nz.yaw;
+                z.hp = nz.hp;
+                z.max_hp = nz.max_hp;
+                z.death_timer = nz.death_timer;
+                z.hit_flash = nz.hit_flash;
+                z.anim_clip = id_to_anim(nz.anim_id);
+                z.anim_time = nz.anim_time;
+                if nz.dead || nz.hp <= 0.0 {
+                    z.state = ZombieAiState::Dead;
+                }
+                z
+            })
+            .collect();
+
+        self.bosses = snap
+            .bosses
+            .iter()
+            .map(|nb| {
+                let kind = boss_from_idx(nb.kind_idx);
+                let mut b = BossEntity::new(nb.id, kind, Vec3::from(nb.pos), 1.0);
+                b.yaw = nb.yaw;
+                b.hp = nb.hp;
+                b.max_hp = nb.max_hp;
+                b.enraged = nb.enraged;
+                b.hit_flash = nb.hit_flash;
+                b.anim_clip = id_to_anim(nb.anim_id);
+                b.anim_time = nb.anim_time;
+                if nb.dead || nb.hp <= 0.0 {
+                    b.state = crate::bosses::BossState::Dead;
+                }
+                b
+            })
+            .collect();
+
+        self.projectiles = snap
+            .projectiles
+            .iter()
+            .map(|np| Projectile {
+                id: np.id,
+                owner: if np.owner_enemy {
+                    ProjectileOwner::Enemy
+                } else {
+                    ProjectileOwner::Player
+                },
+                kind: match np.kind_idx {
+                    1 => ProjectileKind::Grenade,
+                    2 => ProjectileKind::ToxicSpit,
+                    3 => ProjectileKind::AcidOrb,
+                    _ => ProjectileKind::Bullet,
+                },
+                pos: Vec3::from(np.pos),
+                prev_pos: Vec3::from(np.pos),
+                vel: Vec3::ZERO,
+                radius: if np.is_grenade { 0.25 } else { 0.14 },
+                damage: 0.0,
+                knockback: 0.0,
+                is_crit: false,
+                is_explosive: np.is_grenade,
+                explosion_radius: 0.0,
+                ttl: 1.0,
+                color: np.color,
+                gravity: 0.0,
+                alive: true,
+            })
+            .collect();
+
+        for nb in &snap.barrels {
+            if let Some(local_b) = self.barrels.iter_mut().find(|b| b.id == nb.id) {
+                local_b.exploded = nb.exploded;
+                local_b.pos = Vec3::from(nb.pos);
+            }
+        }
+        self.barrels.retain(|b| !b.exploded);
+
+        self.loots = snap
+            .loots
+            .iter()
+            .map(|nl| {
+                let kind = match nl.kind_idx {
+                    1 => LootKind::Medkit,
+                    2 => LootKind::AmmoCrate,
+                    3 => LootKind::Clover,
+                    4 => LootKind::VictoryChest,
+                    _ => LootKind::Coin,
+                };
+                LootEntity::new(nl.id, kind, Vec3::from(nl.pos), 5)
+            })
+            .collect();
+
+        for hint in &snap.vfx {
+            match *hint {
+                NetVfxHint::MuzzleFlash { pos, dir, color } => {
+                    self.pending_vfx.push(VfxEvent::MuzzleFlash {
+                        pos: Vec3::from(pos),
+                        dir: Vec3::from(dir),
+                        color,
+                    });
+                }
+                NetVfxHint::Explosion { pos, radius } => {
+                    self.pending_vfx.push(VfxEvent::Explosion {
+                        pos: Vec3::from(pos),
+                        radius,
+                    });
+                    self.pending_audio.push(AudioTrigger::Explosion(Vec3::from(pos)));
+                }
+                NetVfxHint::BloodBurst { pos, count, scale } => {
+                    self.pending_vfx.push(VfxEvent::BloodBurst {
+                        pos: Vec3::from(pos),
+                        count: u32::from(count),
+                        scale,
+                    });
+                }
+                NetVfxHint::BloodDecal { pos, scale } => {
+                    self.pending_vfx.push(VfxEvent::BloodDecal {
+                        pos: Vec3::from(pos),
+                        scale,
+                    });
+                }
+                NetVfxHint::HitSpark { pos } => {
+                    self.pending_vfx.push(VfxEvent::HitSpark {
+                        pos: Vec3::from(pos),
+                    });
+                }
+                NetVfxHint::PlayerHit => self.pending_audio.push(AudioTrigger::PlayerHit),
+                NetVfxHint::BossRoar => self.pending_audio.push(AudioTrigger::BossRoar(Vec3::ZERO)),
+                NetVfxHint::Pickup => self.pending_audio.push(AudioTrigger::CoinPickup),
+            }
+        }
+        self.update_nearby_revive_prompt();
+    }
+}
+
+fn player_to_net(
+    peer_id: u8,
+    name: &str,
+    p: &PlayerState,
+    weapons: &WeaponInventory,
+    ping_ms: u32,
+) -> NetPlayerState {
+    let slot = weapons.active_slot();
+    NetPlayerState {
+        peer_id,
+        name: name.to_string(),
+        hero_idx: character_to_idx(p.character),
+        weapon_idx: slot.id.index() as u8,
+        pos: p.position.to_array(),
+        yaw: p.yaw,
+        hp: p.hp,
+        max_hp: p.max_hp,
+        armor: p.armor,
+        clovers: p.clovers,
+        raging: p.is_raging(),
+        downed: p.is_downed(),
+        downed_timer: p.downed_timer,
+        revive_progress: p.revive_progress,
+        dead: !p.is_alive(),
+        mag_ammo: slot.mag_ammo,
+        reserve_ammo: slot.reserve_ammo,
+        anim_id: anim_to_id(p.anim_clip),
+        anim_time: p.anim_time,
+        hit_flash: p.hit_flash,
+        ping_ms,
+    }
+}
+
+fn apply_net_to_player(
+    np: &NetPlayerState,
+    p: &mut PlayerState,
+    weapons: &mut WeaponInventory,
+    smooth_pos: bool,
+) {
+    if let Some(ch) = character_from_idx(np.hero_idx) {
+        p.character = ch;
+    }
+    let server_pos = Vec3::from(np.pos);
+    if smooth_pos && p.is_standing() && !np.downed && !np.dead {
+        let d = p.position.distance(server_pos);
+        p.position = if d > 1.8 {
+            server_pos
+        } else {
+            p.position.lerp(server_pos, 0.35)
+        };
+    } else {
+        p.position = server_pos;
+        p.yaw = np.yaw;
+    }
+    p.hp = np.hp;
+    p.max_hp = np.max_hp;
+    p.armor = np.armor;
+    p.clovers = np.clovers;
+    p.rage_active_timer = if np.raging { 1.0 } else { 0.0 };
+    p.downed = np.downed;
+    p.downed_timer = np.downed_timer;
+    p.revive_progress = np.revive_progress;
+    p.hit_flash = np.hit_flash;
+    if !smooth_pos || np.downed || np.dead {
+        p.anim_clip = id_to_anim(np.anim_id);
+        p.anim_time = np.anim_time;
+    }
+    weapons.switch_to(np.weapon_idx as usize);
+    weapons.active_slot_mut().mag_ammo = np.mag_ammo;
+    weapons.active_slot_mut().reserve_ammo = np.reserve_ammo;
+}
+
+fn vfx_to_hint(ev: &VfxEvent) -> Option<NetVfxHint> {
+    match *ev {
+        VfxEvent::MuzzleFlash { pos, dir, color } => Some(NetVfxHint::MuzzleFlash {
+            pos: pos.to_array(),
+            dir: dir.to_array(),
+            color,
+        }),
+        VfxEvent::Explosion { pos, radius } => Some(NetVfxHint::Explosion {
+            pos: pos.to_array(),
+            radius,
+        }),
+        VfxEvent::BloodBurst { pos, count, scale } => Some(NetVfxHint::BloodBurst {
+            pos: pos.to_array(),
+            count: count.min(255) as u8,
+            scale,
+        }),
+        VfxEvent::BloodDecal { pos, scale } => Some(NetVfxHint::BloodDecal {
+            pos: pos.to_array(),
+            scale,
+        }),
+        VfxEvent::HitSpark { pos } => Some(NetVfxHint::HitSpark {
+            pos: pos.to_array(),
+        }),
+        VfxEvent::BulletTracer { .. } => None,
+    }
+}
+
+pub fn character_to_idx(ch: CharacterId) -> u8 {
+    match ch {
+        CharacterId::JohnHero => 0,
+        CharacterId::JennyHunter => 1,
+        CharacterId::RangerWarden => 2,
+    }
+}
+
+pub fn character_from_idx(idx: u8) -> Option<CharacterId> {
+    match idx {
+        0 => Some(CharacterId::JohnHero),
+        1 => Some(CharacterId::JennyHunter),
+        2 => Some(CharacterId::RangerWarden),
+        _ => None,
+    }
+}
+
+pub fn weapon_from_idx(idx: u8) -> Option<WeaponId> {
+    WeaponId::from_index(idx as usize)
+}
+
+pub fn biome_to_idx(b: BiomeId) -> u8 {
+    BiomeId::all().iter().position(|&x| x == b).unwrap_or(0) as u8
+}
+
+pub fn biome_from_idx(idx: u8) -> Option<BiomeId> {
+    BiomeId::all().get(idx as usize).copied()
+}
+
+fn zombie_to_idx(kind: ZombieKind) -> u8 {
+    ZombieKind::all().iter().position(|&k| k == kind).unwrap_or(0) as u8
+}
+
+fn zombie_from_idx(idx: u8) -> ZombieKind {
+    ZombieKind::all().get(idx as usize).copied().unwrap_or(ZombieKind::Basic)
+}
+
+fn boss_to_idx(kind: BossKind) -> u8 {
+    match kind {
+        BossKind::LumberjackTitan => 0,
+        BossKind::NecromancerLord => 1,
+        BossKind::FrankensteinMonstrosity => 2,
+        BossKind::WinterGeneral => 3,
+    }
+}
+
+fn boss_from_idx(idx: u8) -> BossKind {
+    match idx {
+        1 => BossKind::NecromancerLord,
+        2 => BossKind::FrankensteinMonstrosity,
+        3 => BossKind::WinterGeneral,
+        _ => BossKind::LumberjackTitan,
+    }
+}
+
+fn anim_to_id(clip: &str) -> u8 {
+    match clip {
+        "Idle" => 0,
+        "Walk" => 1,
+        "Run" => 2,
+        "Shoot" => 3,
+        "Reload" => 4,
+        "Attack" => 5,
+        "Hit" => 6,
+        "Death" => 7,
+        "Special" => 8,
+        _ => 0,
+    }
+}
+
+fn id_to_anim(id: u8) -> &'static str {
+    match id {
+        1 => "Walk",
+        2 => "Run",
+        3 => "Shoot",
+        4 => "Reload",
+        5 => "Attack",
+        6 => "Hit",
+        7 => "Death",
+        8 => "Special",
+        _ => "Idle",
+    }
 }
 
 #[cfg(test)]
@@ -1012,5 +1977,69 @@ mod tests {
 
         sim.step(0.016, Vec2::ZERO, Vec3::Z, true, false, false, false, None);
         assert!(sim.weapons().active_slot().is_reloading());
+    }
+
+    #[test]
+    fn coop_downed_and_revive_restores_teammate_and_prevents_premature_gameover() {
+        let mut sim = GameSimulation::default();
+        let lobby = NetLobbyState {
+            biome_idx: 0,
+            mode: NetMode::Campaign,
+            players: vec![
+                engine_net::NetLobbyPlayer {
+                    peer_id: 0,
+                    name: "Host".into(),
+                    hero_idx: 0,
+                    weapon_idx: 0,
+                    ready: true,
+                    connected: true,
+                    ping_ms: 0,
+                },
+                engine_net::NetLobbyPlayer {
+                    peer_id: 1,
+                    name: "Buddy".into(),
+                    hero_idx: 1,
+                    weapon_idx: 0,
+                    ready: true,
+                    connected: true,
+                    ping_ms: 12,
+                },
+            ],
+            ..Default::default()
+        };
+        sim.start_coop_host_run(BiomeId::Forest, GameMode::Campaign, &lobby);
+        assert_eq!(sim.coop_peers.len(), 1);
+
+        // Fatal damage on Buddy while Host is standing should put Buddy into Downed (not GameOver).
+        sim.coop_peers[0].player.position = Vec3::new(1.0, 0.0, 0.0);
+        sim.coop_peers[0].player.armor = 0.0;
+        sim.coop_peers[0].player.take_damage_with_coop(999.0, true);
+        assert!(sim.coop_peers[0].player.is_downed());
+
+        // Advance simulation: game should remain Playing (no premature GameOver).
+        sim.local_revive_held = true;
+        for _ in 0..60 {
+            sim.step(0.05, Vec2::ZERO, Vec3::Z, false, false, false, false, None);
+        }
+        assert_eq!(sim.screen, GameScreen::Playing);
+        assert!(
+            !sim.coop_peers[0].player.is_downed() && sim.coop_peers[0].player.is_standing(),
+            "Holding E near downed teammate for 3s should revive them"
+        );
+        assert!(sim.coop_peers[0].player.hp >= sim.coop_peers[0].player.max_hp * 0.45);
+    }
+
+    #[test]
+    fn endless_mode_continues_past_boss_without_ending_mission() {
+        let mut sim = GameSimulation::default();
+        sim.start_new_run_with_mode(
+            BiomeId::Forest,
+            CharacterId::JohnHero,
+            WeaponId::Shotgun,
+            GameMode::Endless,
+        );
+        assert_eq!(sim.game_mode, GameMode::Endless);
+        assert!(!sim.mission.on_boss_defeated(), "Endless boss kill should not spawn VictoryChest");
+        assert_eq!(sim.screen, GameScreen::Playing);
     }
 }

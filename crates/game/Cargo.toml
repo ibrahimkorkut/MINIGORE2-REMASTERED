@@ -16,6 +16,7 @@ engine_physics = { workspace = true }
 engine_audio = { workspace = true }
 engine_scene = { workspace = true }
 engine_renderer = { workspace = true }
+engine_net = { workspace = true }
 bevy_ecs = { workspace = true }
 winit = { workspace = true }
 wgpu = { workspace = true }

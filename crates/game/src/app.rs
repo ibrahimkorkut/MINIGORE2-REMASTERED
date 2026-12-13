@@ -2,9 +2,9 @@
 //! spatial audio, VFX, egui HUD/menus, save persistence, and CLI smoke/benchmark hooks.
 
 use crate::save::{load_profile, save_profile};
-use crate::simulation::GameSimulation;
-use crate::types::{AudioTrigger, BossKind, CharacterId, GameScreen, WeaponId, ZombieKind};
-use crate::ui::{apply_theme, draw_ui, DebugHudStats, UiAction, UiCommand};
+use crate::simulation::{biome_from_idx, biome_to_idx, character_to_idx, GameSimulation};
+use crate::types::{AudioTrigger, BossKind, CharacterId, GameMode, GameScreen, WeaponId, ZombieKind};
+use crate::ui::{apply_theme, draw_ui, DebugHudStats, OnlineUiState, UiAction, UiCommand};
 use crate::vfx::{
     build_vfx_cube_model, build_vfx_decal_model_with_tex, build_vfx_glow_model,
     build_vfx_muzzle_model, build_vfx_projectile_model, build_vfx_reticle_model, VfxSystem,
@@ -14,13 +14,14 @@ use engine_animation::{compute_skin_matrices, AnimationPlayer, MAX_JOINTS};
 use engine_assets::{load_manifest_assets, AssetManifest, AssetRegistry};
 use engine_audio::AudioManager;
 use engine_core::{EngineConfig, EngineContext, GameApp, InputState};
+use engine_net::{NetEvent, NetMode, NetPlayerInput, NetRole, NetSession, NetStatus};
 use engine_renderer::{InstanceRaw, RenderStats, RenderSubmission, Renderer, TopDownCamera};
 use engine_scene::{is_sphere_visible, BiomeId};
 use glam::{Mat4, Quat, Vec3};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use sysinfo::{Pid, ProcessesToUpdate, System};
-use winit::event::WindowEvent;
+use winit::event::{MouseButton, WindowEvent};
 use winit::keyboard::KeyCode;
 use winit::window::Window;
 
@@ -100,6 +101,13 @@ pub struct MinigoreApp {
     total_fps_frames: u64,
     pending_fixed_input: PendingFixedInput,
     fixed_consumed_this_frame: bool,
+
+    net: Option<NetSession>,
+    net_status_cache: NetStatus,
+    online_ui: OnlineUiState,
+    peer_anims: HashMap<u8, AnimationPlayer>,
+    snapshot_accum: f32,
+    input_seq: u32,
 }
 
 impl Default for MinigoreApp {
@@ -182,6 +190,12 @@ impl MinigoreApp {
             total_fps_frames: 0,
             pending_fixed_input: PendingFixedInput::default(),
             fixed_consumed_this_frame: false,
+            net: None,
+            net_status_cache: NetStatus::default(),
+            online_ui: OnlineUiState::default(),
+            peer_anims: HashMap::with_capacity(4),
+            snapshot_accum: 0.0,
+            input_seq: 0,
         }
     }
 
@@ -291,12 +305,21 @@ impl MinigoreApp {
     }
 
     fn start_run_and_reset_visuals(&mut self, biome: BiomeId) {
+        self.start_run_with_mode_and_reset_visuals(biome, self.sim.game_mode);
+    }
+
+    fn start_run_with_mode_and_reset_visuals(&mut self, biome: BiomeId, mode: GameMode) {
         let ch = self.sim.selected_character;
         let w = self.sim.selected_weapon;
-        self.sim.start_new_run(biome, ch, w);
+        self.sim.start_new_run_with_mode(biome, ch, w, mode);
+        self.reset_run_visuals();
+    }
+
+    fn reset_run_visuals(&mut self) {
         self.vfx.clear();
         self.zombie_anims.clear();
         self.boss_anims.clear();
+        self.peer_anims.clear();
         self.player_anim = AnimationPlayer::new("Idle");
         self.camera.target = Vec3::ZERO;
         self.camera.desired_target = Vec3::ZERO;
@@ -304,6 +327,32 @@ impl MinigoreApp {
         self.camera.pitch_deg = 42.0;
         self.camera.yaw_deg = 0.0;
         self.camera.trauma = 0.0;
+    }
+
+    fn to_net_mode(mode: GameMode) -> NetMode {
+        match mode {
+            GameMode::Campaign => NetMode::Campaign,
+            GameMode::Endless => NetMode::Endless,
+        }
+    }
+
+    fn from_net_mode(mode: NetMode) -> GameMode {
+        match mode {
+            NetMode::Campaign => GameMode::Campaign,
+            NetMode::Endless => GameMode::Endless,
+        }
+    }
+
+    fn shutdown_net_session(&mut self) {
+        if let Some(mut net) = self.net.take() {
+            net.shutdown();
+        }
+        self.net_status_cache = NetStatus::default();
+        self.online_ui.client_ready = false;
+        self.sim.is_net_client = false;
+        self.sim.coop_peers.clear();
+        self.peer_anims.clear();
+        self.snapshot_accum = 0.0;
     }
 
     fn handle_ui_action(&mut self, action: UiAction, ctx: &mut EngineContext) {
@@ -329,16 +378,23 @@ impl MinigoreApp {
         match action.command {
             UiCommand::None => {}
             UiCommand::StartNewRun => {
+                self.shutdown_net_session();
                 let biome = self.sim.selected_biome;
-                self.start_run_and_reset_visuals(biome);
+                self.start_run_with_mode_and_reset_visuals(biome, GameMode::Campaign);
+            }
+            UiCommand::StartEndlessRun => {
+                self.shutdown_net_session();
+                let biome = self.sim.selected_biome;
+                self.start_run_with_mode_and_reset_visuals(biome, GameMode::Endless);
             }
             UiCommand::ContinueRun => {
+                self.shutdown_net_session();
                 let next = BiomeId::all()
                     .into_iter()
                     .find(|b| !self.sim.progression().completed_biomes.contains(b))
                     .unwrap_or(self.sim.selected_biome);
                 self.sim.selected_biome = next;
-                self.start_run_and_reset_visuals(next);
+                self.start_run_with_mode_and_reset_visuals(next, GameMode::Campaign);
             }
             UiCommand::Resume => {
                 self.sim.screen = GameScreen::Playing;
@@ -349,6 +405,7 @@ impl MinigoreApp {
             }
             UiCommand::AbandonToMenu => {
                 let _ = save_profile(Path::new(SAVE_PATH), self.sim.progression());
+                self.shutdown_net_session();
                 self.vfx.clear();
                 self.zombie_anims.clear();
                 self.boss_anims.clear();
@@ -356,17 +413,200 @@ impl MinigoreApp {
                 self.sim.screen = GameScreen::MainMenu;
             }
             UiCommand::Exit => {
+                self.shutdown_net_session();
                 ctx.request_exit();
+            }
+            UiCommand::HostOnlineRoom { player_name } => {
+                self.shutdown_net_session();
+                let hero_idx = character_to_idx(self.sim.selected_character);
+                let weapon_idx = self.sim.selected_weapon.index() as u8;
+                let biome_idx = biome_to_idx(self.sim.selected_biome);
+                let mode = Self::to_net_mode(self.sim.game_mode);
+                match NetSession::host(player_name, hero_idx, weapon_idx, biome_idx, mode) {
+                    Ok(session) => {
+                        self.net_status_cache = session.status();
+                        self.net = Some(session);
+                        self.online_ui.last_error = None;
+                    }
+                    Err(err) => {
+                        self.online_ui.last_error = Some(err.to_string());
+                    }
+                }
+            }
+            UiCommand::JoinOnlineRoom {
+                room_code,
+                player_name,
+            } => {
+                self.shutdown_net_session();
+                let hero_idx = character_to_idx(self.sim.selected_character);
+                let weapon_idx = self.sim.selected_weapon.index() as u8;
+                match NetSession::join(&room_code, player_name, hero_idx, weapon_idx) {
+                    Ok(session) => {
+                        self.net_status_cache = session.status();
+                        self.net = Some(session);
+                        self.online_ui.last_error = None;
+                    }
+                    Err(err) => {
+                        self.online_ui.last_error = Some(err.to_string());
+                    }
+                }
+            }
+            UiCommand::LeaveOnlineRoom => {
+                self.shutdown_net_session();
+                self.vfx.clear();
+                self.zombie_anims.clear();
+                self.boss_anims.clear();
+                self.sim.clear_run_entities();
+                self.sim.screen = GameScreen::OnlineLobby;
+            }
+            UiCommand::ToggleOnlineReady => {
+                if let Some(net) = &self.net {
+                    self.online_ui.client_ready = !self.online_ui.client_ready;
+                    let hero_idx = character_to_idx(self.sim.selected_character);
+                    let weapon_idx = self.sim.selected_weapon.index() as u8;
+                    net.set_client_ready(hero_idx, weapon_idx, self.online_ui.client_ready);
+                    self.net_status_cache = net.status();
+                }
+            }
+            UiCommand::UpdateOnlineLobbyConfig => {
+                if let Some(net) = &self.net {
+                    let hero_idx = character_to_idx(self.sim.selected_character);
+                    let weapon_idx = self.sim.selected_weapon.index() as u8;
+                    let st = net.status();
+                    if st.role == NetRole::Host {
+                        net.update_host_lobby(
+                            hero_idx,
+                            weapon_idx,
+                            biome_to_idx(self.sim.selected_biome),
+                            Self::to_net_mode(self.sim.game_mode),
+                        );
+                    } else if st.role == NetRole::Client {
+                        net.set_client_ready(hero_idx, weapon_idx, self.online_ui.client_ready);
+                    }
+                    self.net_status_cache = net.status();
+                }
+            }
+            UiCommand::StartOnlineMatch => {
+                let host_lobby = self
+                    .net
+                    .as_ref()
+                    .map(|net| net.status())
+                    .filter(|st| st.role == NetRole::Host)
+                    .map(|st| st.lobby);
+                if let Some(lobby) = host_lobby {
+                    let biome = self.sim.selected_biome;
+                    let mode = self.sim.game_mode;
+                    self.sim.start_coop_host_run(biome, mode, &lobby);
+                    self.reset_run_visuals();
+                    if let Some(net) = &self.net {
+                        net.start_match(biome_to_idx(biome), Self::to_net_mode(mode));
+                        self.net_status_cache = net.status();
+                    }
+                }
+            }
+            UiCommand::ReturnToOnlineLobby => {
+                if let Some(net) = &self.net {
+                    if net.status().role == NetRole::Host {
+                        net.return_to_lobby();
+                    }
+                    self.net_status_cache = net.status();
+                }
+                self.vfx.clear();
+                self.zombie_anims.clear();
+                self.boss_anims.clear();
+                self.peer_anims.clear();
+                self.sim.clear_run_entities();
+                self.sim.screen = GameScreen::OnlineLobby;
+            }
+        }
+    }
+
+    fn poll_net_events(&mut self) {
+        let (events, status) = match &mut self.net {
+            Some(net) => (net.poll_events(), net.status()),
+            None => return,
+        };
+        self.net_status_cache = status.clone();
+
+        for ev in events {
+            match ev {
+                NetEvent::Welcome { peer_id, .. } => {
+                    self.sim.local_peer_id = peer_id;
+                    self.online_ui.last_error = None;
+                }
+                NetEvent::LobbyChanged(lobby) => {
+                    if status.role == NetRole::Client {
+                        if let Some(b) = biome_from_idx(lobby.biome_idx) {
+                            self.sim.selected_biome = b;
+                        }
+                        self.sim.game_mode = Self::from_net_mode(lobby.mode);
+                    }
+                }
+                NetEvent::PeerJoined(_) => {
+                    self.audio.play_sfx("ui_click", 0.65);
+                }
+                NetEvent::PeerLeft(peer_id) => {
+                    self.sim.remove_coop_peer(peer_id);
+                    self.peer_anims.remove(&peer_id);
+                }
+                NetEvent::MatchStarted { biome_idx, mode } => {
+                    if status.role == NetRole::Client {
+                        let biome = biome_from_idx(biome_idx).unwrap_or(BiomeId::Forest);
+                        let gm = Self::from_net_mode(mode);
+                        let ch = self.sim.selected_character;
+                        let wp = self.sim.selected_weapon;
+                        self.sim
+                            .start_coop_client_run(biome, gm, status.local_peer_id, ch, wp);
+                        self.reset_run_visuals();
+                    }
+                }
+                NetEvent::RemoteInput { peer_id, input } => {
+                    self.sim.set_coop_peer_input(peer_id, input);
+                }
+                NetEvent::SnapshotReceived(snap) => {
+                    if status.role == NetRole::Client {
+                        self.sim.apply_net_snapshot(&snap, status.local_peer_id);
+                        let audio_events = self.sim.drain_audio();
+                        self.dispatch_audio_triggers(audio_events);
+                        let vfx_events = self.sim.drain_vfx();
+                        self.vfx.consume_events(&vfx_events);
+                    }
+                }
+                NetEvent::ReturnedToLobby => {
+                    self.vfx.clear();
+                    self.zombie_anims.clear();
+                    self.boss_anims.clear();
+                    self.peer_anims.clear();
+                    self.sim.clear_run_entities();
+                    self.sim.screen = GameScreen::OnlineLobby;
+                }
+                NetEvent::Error(msg) => {
+                    self.online_ui.last_error = Some(msg);
+                }
             }
         }
     }
 
     fn update_animations(&mut self, dt: f32) {
         let player = self.sim.player();
-        let player_loop = player.is_alive() && player.anim_clip != "Hit";
+        let player_loop = player.is_alive() && !player.is_downed() && player.anim_clip != "Hit";
         self.player_anim
             .play_with_loop(player.anim_clip, 0.12, player_loop);
         self.player_anim.update(dt);
+
+        let mut active_peer_ids = HashSet::with_capacity(self.sim.coop_peers.len());
+        for peer in &self.sim.coop_peers {
+            active_peer_ids.insert(peer.peer_id);
+            let anim = self
+                .peer_anims
+                .entry(peer.peer_id)
+                .or_insert_with(|| AnimationPlayer::new(peer.player.anim_clip));
+            let looping =
+                peer.player.is_alive() && !peer.player.is_downed() && peer.player.anim_clip != "Hit";
+            anim.play_with_loop(peer.player.anim_clip, 0.12, looping);
+            anim.update(dt);
+        }
+        self.peer_anims.retain(|id, _| active_peer_ids.contains(id));
 
         let mut active_z_ids = HashSet::with_capacity(self.sim.zombies().len());
         for z in self.sim.zombies() {
@@ -416,6 +656,7 @@ impl MinigoreApp {
         let alive_z = self.sim.zombies().iter().filter(|z| z.is_alive()).count();
         let alive_b = self.sim.bosses().iter().filter(|b| b.is_alive()).count();
         let entity_count = 1
+            + self.sim.coop_peers.len()
             + self.sim.zombies().len()
             + self.sim.bosses().len()
             + self.sim.projectiles().len()
@@ -563,6 +804,46 @@ impl GameApp for MinigoreApp {
             pending.weapon_switch,
         );
 
+        if let Some(net) = &self.net {
+            let role = self.net_status_cache.role;
+            if role == NetRole::Client {
+                let raw_move = ctx.input.movement_axis();
+                let effective_aim = if let Some(stick) = ctx.input.gamepad_aim_axis() {
+                    self.sim.player().position + Vec3::new(stick.x, 0.0, -stick.y) * 8.0
+                } else {
+                    aim_world
+                };
+                let fire_held = ctx.input.is_mouse_pressed(MouseButton::Left)
+                    || ctx.input.gamepad.right_trigger > 0.25;
+                self.input_seq = self.input_seq.wrapping_add(1);
+                net.send_input(NetPlayerInput {
+                    seq: self.input_seq,
+                    move_axis: [raw_move.x, -raw_move.y],
+                    aim_world: effective_aim.to_array(),
+                    fire_held,
+                    dash_pressed: pending.dash,
+                    rage_pressed: pending.rage,
+                    reload_pressed: pending.reload,
+                    revive_held: ctx.input.is_key_pressed(KeyCode::KeyE),
+                    weapon_idx: self.sim.weapons().active_weapon().index() as u8,
+                });
+            } else if role == NetRole::Host {
+                self.snapshot_accum += dt;
+                if self.snapshot_accum >= 1.0 / 30.0 {
+                    self.snapshot_accum = 0.0;
+                    let pings: Vec<(u8, u32)> = self
+                        .net_status_cache
+                        .lobby
+                        .players
+                        .iter()
+                        .map(|p| (p.peer_id, p.ping_ms))
+                        .collect();
+                    let snap = self.sim.build_net_snapshot(&pings);
+                    net.send_snapshot(snap);
+                }
+            }
+        }
+
         let audio_events = self.sim.drain_audio();
         self.dispatch_audio_triggers(audio_events);
 
@@ -580,6 +861,10 @@ impl GameApp for MinigoreApp {
     }
 
     fn on_update(&mut self, ctx: &mut EngineContext) {
+        self.online_ui.copied_feedback_timer =
+            (self.online_ui.copied_feedback_timer - ctx.time.dt).max(0.0);
+        self.poll_net_events();
+
         if ctx.input.is_key_just_pressed(KeyCode::F3) {
             self.show_debug = !self.show_debug;
         }
@@ -619,6 +904,7 @@ impl GameApp for MinigoreApp {
         if matches!(
             self.sim.screen,
             GameScreen::MainMenu
+                | GameScreen::OnlineLobby
                 | GameScreen::CharacterSelect
                 | GameScreen::WeaponSelect
                 | GameScreen::BiomeSelect
@@ -775,7 +1061,7 @@ impl GameApp for MinigoreApp {
         // VFX decals, particles, weather motes
         self.vfx.collect_instances(&mut static_instances);
 
-        // 7. Hero character (skinned) + grounded shadow + equipped weapon mesh + aim reticle
+        // 7. Hero character (skinned) + equipped weapon mesh + aim reticle + co-op teammates
         {
             let player = self.sim.player();
             let in_menu_showcase = !matches!(
@@ -790,23 +1076,44 @@ impl GameApp for MinigoreApp {
             let hero_yaw = if in_menu_showcase { 0.18 } else { player.yaw };
             let p_scale = if in_menu_showcase { 1.0 } else { player.model_scale() };
             let p_pos = if in_menu_showcase { Vec3::ZERO } else { player.position };
-            let p_mat = Mat4::from_translation(p_pos)
-                * Mat4::from_rotation_y(hero_yaw)
-                * Mat4::from_scale(Vec3::splat(p_scale));
-            let p_tint = if player.is_raging() && !in_menu_showcase {
+            let p_mat = if !in_menu_showcase && player.is_downed() {
+                Mat4::from_translation(p_pos + Vec3::Y * 0.14)
+                    * Mat4::from_rotation_y(hero_yaw)
+                    * Mat4::from_rotation_x(1.25)
+                    * Mat4::from_scale(Vec3::splat(p_scale))
+            } else {
+                Mat4::from_translation(p_pos)
+                    * Mat4::from_rotation_y(hero_yaw)
+                    * Mat4::from_scale(Vec3::splat(p_scale))
+            };
+            let p_tint = if !in_menu_showcase && player.is_downed() {
+                [1.35, 0.35, 0.25, 1.0]
+            } else if player.is_raging() && !in_menu_showcase {
                 [1.35, 0.72, 0.62, 1.0]
             } else {
                 [1.0, 1.0, 1.0, 1.0]
             };
             let p_flash = if in_menu_showcase {
                 0.0
+            } else if player.is_downed() {
+                0.35 + 0.35 * ((ctx.time.elapsed as f32) * 5.0).sin().abs()
             } else {
                 (player.hit_flash * 4.0).min(1.8)
             };
             let palette = self.evaluate_skin_palette(hero_mesh, &self.player_anim);
             skinned_entries.push((hero_mesh, InstanceRaw::new(p_mat, p_tint, p_flash), palette));
 
-            // Equipped weapon attached to player's forward combat hand
+            if !in_menu_showcase && player.is_downed() {
+                let pulse = 1.45 + 0.35 * ((ctx.time.elapsed as f32) * 5.5).sin();
+                let beacon_mat = Mat4::from_translation(Vec3::new(p_pos.x, 0.04, p_pos.z))
+                    * Mat4::from_scale(Vec3::splat(pulse));
+                static_instances.push((
+                    MESH_VFX_GLOW,
+                    InstanceRaw::new(beacon_mat, [1.0, 0.25, 0.12, 0.92], 0.9),
+                ));
+            }
+
+            // Equipped weapon attached to player's forward combat hand (hidden when downed)
             let aim_fwd = if in_menu_showcase {
                 Vec3::new(hero_yaw.sin(), 0.0, hero_yaw.cos())
             } else {
@@ -818,22 +1125,24 @@ impl GameApp for MinigoreApp {
             } else {
                 self.sim.weapons().active_weapon()
             };
-            let (fwd_off, right_off, w_scale) = if weapon_id == WeaponId::Chainsaw {
-                (0.54 * p_scale, 0.24 * p_scale, p_scale * 1.18)
-            } else {
-                (0.46 * p_scale, 0.38 * p_scale, p_scale * 1.1)
-            };
-            let weapon_pos = p_pos
-                + Vec3::Y * (0.48 * p_scale)
-                + aim_fwd * fwd_off
-                + right * right_off;
-            let w_mat = Mat4::from_translation(weapon_pos)
-                * Mat4::from_rotation_y(hero_yaw)
-                * Mat4::from_scale(Vec3::splat(w_scale));
-            let weapon_mesh = weapon_id.mesh_id();
-            static_instances.push((weapon_mesh, InstanceRaw::from_matrix(w_mat)));
+            if in_menu_showcase || player.is_standing() {
+                let (fwd_off, right_off, w_scale) = if weapon_id == WeaponId::Chainsaw {
+                    (0.54 * p_scale, 0.24 * p_scale, p_scale * 1.18)
+                } else {
+                    (0.46 * p_scale, 0.38 * p_scale, p_scale * 1.1)
+                };
+                let weapon_pos = p_pos
+                    + Vec3::Y * (0.48 * p_scale)
+                    + aim_fwd * fwd_off
+                    + right * right_off;
+                let w_mat = Mat4::from_translation(weapon_pos)
+                    * Mat4::from_rotation_y(hero_yaw)
+                    * Mat4::from_scale(Vec3::splat(w_scale));
+                let weapon_mesh = weapon_id.mesh_id();
+                static_instances.push((weapon_mesh, InstanceRaw::from_matrix(w_mat)));
+            }
 
-            if self.sim.screen == GameScreen::Playing {
+            if self.sim.screen == GameScreen::Playing && player.is_standing() {
                 let r_pulse = 1.0 + 0.08 * ((ctx.time.elapsed as f32) * 7.0).sin();
                 let r_mat = Mat4::from_translation(Vec3::new(
                     self.last_aim_world.x,
@@ -844,6 +1153,71 @@ impl GameApp for MinigoreApp {
                     MESH_VFX_RETICLE,
                     InstanceRaw::new(r_mat, [1.0, 0.88, 0.25, 1.0], 0.5),
                 ));
+            }
+
+            // Remote co-op teammates (skinned character + weapon or downed beacon)
+            if !in_menu_showcase {
+                for peer in &self.sim.coop_peers {
+                    if !peer.connected || !peer.player.is_alive() {
+                        continue;
+                    }
+                    let pp = &peer.player;
+                    let c_mesh = pp.character.mesh_id();
+                    let c_scale = pp.model_scale();
+                    let c_pos = pp.position;
+                    let c_mat = if pp.is_downed() {
+                        Mat4::from_translation(c_pos + Vec3::Y * 0.14)
+                            * Mat4::from_rotation_y(pp.yaw)
+                            * Mat4::from_rotation_x(1.25)
+                            * Mat4::from_scale(Vec3::splat(c_scale))
+                    } else {
+                        Mat4::from_translation(c_pos)
+                            * Mat4::from_rotation_y(pp.yaw)
+                            * Mat4::from_scale(Vec3::splat(c_scale))
+                    };
+                    let c_tint = if pp.is_downed() {
+                        [1.35, 0.35, 0.25, 1.0]
+                    } else if pp.is_raging() {
+                        [1.35, 0.72, 0.62, 1.0]
+                    } else {
+                        [0.92, 1.05, 1.15, 1.0]
+                    };
+                    let c_flash = if pp.is_downed() {
+                        0.35 + 0.35 * ((ctx.time.elapsed as f32) * 5.0).sin().abs()
+                    } else {
+                        (pp.hit_flash * 4.0).min(1.8)
+                    };
+                    let anim = self
+                        .peer_anims
+                        .get(&peer.peer_id)
+                        .unwrap_or(&self.player_anim);
+                    let pal = self.evaluate_skin_palette(c_mesh, anim);
+                    skinned_entries.push((c_mesh, InstanceRaw::new(c_mat, c_tint, c_flash), pal));
+
+                    if pp.is_downed() {
+                        let pulse = 1.45 + 0.35 * ((ctx.time.elapsed as f32) * 5.5).sin();
+                        let beacon_mat = Mat4::from_translation(Vec3::new(c_pos.x, 0.04, c_pos.z))
+                            * Mat4::from_scale(Vec3::splat(pulse));
+                        static_instances.push((
+                            MESH_VFX_GLOW,
+                            InstanceRaw::new(beacon_mat, [1.0, 0.25, 0.12, 0.92], 0.9),
+                        ));
+                    } else {
+                        let pfwd = pp.aim_direction();
+                        let pright = Vec3::new(pfwd.z, 0.0, -pfwd.x);
+                        let wid = peer.weapons.active_weapon();
+                        let (fo, ro, ws) = if wid == WeaponId::Chainsaw {
+                            (0.54 * c_scale, 0.24 * c_scale, c_scale * 1.18)
+                        } else {
+                            (0.46 * c_scale, 0.38 * c_scale, c_scale * 1.1)
+                        };
+                        let wpos = c_pos + Vec3::Y * (0.48 * c_scale) + pfwd * fo + pright * ro;
+                        let wmat = Mat4::from_translation(wpos)
+                            * Mat4::from_rotation_y(pp.yaw)
+                            * Mat4::from_scale(Vec3::splat(ws));
+                        static_instances.push((wid.mesh_id(), InstanceRaw::from_matrix(wmat)));
+                    }
+                }
             }
         }
 
@@ -961,9 +1335,19 @@ impl GameApp for MinigoreApp {
         let sim_ref = &mut self.sim;
         let dbg_ref = &self.debug_stats;
         let show_dbg_ref = &mut self.show_debug;
+        let online_ui_ref = &mut self.online_ui;
+        let net_status_ref = &self.net_status_cache;
 
         let render_res = renderer.render_frame(&submission, |egui_ctx| {
-            pending_ui_action = draw_ui(egui_ctx, sim_ref, &mut ctx.config, dbg_ref, show_dbg_ref);
+            pending_ui_action = draw_ui(
+                egui_ctx,
+                sim_ref,
+                &mut ctx.config,
+                dbg_ref,
+                show_dbg_ref,
+                online_ui_ref,
+                net_status_ref,
+            );
         });
 
         self.renderer = Some(renderer);

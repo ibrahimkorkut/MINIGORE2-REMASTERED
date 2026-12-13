@@ -14,6 +14,10 @@ pub const DASH_DURATION_SECS: f32 = 0.18;
 pub const DASH_COOLDOWN_SECS: f32 = 1.40;
 pub const DASH_SPEED: f32 = 21.0;
 
+pub const DOWNED_BLEEDOUT_SECS: f32 = 20.0;
+pub const REVIVE_DURATION_SECS: f32 = 2.5;
+pub const REVIVE_RADIUS: f32 = 2.4;
+
 /// Events emitted by `PlayerState::update` for the simulation to forward.
 #[derive(Debug, Default, Clone)]
 pub struct PlayerStepEvents {
@@ -43,6 +47,9 @@ pub struct PlayerState {
     pub hit_flash: f32,
     pub clovers: u8,
     pub rage_active_timer: f32,
+    pub downed: bool,
+    pub downed_timer: f32,
+    pub revive_progress: f32,
     pub anim_clip: &'static str,
     pub anim_time: f32,
 }
@@ -74,9 +81,22 @@ impl PlayerState {
             hit_flash: 0.0,
             clovers: 0,
             rage_active_timer: 0.0,
+            downed: false,
+            downed_timer: 0.0,
+            revive_progress: 0.0,
             anim_clip: "Idle",
             anim_time: 0.0,
         }
+    }
+
+    #[inline]
+    pub fn is_downed(&self) -> bool {
+        self.downed && self.hp > 0.0
+    }
+
+    #[inline]
+    pub fn is_standing(&self) -> bool {
+        self.is_alive() && !self.downed
     }
 
     #[inline]
@@ -172,7 +192,12 @@ impl PlayerState {
 
     /// Applies incoming damage (armor absorbs first). Returns actual HP lost.
     pub fn take_damage(&mut self, amount: f32) -> f32 {
-        if !self.is_alive() || amount <= 0.0 || self.is_invulnerable() {
+        self.take_damage_with_coop(amount, false)
+    }
+
+    /// Applies incoming damage; in co-op when a standing teammate exists, fatal damage puts the player into `downed` state.
+    pub fn take_damage_with_coop(&mut self, amount: f32, has_standing_teammate: bool) -> f32 {
+        if !self.is_standing() || amount <= 0.0 || self.is_invulnerable() {
             return 0.0;
         }
 
@@ -184,10 +209,24 @@ impl PlayerState {
         }
 
         let prev_hp = self.hp;
-        self.hp = (self.hp - remaining).max(0.0);
+        let next_hp = self.hp - remaining;
+        if next_hp <= 0.0 && has_standing_teammate {
+            self.downed = true;
+            self.hp = 1.0;
+            self.downed_timer = DOWNED_BLEEDOUT_SECS;
+            self.revive_progress = 0.0;
+            self.invuln_timer = 1.0;
+            self.hit_flash = 0.35;
+            self.anim_clip = "Death";
+            self.anim_time = 0.0;
+            return prev_hp;
+        }
+
+        self.hp = next_hp.max(0.0);
         self.invuln_timer = 0.45;
         self.hit_flash = 0.25;
         if !self.is_alive() {
+            self.downed = false;
             self.anim_clip = "Death";
             self.anim_time = 0.0;
         } else {
@@ -197,8 +236,39 @@ impl PlayerState {
         prev_hp - self.hp
     }
 
+    /// Ticks bleedout timer when downed; returns `true` if the player bled out completely.
+    pub fn tick_downed(&mut self, dt: f32) -> bool {
+        if !self.is_downed() {
+            return false;
+        }
+        self.anim_time += dt;
+        self.hit_flash = (self.hit_flash - dt).max(0.0);
+        self.velocity = Vec3::ZERO;
+        self.anim_clip = "Death";
+        self.downed_timer = (self.downed_timer - dt).max(0.0);
+        if self.downed_timer <= 0.0 {
+            self.downed = false;
+            self.hp = 0.0;
+            self.revive_progress = 0.0;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Revives a downed teammate back to 50% HP with brief spawn invulnerability.
+    pub fn revive(&mut self) {
+        self.downed = false;
+        self.downed_timer = 0.0;
+        self.revive_progress = 0.0;
+        self.hp = (self.max_hp * 0.5).max(1.0);
+        self.invuln_timer = 1.5;
+        self.anim_clip = "Idle";
+        self.anim_time = 0.0;
+    }
+
     pub fn heal(&mut self, amount: f32) {
-        if self.is_alive() && amount > 0.0 {
+        if self.is_standing() && amount > 0.0 {
             self.hp = (self.hp + amount).min(self.max_hp);
         }
     }
@@ -234,7 +304,7 @@ impl PlayerState {
         let mut events = PlayerStepEvents::default();
         self.anim_time += dt;
 
-        if !self.is_alive() {
+        if !self.is_standing() {
             self.velocity = Vec3::ZERO;
             self.anim_clip = "Death";
             return events;

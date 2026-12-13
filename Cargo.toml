@@ -9,6 +9,7 @@ members = [
     "crates/engine_audio",
     "crates/engine_scene",
     "crates/engine_renderer",
+    "crates/engine_net",
     "crates/game",
 ]
 
@@ -25,6 +26,12 @@ engine_physics = { path = "crates/engine_physics" }
 engine_audio = { path = "crates/engine_audio" }
 engine_scene = { path = "crates/engine_scene" }
 engine_renderer = { path = "crates/engine_renderer" }
+engine_net = { path = "crates/engine_net" }
+
+iroh = "1.7"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "io-util"] }
+bincode = "1.3"
+bytes = "1"
 
 bevy_ecs = "0.14"
 wgpu = "22"

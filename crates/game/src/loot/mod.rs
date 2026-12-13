@@ -95,7 +95,7 @@ pub fn spawn_zombie_loot(
     }
 }
 
-/// Updates magnetic pull, bobbing animation, TTL expiration, and player pickup effects.
+/// Single-player pickup wrapper delegating to `step_loots_multi`.
 pub fn step_loots(
     loots: &mut Vec<LootEntity>,
     player: &mut PlayerState,
@@ -103,8 +103,18 @@ pub fn step_loots(
     magnet_radius: f32,
     dt: f32,
 ) -> LootStepOutput {
+    let mut collectors = [(player, weapons)];
+    step_loots_multi(loots, &mut collectors, magnet_radius, dt)
+}
+
+/// Updates magnetic pull, bobbing animation, TTL expiration, and co-op player pickup effects.
+pub fn step_loots_multi(
+    loots: &mut Vec<LootEntity>,
+    collectors: &mut [(&mut PlayerState, &mut WeaponInventory)],
+    magnet_radius: f32,
+    dt: f32,
+) -> LootStepOutput {
     let mut out = LootStepOutput::default();
-    let p_xz = Vec2::new(player.position.x, player.position.z);
     let eff_magnet = magnet_radius.max(PICKUP_COLLECT_RADIUS);
 
     for loot in loots.iter_mut() {
@@ -120,13 +130,22 @@ pub fn step_loots(
             }
         }
 
-        if !player.is_alive() {
-            continue;
-        }
-
         let l_xz = Vec2::new(loot.pos.x, loot.pos.z);
-        let to_player = p_xz - l_xz;
-        let dist = to_player.length();
+        let mut nearest_idx = None;
+        let mut best_dist = f32::MAX;
+        for (ci, (pl, _)) in collectors.iter().enumerate() {
+            if !pl.is_standing() {
+                continue;
+            }
+            let d = Vec2::new(pl.position.x, pl.position.z).distance(l_xz);
+            if d < best_dist {
+                best_dist = d;
+                nearest_idx = Some(ci);
+            }
+        }
+        let Some(ci) = nearest_idx else {
+            continue;
+        };
 
         let collect_dist = if loot.kind == LootKind::VictoryChest {
             1.75
@@ -134,8 +153,9 @@ pub fn step_loots(
             PICKUP_COLLECT_RADIUS
         };
 
-        if dist <= collect_dist {
+        if best_dist <= collect_dist {
             loot.collected = true;
+            let (player, weapons) = &mut collectors[ci];
             match loot.kind {
                 LootKind::Coin => {
                     out.gold_gained += loot.value;
@@ -166,9 +186,10 @@ pub fn step_loots(
             continue;
         }
 
-        if loot.kind != LootKind::VictoryChest && dist <= eff_magnet && dist > 1e-4 {
-            let pull_speed = 11.5 + (1.0 - dist / eff_magnet) * 8.0;
-            let dir = to_player / dist;
+        if loot.kind != LootKind::VictoryChest && best_dist <= eff_magnet && best_dist > 1e-4 {
+            let pull_speed = 11.5 + (1.0 - best_dist / eff_magnet) * 8.0;
+            let p = &collectors[ci].0;
+            let dir = Vec2::new(p.position.x - l_xz.x, p.position.z - l_xz.y) / best_dist;
             loot.vel = Vec3::new(dir.x * pull_speed, 0.0, dir.y * pull_speed);
             loot.pos += loot.vel * dt;
         }

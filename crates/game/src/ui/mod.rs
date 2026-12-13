@@ -3,13 +3,14 @@
 //! hero title diorama, glossy ink-bordered HUD, tactical radar, and single-layer plaques.
 
 use crate::progression::UpgradeKind;
-use crate::simulation::GameSimulation;
-use crate::types::{CharacterId, GameScreen, LootKind, WeaponId};
+use crate::simulation::{biome_from_idx, character_from_idx, weapon_from_idx, GameSimulation};
+use crate::types::{CharacterId, GameMode, GameScreen, LootKind, WeaponId};
 use egui::{
     Align2, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Pos2, Rect,
     RichText, Rounding, Sense, Shape, Stroke, Ui, Vec2 as EguiVec2,
 };
 use engine_core::EngineConfig;
+use engine_net::{NetMode, NetRole, NetStatus};
 use engine_scene::{biome_config, BiomeId};
 
 const FONT_DISPLAY_BYTES: &[u8] = include_bytes!("../../../../assets/fonts/LilitaOne-Regular.ttf");
@@ -100,20 +101,57 @@ pub struct DebugHudStats {
 }
 
 /// High-level screen/run command requested by UI interaction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum UiCommand {
     #[default]
     None,
     StartNewRun,
+    StartEndlessRun,
     ContinueRun,
     Resume,
     RestartRun,
     AbandonToMenu,
     Exit,
+    HostOnlineRoom {
+        player_name: String,
+    },
+    JoinOnlineRoom {
+        room_code: String,
+        player_name: String,
+    },
+    LeaveOnlineRoom,
+    ToggleOnlineReady,
+    StartOnlineMatch,
+    UpdateOnlineLobbyConfig,
+    ReturnToOnlineLobby,
+}
+
+/// Persistent UI state for the Online Co-op P2P lobby.
+#[derive(Debug, Clone)]
+pub struct OnlineUiState {
+    pub tab_join: bool,
+    pub player_name: String,
+    pub room_code_input: String,
+    pub client_ready: bool,
+    pub copied_feedback_timer: f32,
+    pub last_error: Option<String>,
+}
+
+impl Default for OnlineUiState {
+    fn default() -> Self {
+        Self {
+            tab_join: false,
+            player_name: "Survivor".to_string(),
+            room_code_input: String::new(),
+            client_ready: false,
+            copied_feedback_timer: 0.0,
+            last_error: None,
+        }
+    }
 }
 
 /// Frame UI output returned by `draw_ui`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UiAction {
     pub command: UiCommand,
     pub play_click: bool,
@@ -349,6 +387,8 @@ pub fn draw_ui(
     config: &mut EngineConfig,
     debug_stats: &DebugHudStats,
     show_debug: &mut bool,
+    online_ui: &mut OnlineUiState,
+    net_status: &NetStatus,
 ) -> UiAction {
     let mut action = UiAction::default();
     let return_screen_id = egui::Id::new("settings_return_screen");
@@ -356,6 +396,9 @@ pub fn draw_ui(
     match sim.screen {
         GameScreen::MainMenu => {
             draw_main_menu(ctx, sim, &mut action);
+        }
+        GameScreen::OnlineLobby => {
+            draw_online_lobby(ctx, sim, online_ui, net_status, &mut action);
         }
         GameScreen::CharacterSelect => {
             draw_character_select(ctx, sim, &mut action);
@@ -379,19 +422,19 @@ pub fn draw_ui(
             draw_credits(ctx, sim, &mut action);
         }
         GameScreen::Playing => {
-            draw_playing_hud(ctx, sim, &mut action);
+            draw_playing_hud(ctx, sim, net_status, &mut action);
         }
         GameScreen::Paused => {
-            draw_playing_hud(ctx, sim, &mut action);
+            draw_playing_hud(ctx, sim, net_status, &mut action);
             draw_paused_modal(ctx, sim, return_screen_id, &mut action);
         }
         GameScreen::MissionVictory => {
-            draw_playing_hud(ctx, sim, &mut action);
-            draw_end_screen(ctx, sim, true, &mut action);
+            draw_playing_hud(ctx, sim, net_status, &mut action);
+            draw_end_screen(ctx, sim, net_status, true, &mut action);
         }
         GameScreen::GameOver => {
-            draw_playing_hud(ctx, sim, &mut action);
-            draw_end_screen(ctx, sim, false, &mut action);
+            draw_playing_hud(ctx, sim, net_status, &mut action);
+            draw_end_screen(ctx, sim, net_status, false, &mut action);
         }
     }
 
@@ -554,24 +597,30 @@ fn draw_main_menu(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut Ui
         .anchor(Align2::CENTER_BOTTOM, EguiVec2::new(0.0, -22.0))
         .show(ctx, |ui| {
             ui.vertical_centered(|ui| {
-                // Primary Play row
+                // Primary Play row: Campaign, Endless, Online Co-op (+ Continue if saved progress)
                 ui.horizontal(|ui| {
                     let has_progress =
                         sim.progression().total_kills > 0 || !sim.progression().completed_biomes.is_empty();
-                    let row_w: f32 = if has_progress { 442.0 } else { 246.0 };
+                    let row_w: f32 = if has_progress { 668.0 } else { 548.0 };
                     let pad = ((680.0_f32 - row_w) * 0.5).max(0.0);
                     ui.add_space(pad);
 
-                    if arcade_button(ui, "PLAY", ArcadeBtnStyle::PlayGreen, 246.0, 58.0) {
+                    if arcade_button(ui, "CAMPAIGN", ArcadeBtnStyle::PlayGreen, 176.0, 56.0) {
                         action.command = UiCommand::StartNewRun;
                         action.play_click = true;
                     }
-                    if has_progress {
-                        ui.add_space(10.0);
-                        if arcade_button(ui, "CONTINUE", ArcadeBtnStyle::AmberGold, 186.0, 58.0) {
-                            action.command = UiCommand::ContinueRun;
-                            action.play_click = true;
-                        }
+                    if arcade_button(ui, "ENDLESS", ArcadeBtnStyle::Crimson, 160.0, 56.0) {
+                        action.command = UiCommand::StartEndlessRun;
+                        action.play_click = true;
+                    }
+                    if arcade_button(ui, "ONLINE CO-OP", ArcadeBtnStyle::AmberGold, 192.0, 56.0) {
+                        sim.screen = GameScreen::OnlineLobby;
+                        action.play_click = true;
+                    }
+                    if has_progress && arcade_button(ui, "CONTINUE", ArcadeBtnStyle::Plaque, 114.0, 56.0)
+                    {
+                        action.command = UiCommand::ContinueRun;
+                        action.play_click = true;
                     }
                 });
 
@@ -600,6 +649,445 @@ fn draw_main_menu(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut Ui
                         action.play_click = true;
                     }
                 });
+            });
+        });
+}
+
+fn cycle_hero(sim: &mut GameSimulation, delta: isize) {
+    let all = CharacterId::all();
+    let cur = all
+        .iter()
+        .position(|&c| c == sim.selected_character)
+        .unwrap_or(0) as isize;
+    let next = (cur + delta).rem_euclid(all.len() as isize) as usize;
+    sim.selected_character = all[next];
+}
+
+fn cycle_weapon(sim: &mut GameSimulation, delta: isize) {
+    let all = WeaponId::all();
+    let cur = all
+        .iter()
+        .position(|&w| w == sim.selected_weapon)
+        .unwrap_or(0) as isize;
+    let next = (cur + delta).rem_euclid(all.len() as isize) as usize;
+    sim.selected_weapon = all[next];
+}
+
+fn cycle_biome(sim: &mut GameSimulation, delta: isize) {
+    let all = BiomeId::all();
+    let cur = all
+        .iter()
+        .position(|&b| b == sim.selected_biome)
+        .unwrap_or(0) as isize;
+    let next = (cur + delta).rem_euclid(all.len() as isize) as usize;
+    sim.selected_biome = all[next];
+}
+
+fn draw_online_lobby(
+    ctx: &egui::Context,
+    sim: &mut GameSimulation,
+    online_ui: &mut OnlineUiState,
+    net_status: &NetStatus,
+    action: &mut UiAction,
+) {
+    egui::Area::new(egui::Id::new("online_lobby_area"))
+        .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
+        .show(ctx, |ui| {
+            plaque_frame().show(ui, |ui| {
+                ui.set_min_width(720.0);
+                ui.set_max_width(740.0);
+
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("ONLINE CO-OP  (P2P · 2-4 PLAYERS)")
+                            .font(display_font(28.0))
+                            .color(COLOR_GOLD),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let role_label = match net_status.role {
+                            NetRole::Offline => "OFFLINE".to_string(),
+                            NetRole::Host => {
+                                format!("HOST · {}P", net_status.lobby.players.len().max(1))
+                            }
+                            NetRole::Client => format!("CLIENT · {} ms", net_status.ping_ms),
+                        };
+                        ui.label(
+                            RichText::new(role_label)
+                                .font(display_font(18.0))
+                                .color(if net_status.connected {
+                                    COLOR_CLOVER_GREEN
+                                } else {
+                                    COLOR_TEXT_MUTED
+                                }),
+                        );
+                    });
+                });
+                ui.separator();
+
+                let mut config_dirty = false;
+
+                // Loadout selectors shared across Host / Client / Offline
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("HERO:").color(COLOR_TEXT_MUTED));
+                    if arcade_button(ui, "<", ArcadeBtnStyle::Plaque, 34.0, 32.0) {
+                        cycle_hero(sim, -1);
+                        config_dirty = true;
+                        action.play_click = true;
+                    }
+                    ui.label(
+                        RichText::new(sim.selected_character.display_name().to_uppercase())
+                            .font(hud_font(17.0))
+                            .color(COLOR_IVORY),
+                    );
+                    if arcade_button(ui, ">", ArcadeBtnStyle::Plaque, 34.0, 32.0) {
+                        cycle_hero(sim, 1);
+                        config_dirty = true;
+                        action.play_click = true;
+                    }
+
+                    ui.add_space(18.0);
+                    ui.label(RichText::new("WEAPON:").color(COLOR_TEXT_MUTED));
+                    if arcade_button(ui, "<", ArcadeBtnStyle::Plaque, 34.0, 32.0) {
+                        cycle_weapon(sim, -1);
+                        config_dirty = true;
+                        action.play_click = true;
+                    }
+                    ui.label(
+                        RichText::new(sim.selected_weapon.display_name().to_uppercase())
+                            .font(hud_font(17.0))
+                            .color(COLOR_GOLD),
+                    );
+                    if arcade_button(ui, ">", ArcadeBtnStyle::Plaque, 34.0, 32.0) {
+                        cycle_weapon(sim, 1);
+                        config_dirty = true;
+                        action.play_click = true;
+                    }
+                });
+
+                ui.add_space(6.0);
+
+                if net_status.role == NetRole::Offline {
+                    ui.horizontal(|ui| {
+                        let host_style = if !online_ui.tab_join {
+                            ArcadeBtnStyle::AmberGold
+                        } else {
+                            ArcadeBtnStyle::Plaque
+                        };
+                        let join_style = if online_ui.tab_join {
+                            ArcadeBtnStyle::AmberGold
+                        } else {
+                            ArcadeBtnStyle::Plaque
+                        };
+                        if arcade_button(ui, "HOST ROOM", host_style, 180.0, 38.0) {
+                            online_ui.tab_join = false;
+                            online_ui.last_error = None;
+                            action.play_click = true;
+                        }
+                        if arcade_button(ui, "JOIN ROOM", join_style, 180.0, 38.0) {
+                            online_ui.tab_join = true;
+                            online_ui.last_error = None;
+                            action.play_click = true;
+                        }
+                    });
+
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("PLAYER NAME:").color(COLOR_TEXT_MUTED));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut online_ui.player_name)
+                                .desired_width(220.0)
+                                .char_limit(18),
+                        );
+                    });
+
+                    if !online_ui.tab_join {
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("MODE:").color(COLOR_TEXT_MUTED));
+                            let camp_style = if sim.game_mode == GameMode::Campaign {
+                                ArcadeBtnStyle::PlayGreen
+                            } else {
+                                ArcadeBtnStyle::Plaque
+                            };
+                            let endl_style = if sim.game_mode == GameMode::Endless {
+                                ArcadeBtnStyle::Crimson
+                            } else {
+                                ArcadeBtnStyle::Plaque
+                            };
+                            if arcade_button(ui, "CAMPAIGN", camp_style, 130.0, 34.0) {
+                                sim.game_mode = GameMode::Campaign;
+                                action.play_click = true;
+                            }
+                            if arcade_button(ui, "ENDLESS", endl_style, 130.0, 34.0) {
+                                sim.game_mode = GameMode::Endless;
+                                action.play_click = true;
+                            }
+
+                            ui.add_space(12.0);
+                            ui.label(RichText::new("STAGE:").color(COLOR_TEXT_MUTED));
+                            if arcade_button(ui, "<", ArcadeBtnStyle::Plaque, 34.0, 34.0) {
+                                cycle_biome(sim, -1);
+                                action.play_click = true;
+                            }
+                            ui.label(
+                                RichText::new(sim.selected_biome.display_name().to_uppercase())
+                                    .font(hud_font(16.0))
+                                    .color(COLOR_IVORY),
+                            );
+                            if arcade_button(ui, ">", ArcadeBtnStyle::Plaque, 34.0, 34.0) {
+                                cycle_biome(sim, 1);
+                                action.play_click = true;
+                            }
+                        });
+
+                        ui.add_space(10.0);
+                        if arcade_button(ui, "CREATE P2P ROOM", ArcadeBtnStyle::PlayGreen, 260.0, 44.0)
+                        {
+                            let clean_name = if online_ui.player_name.trim().is_empty() {
+                                "Host".to_string()
+                            } else {
+                                online_ui.player_name.trim().to_string()
+                            };
+                            online_ui.last_error = None;
+                            action.command = UiCommand::HostOnlineRoom {
+                                player_name: clean_name,
+                            };
+                            action.play_click = true;
+                        }
+                    } else {
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("ROOM CODE (MG2-...):").color(COLOR_TEXT_MUTED),
+                            );
+                            ui.add(
+                                egui::TextEdit::singleline(&mut online_ui.room_code_input)
+                                    .desired_width(420.0)
+                                    .hint_text("Paste MG2-... room code from host"),
+                            );
+                        });
+                        ui.add_space(10.0);
+                        if arcade_button(ui, "JOIN ROOM", ArcadeBtnStyle::PlayGreen, 220.0, 44.0) {
+                            let clean_name = if online_ui.player_name.trim().is_empty() {
+                                "Survivor".to_string()
+                            } else {
+                                online_ui.player_name.trim().to_string()
+                            };
+                            online_ui.last_error = None;
+                            action.command = UiCommand::JoinOnlineRoom {
+                                room_code: online_ui.room_code_input.trim().to_string(),
+                                player_name: clean_name,
+                            };
+                            action.play_click = true;
+                        }
+                    }
+                } else {
+                    // Connected Lobby (Host or Client)
+                    let mut code_display = net_status.room_code.clone();
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("ROOM CODE:").color(COLOR_GOLD));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut code_display)
+                                .desired_width(440.0)
+                                .interactive(true),
+                        );
+                        let copy_label = if online_ui.copied_feedback_timer > 0.0 {
+                            "COPIED!"
+                        } else {
+                            "COPY CODE"
+                        };
+                        let copy_style = if online_ui.copied_feedback_timer > 0.0 {
+                            ArcadeBtnStyle::PlayGreen
+                        } else {
+                            ArcadeBtnStyle::AmberGold
+                        };
+                        if arcade_button(ui, copy_label, copy_style, 130.0, 34.0)
+                            && !net_status.room_code.is_empty()
+                        {
+                            ui.output_mut(|o| o.copied_text = net_status.room_code.clone());
+                            online_ui.copied_feedback_timer = 2.0;
+                            action.play_click = true;
+                        }
+                    });
+
+                    ui.add_space(6.0);
+                    if net_status.role == NetRole::Host {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("MODE:").color(COLOR_TEXT_MUTED));
+                            let camp_style = if sim.game_mode == GameMode::Campaign {
+                                ArcadeBtnStyle::PlayGreen
+                            } else {
+                                ArcadeBtnStyle::Plaque
+                            };
+                            let endl_style = if sim.game_mode == GameMode::Endless {
+                                ArcadeBtnStyle::Crimson
+                            } else {
+                                ArcadeBtnStyle::Plaque
+                            };
+                            if arcade_button(ui, "CAMPAIGN", camp_style, 128.0, 34.0) {
+                                sim.game_mode = GameMode::Campaign;
+                                config_dirty = true;
+                                action.play_click = true;
+                            }
+                            if arcade_button(ui, "ENDLESS", endl_style, 128.0, 34.0) {
+                                sim.game_mode = GameMode::Endless;
+                                config_dirty = true;
+                                action.play_click = true;
+                            }
+                            ui.add_space(12.0);
+                            ui.label(RichText::new("STAGE:").color(COLOR_TEXT_MUTED));
+                            if arcade_button(ui, "<", ArcadeBtnStyle::Plaque, 34.0, 34.0) {
+                                cycle_biome(sim, -1);
+                                config_dirty = true;
+                                action.play_click = true;
+                            }
+                            ui.label(
+                                RichText::new(sim.selected_biome.display_name().to_uppercase())
+                                    .font(hud_font(16.0))
+                                    .color(COLOR_IVORY),
+                            );
+                            if arcade_button(ui, ">", ArcadeBtnStyle::Plaque, 34.0, 34.0) {
+                                cycle_biome(sim, 1);
+                                config_dirty = true;
+                                action.play_click = true;
+                            }
+                        });
+                    } else {
+                        let mode_str = match net_status.lobby.mode {
+                            NetMode::Campaign => "CAMPAIGN",
+                            NetMode::Endless => "ENDLESS",
+                        };
+                        let stage_str = biome_from_idx(net_status.lobby.biome_idx)
+                            .map(|b| b.display_name())
+                            .unwrap_or("Whispering Forest");
+                        ui.label(
+                            RichText::new(format!("HOST SETTINGS: {mode_str}  ·  {stage_str}"))
+                                .font(hud_font(16.0))
+                                .color(COLOR_IVORY),
+                        );
+                    }
+
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new("SQUAD SLOTS (2-4 PLAYERS · STAND NEAR DOWNED ALLY + HOLD [E] TO REVIVE)")
+                            .font(hud_font(13.0))
+                            .color(COLOR_TEXT_MUTED),
+                    );
+
+                    Frame::none()
+                        .fill(COLOR_PLAQUE_ALT)
+                        .stroke(Stroke::new(1.5_f32, COLOR_BORDER))
+                        .rounding(Rounding::same(6.0))
+                        .inner_margin(Margin::same(10.0))
+                        .show(ui, |ui| {
+                            ui.set_min_width(680.0);
+                            for slot_idx in 0..4 {
+                                if let Some(lp) = net_status.lobby.players.get(slot_idx) {
+                                    let hero_name = character_from_idx(lp.hero_idx)
+                                        .map(|c| c.display_name())
+                                        .unwrap_or("John Gore");
+                                    let wpn_name = weapon_from_idx(lp.weapon_idx)
+                                        .map(|w| w.display_name())
+                                        .unwrap_or("Dual Pistol");
+                                    let tag = if lp.peer_id == 0 {
+                                        "HOST".to_string()
+                                    } else if lp.ready {
+                                        format!("READY · {} ms", lp.ping_ms)
+                                    } else {
+                                        format!("WAITING · {} ms", lp.ping_ms)
+                                    };
+                                    let tag_col = if lp.peer_id == 0 || lp.ready {
+                                        COLOR_CLOVER_GREEN
+                                    } else {
+                                        COLOR_GOLD
+                                    };
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "P{}  {}  —  {}  ·  {}",
+                                                slot_idx + 1,
+                                                lp.name,
+                                                hero_name,
+                                                wpn_name
+                                            ))
+                                            .color(COLOR_IVORY),
+                                        );
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                ui.label(RichText::new(tag).color(tag_col));
+                                            },
+                                        );
+                                    });
+                                } else {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "P{}  —  Open Co-op Slot (share MG2 room code)",
+                                            slot_idx + 1
+                                        ))
+                                        .color(COLOR_TEXT_MUTED),
+                                    );
+                                }
+                            }
+                        });
+
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if net_status.role == NetRole::Host {
+                            if arcade_button(
+                                ui,
+                                "START CO-OP",
+                                ArcadeBtnStyle::PlayGreen,
+                                200.0,
+                                44.0,
+                            ) {
+                                action.command = UiCommand::StartOnlineMatch;
+                                action.play_click = true;
+                            }
+                        } else {
+                            let label = if online_ui.client_ready {
+                                "UNREADY"
+                            } else {
+                                "READY UP"
+                            };
+                            let st = if online_ui.client_ready {
+                                ArcadeBtnStyle::AmberGold
+                            } else {
+                                ArcadeBtnStyle::PlayGreen
+                            };
+                            if arcade_button(ui, label, st, 190.0, 44.0) {
+                                action.command = UiCommand::ToggleOnlineReady;
+                                action.play_click = true;
+                            }
+                        }
+                        if arcade_button(ui, "LEAVE ROOM", ArcadeBtnStyle::Crimson, 160.0, 44.0) {
+                            action.command = UiCommand::LeaveOnlineRoom;
+                            action.play_click = true;
+                        }
+                    });
+                }
+
+                if config_dirty && net_status.role != NetRole::Offline && matches!(action.command, UiCommand::None) {
+                    action.command = UiCommand::UpdateOnlineLobbyConfig;
+                }
+
+                ui.add_space(6.0);
+                ui.label(RichText::new(&net_status.status_text).color(COLOR_TEXT_MUTED));
+                if let Some(err) = online_ui.last_error.as_ref().or(net_status.error.as_ref()) {
+                    ui.label(RichText::new(format!("Error: {err}")).color(COLOR_CRIMSON));
+                }
+
+                ui.add_space(8.0);
+                if arcade_button(ui, "BACK TO MENU", ArcadeBtnStyle::Plaque, 180.0, 38.0) {
+                    if net_status.role != NetRole::Offline {
+                        action.command = UiCommand::AbandonToMenu;
+                    } else {
+                        sim.screen = GameScreen::MainMenu;
+                    }
+                    action.play_click = true;
+                }
+
+                draw_plaque_inner_trim(ui, COLOR_BRASS);
             });
         });
 }
@@ -1253,7 +1741,12 @@ fn draw_atmosphere_overlay(ctx: &egui::Context, sim: &GameSimulation) {
     }
 }
 
-fn draw_playing_hud(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAction) {
+fn draw_playing_hud(
+    ctx: &egui::Context,
+    sim: &mut GameSimulation,
+    net_status: &NetStatus,
+    action: &mut UiAction,
+) {
     draw_atmosphere_overlay(ctx, sim);
     let player = sim.player();
     let mission = sim.mission();
@@ -1354,6 +1847,46 @@ fn draw_playing_hud(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut 
                     1.6,
                 );
             }
+
+            if !sim.coop_peers.is_empty() {
+                ui.add_space(4.0);
+                for peer in &sim.coop_peers {
+                    if !peer.connected {
+                        continue;
+                    }
+                    if peer.player.is_downed() {
+                        draw_hud_bar(
+                            ui,
+                            peer.player.revive_progress.clamp(0.0, 1.0),
+                            COLOR_CRIMSON,
+                            &format!(
+                                "{}  DOWNED {:.0}s [E]",
+                                peer.name.to_uppercase(),
+                                peer.player.downed_timer.max(0.0)
+                            ),
+                        );
+                    } else if !peer.player.is_alive() {
+                        draw_hud_bar(
+                            ui,
+                            0.0,
+                            Color32::from_rgb(90, 82, 82),
+                            &format!("{}  FALLEN", peer.name.to_uppercase()),
+                        );
+                    } else {
+                        let frac = if peer.player.max_hp > 0.0 {
+                            (peer.player.hp / peer.player.max_hp).clamp(0.0, 1.0)
+                        } else {
+                            0.0
+                        };
+                        draw_hud_bar(
+                            ui,
+                            frac,
+                            COLOR_ARMOR_BLUE,
+                            &format!("{}  {:.0} HP", peer.name.to_uppercase(), peer.player.hp),
+                        );
+                    }
+                }
+            }
         });
 
     // 2. Top-Center: Floating Wave Banner & Objective + Boss HP Bar
@@ -1362,18 +1895,27 @@ fn draw_playing_hud(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut 
         .show(ctx, |ui| {
             ui.vertical_centered(|ui| {
                 let (w_rect, _) =
-                    ui.allocate_exact_size(EguiVec2::new(380.0, 52.0), Sense::hover());
+                    ui.allocate_exact_size(EguiVec2::new(400.0, 52.0), Sense::hover());
                 let p = ui.painter();
-                draw_outlined_text(
-                    p,
-                    Pos2::new(w_rect.center().x, w_rect.top() + 14.0),
-                    Align2::CENTER_CENTER,
-                    &format!(
+                let wave_title = if sim.game_mode == GameMode::Endless {
+                    format!(
+                        "{}  ·  ENDLESS WAVE {}",
+                        mission.biome.display_name().to_uppercase(),
+                        mission.current_wave.max(1)
+                    )
+                } else {
+                    format!(
                         "{}  ·  WAVE {}/{}",
                         mission.biome.display_name().to_uppercase(),
                         mission.current_wave.min(mission.target_waves),
                         mission.target_waves
-                    ),
+                    )
+                };
+                draw_outlined_text(
+                    p,
+                    Pos2::new(w_rect.center().x, w_rect.top() + 14.0),
+                    Align2::CENTER_CENTER,
+                    &wave_title,
                     display_font(18.0),
                     COLOR_GOLD,
                     COLOR_INK,
@@ -1433,18 +1975,90 @@ fn draw_playing_hud(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut 
             });
         });
 
-    // 3. Top-Right: Tactical Radar Minimap
+    // 3. Top-Right: Tactical Radar Minimap + Co-op P2P Ping Badge
     egui::Area::new(egui::Id::new("hud_top_right"))
         .anchor(Align2::RIGHT_TOP, EguiVec2::new(-14.0, 14.0))
         .show(ctx, |ui| {
-            draw_tactical_radar(ui, sim);
+            ui.vertical_centered(|ui| {
+                draw_tactical_radar(ui, sim);
+                if net_status.role != NetRole::Offline {
+                    ui.add_space(4.0);
+                    let p_label = if net_status.role == NetRole::Host {
+                        format!("HOST  ·  {}P CO-OP", 1 + sim.coop_peers.len())
+                    } else {
+                        format!("CO-OP  ·  PING {} ms", net_status.ping_ms)
+                    };
+                    let (p_rect, _) =
+                        ui.allocate_exact_size(EguiVec2::new(148.0, 22.0), Sense::hover());
+                    draw_outlined_text(
+                        ui.painter(),
+                        p_rect.center(),
+                        Align2::CENTER_CENTER,
+                        &p_label,
+                        hud_font(13.0),
+                        COLOR_CLOVER_GREEN,
+                        COLOR_INK,
+                        1.4,
+                    );
+                }
+            });
         });
 
-    // 4. Bottom-Center: Floating Weapon & Ammo Readout + Tactile 1-6 Arcade Hotbar
+    // 4. Bottom-Center: Downed / Revive Prompt + Weapon & Ammo Readout + Arcade Hotbar
+    let player_downed = sim.player().is_downed();
+    let player_downed_timer = sim.player().downed_timer;
+    let player_revive_prog = sim.player().revive_progress;
+    let nearby_revive = sim.nearby_revive_target.clone();
     egui::Area::new(egui::Id::new("hud_bottom_center"))
         .anchor(Align2::CENTER_BOTTOM, EguiVec2::new(0.0, -14.0))
         .show(ctx, |ui| {
             ui.vertical_centered(|ui| {
+                if player_downed {
+                    let (d_rect, _) =
+                        ui.allocate_exact_size(EguiVec2::new(420.0, 26.0), Sense::hover());
+                    draw_outlined_text(
+                        ui.painter(),
+                        d_rect.center(),
+                        Align2::CENTER_CENTER,
+                        &format!(
+                            "DOWNED  ·  BLEEDOUT {:.0}s  —  WAIT FOR TEAMMATE",
+                            player_downed_timer.max(0.0)
+                        ),
+                        display_font(18.0),
+                        COLOR_CRIMSON,
+                        COLOR_INK,
+                        1.8,
+                    );
+                    if player_revive_prog > 0.01 {
+                        ui.allocate_ui(EguiVec2::new(260.0, 18.0), |ui| {
+                            draw_hud_bar(
+                                ui,
+                                player_revive_prog,
+                                COLOR_CLOVER_GREEN,
+                                "BEING REVIVED...",
+                            );
+                        });
+                    }
+                    ui.add_space(4.0);
+                } else if let Some((_, ref peer_name, prog)) = nearby_revive {
+                    let (r_rect, _) =
+                        ui.allocate_exact_size(EguiVec2::new(420.0, 24.0), Sense::hover());
+                    draw_outlined_text(
+                        ui.painter(),
+                        r_rect.center(),
+                        Align2::CENTER_CENTER,
+                        &format!("HOLD [E] TO REVIVE {}", peer_name.to_uppercase()),
+                        display_font(18.0),
+                        COLOR_CLOVER_GREEN,
+                        COLOR_INK,
+                        1.8,
+                    );
+                    ui.allocate_ui(EguiVec2::new(260.0, 18.0), |ui| {
+                        draw_hud_bar(ui, prog, COLOR_CLOVER_GREEN, "REVIVING...");
+                    });
+                    ui.add_space(4.0);
+                }
+
                 let active = sim.weapons().active_slot().clone();
                 let stats = active.effective_stats();
 
@@ -1620,6 +2234,20 @@ fn draw_tactical_radar(ui: &mut Ui, sim: &GameSimulation) {
         }
     }
 
+    for peer in &sim.coop_peers {
+        if !peer.connected || !peer.player.is_alive() {
+            continue;
+        }
+        let cp = to_radar(peer.player.position);
+        let col = if peer.player.is_downed() {
+            COLOR_CRIMSON
+        } else {
+            COLOR_ARMOR_BLUE
+        };
+        painter.circle_filled(cp, 4.0, col);
+        painter.circle_stroke(cp, 5.2, Stroke::new(1.2_f32, Color32::WHITE));
+    }
+
     let player = sim.player();
     let pp = to_radar(player.position);
     let fwd = player.aim_direction();
@@ -1690,11 +2318,13 @@ fn draw_paused_modal(
 fn draw_end_screen(
     ctx: &egui::Context,
     sim: &mut GameSimulation,
+    net_status: &NetStatus,
     victory: bool,
     action: &mut UiAction,
 ) {
     let m = sim.mission();
     let biome = m.biome;
+    let is_endless = sim.game_mode == GameMode::Endless;
     let kills = m.current_kills;
     let current_wave = m.current_wave;
     let target_waves = m.target_waves;
@@ -1710,13 +2340,31 @@ fn draw_end_screen(
             plaque_frame().show(ui, |ui| {
                 ui.set_min_width(420.0);
                 ui.vertical_centered(|ui| {
-                    let title = if victory { "MISSION VICTORY!" } else { "GAME OVER" };
+                    let title = if victory {
+                        "MISSION VICTORY!"
+                    } else if is_endless {
+                        "ENDLESS RUN ENDED"
+                    } else {
+                        "GAME OVER"
+                    };
                     let color = if victory { COLOR_GOLD } else { COLOR_CRIMSON };
                     ui.label(RichText::new(title).font(display_font(36.0)).color(color));
-                    ui.label(RichText::new(biome.display_name()).color(COLOR_TEXT_MUTED));
+                    ui.label(
+                        RichText::new(format!(
+                            "{}  ·  {}",
+                            biome.display_name(),
+                            if is_endless { "Endless" } else { "Campaign" }
+                        ))
+                        .color(COLOR_TEXT_MUTED),
+                    );
                     ui.separator();
 
-                    ui.label(format!("Kills: {kills}   |   Wave: {current_wave}/{target_waves}"));
+                    let wave_str = if is_endless {
+                        format!("Wave: {current_wave} (Endless)")
+                    } else {
+                        format!("Wave: {current_wave}/{target_waves}")
+                    };
+                    ui.label(format!("Kills: {kills}   |   {wave_str}"));
                     ui.label(format!("Score: {score}   |   Best Combo: {best_combo}x"));
                     ui.label(
                         RichText::new(format!("Gold Earned: +{gold_earned}   |   Time: {mins:02}:{secs:02}"))
@@ -1724,38 +2372,62 @@ fn draw_end_screen(
                     );
 
                     ui.add_space(12.0);
-                    if victory {
-                        let all = BiomeId::all();
-                        let next_biome = all
-                            .iter()
-                            .position(|b| *b == biome)
-                            .and_then(|i| all.get(i + 1).copied());
-                        if let Some(next) = next_biome {
+                    if net_status.role != NetRole::Offline {
+                        if net_status.role == NetRole::Host {
                             if arcade_button(
                                 ui,
-                                &format!("NEXT: {}", next.display_name().to_uppercase()),
+                                "RETURN TO LOBBY",
                                 ArcadeBtnStyle::PlayGreen,
                                 280.0,
                                 44.0,
                             ) {
-                                sim.selected_biome = next;
-                                action.command = UiCommand::StartNewRun;
+                                action.command = UiCommand::ReturnToOnlineLobby;
                                 action.play_click = true;
                             }
+                        } else if arcade_button(
+                            ui,
+                            "LEAVE ROOM",
+                            ArcadeBtnStyle::Crimson,
+                            280.0,
+                            44.0,
+                        ) {
+                            action.command = UiCommand::LeaveOnlineRoom;
+                            action.play_click = true;
                         }
-                    }
-                    let retry_style = if victory {
-                        ArcadeBtnStyle::AmberGold
                     } else {
-                        ArcadeBtnStyle::PlayGreen
-                    };
-                    if arcade_button(ui, "RETRY STAGE", retry_style, 280.0, 42.0) {
-                        action.command = UiCommand::RestartRun;
-                        action.play_click = true;
-                    }
-                    if arcade_button(ui, "UPGRADES SHOP", ArcadeBtnStyle::AmberGold, 280.0, 42.0) {
-                        sim.screen = GameScreen::Shop;
-                        action.play_click = true;
+                        if victory {
+                            let all = BiomeId::all();
+                            let next_biome = all
+                                .iter()
+                                .position(|b| *b == biome)
+                                .and_then(|i| all.get(i + 1).copied());
+                            if let Some(next) = next_biome {
+                                if arcade_button(
+                                    ui,
+                                    &format!("NEXT: {}", next.display_name().to_uppercase()),
+                                    ArcadeBtnStyle::PlayGreen,
+                                    280.0,
+                                    44.0,
+                                ) {
+                                    sim.selected_biome = next;
+                                    action.command = UiCommand::StartNewRun;
+                                    action.play_click = true;
+                                }
+                            }
+                        }
+                        let retry_style = if victory {
+                            ArcadeBtnStyle::AmberGold
+                        } else {
+                            ArcadeBtnStyle::PlayGreen
+                        };
+                        if arcade_button(ui, "RETRY STAGE", retry_style, 280.0, 42.0) {
+                            action.command = UiCommand::RestartRun;
+                            action.play_click = true;
+                        }
+                        if arcade_button(ui, "UPGRADES SHOP", ArcadeBtnStyle::AmberGold, 280.0, 42.0) {
+                            sim.screen = GameScreen::Shop;
+                            action.play_click = true;
+                        }
                     }
                     if arcade_button(ui, "MAIN MENU", ArcadeBtnStyle::Plaque, 280.0, 42.0) {
                         action.command = UiCommand::AbandonToMenu;

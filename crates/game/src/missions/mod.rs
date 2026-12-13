@@ -1,5 +1,6 @@
 //! Per-biome mission objectives, wave/kill tracking, and VictoryChest completion flow.
 
+use crate::types::GameMode;
 use engine_scene::{biome_config, BiomeId};
 
 /// Current lifecycle phase of an active biome mission.
@@ -15,6 +16,7 @@ pub enum MissionStatus {
 /// Active run objective and scoreboard state.
 #[derive(Debug, Clone)]
 pub struct MissionState {
+    pub mode: GameMode,
     pub biome: BiomeId,
     pub target_kills: u32,
     pub current_kills: u32,
@@ -30,8 +32,13 @@ pub struct MissionState {
 
 impl MissionState {
     pub fn for_biome(biome: BiomeId) -> Self {
+        Self::for_biome_and_mode(biome, GameMode::Campaign)
+    }
+
+    pub fn for_biome_and_mode(biome: BiomeId, mode: GameMode) -> Self {
         let cfg = biome_config(biome);
         Self {
+            mode,
             biome,
             target_kills: cfg.mission_target_kills,
             current_kills: 0,
@@ -48,14 +55,26 @@ impl MissionState {
 
     pub fn objective_text(&self) -> String {
         match self.status {
-            MissionStatus::InProgress => format!(
-                "Survive Wave {}/{} ({}/{} Kills)",
-                self.current_wave.min(self.target_waves),
-                self.target_waves,
-                self.current_kills,
-                self.target_kills
-            ),
-            MissionStatus::BossSpawned => "Defeat the Biome Boss!".to_string(),
+            MissionStatus::InProgress => {
+                if self.mode == GameMode::Endless {
+                    format!("Endless Wave {} ({} Kills)", self.current_wave, self.current_kills)
+                } else {
+                    format!(
+                        "Survive Wave {}/{} ({}/{} Kills)",
+                        self.current_wave.min(self.target_waves),
+                        self.target_waves,
+                        self.current_kills,
+                        self.target_kills
+                    )
+                }
+            }
+            MissionStatus::BossSpawned => {
+                if self.mode == GameMode::Endless {
+                    format!("Wave {} Boss! ({} Kills)", self.current_wave, self.current_kills)
+                } else {
+                    "Defeat the Biome Boss!".to_string()
+                }
+            }
             MissionStatus::ChestSpawned => "Collect the Victory Chest!".to_string(),
             MissionStatus::Completed => "Mission Complete!".to_string(),
             MissionStatus::Failed => "Hero Fallen".to_string(),
@@ -63,6 +82,9 @@ impl MissionState {
     }
 
     pub fn progress_fraction(&self) -> f32 {
+        if self.mode == GameMode::Endless {
+            return ((self.current_kills % 50) as f32 / 50.0).clamp(0.05, 1.0);
+        }
         let wave_part = (self.current_wave as f32 / self.target_waves.max(1) as f32).min(1.0);
         let kill_part = (self.current_kills as f32 / self.target_kills.max(1) as f32).min(1.0);
         ((wave_part + kill_part) * 0.5).clamp(0.0, 1.0)
@@ -77,6 +99,12 @@ impl MissionState {
     /// Marks the biome boss defeated; returns `true` if the VictoryChest should spawn now.
     pub fn on_boss_defeated(&mut self) -> bool {
         self.boss_defeated = true;
+        if self.mode == GameMode::Endless {
+            if self.status == MissionStatus::BossSpawned {
+                self.status = MissionStatus::InProgress;
+            }
+            return false;
+        }
         if !self.chest_spawned && self.status != MissionStatus::Failed {
             self.chest_spawned = true;
             self.status = MissionStatus::ChestSpawned;

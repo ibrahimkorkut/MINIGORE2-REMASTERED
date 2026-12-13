@@ -645,6 +645,14 @@ impl LootKind {
     }
 }
 
+/// High-level gameplay ruleset: standard biome Campaign or infinite Endless survival.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum GameMode {
+    #[default]
+    Campaign,
+    Endless,
+}
+
 /// Top-level UI / game flow screens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum GameScreen {
@@ -652,6 +660,7 @@ pub enum GameScreen {
     CharacterSelect,
     WeaponSelect,
     BiomeSelect,
+    OnlineLobby,
     Shop,
     Settings,
     Credits,

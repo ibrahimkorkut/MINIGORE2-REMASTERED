@@ -80,6 +80,10 @@ fn main() -> anyhow::Result<()> {
                                         start_playing = false;
                                         initial_screen = Some(GameScreen::Settings);
                                     }
+                                    "online" => {
+                                        start_playing = false;
+                                        initial_screen = Some(GameScreen::OnlineLobby);
+                                    }
                                     "combat" => {
                                         start_playing = true;
                                         initial_screen = Some(GameScreen::Playing);
