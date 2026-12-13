@@ -13,6 +13,7 @@
 | Workspace Test Suite | `cargo test --workspace` | `66/66` passed (`40` engine + `24` game unit + `2` integration) |
 | Release Asset Check | `minigore2_remastered.exe --validate-assets` | `41/41` LOD0, `13/13` LOD1, `117` animation clips, `61/61` PNGs, `19/19` WAVs |
 | 250-Zombie Swarm Benchmark | `minigore2_remastered.exe --benchmark-swarm 250` | `avg_tick_ms=0.0712`, `max_tick_ms=0.1945`, `projected_fps=14049.8` |
-| Live Combat GPU Smoke Test | `minigore2_remastered.exe --smoke-test-frames 12 --screenshot documentation/ingame_combat.png` | `AMD Radeon RX 5700` (`Vulkan`), `12/12` frames, `81.4 FPS`, `102` draw calls, `12,584` tris |
-| Live Menu Diorama GPU Smoke | `minigore2_remastered.exe --smoke-test-frames 12 --menu --screenshot documentation/ingame_menu.png` | `AMD Radeon RX 5700` (`Vulkan`), `12/12` frames, `86.4 FPS`, `81` draw calls, `12,472` tris |
+| Live Combat GPU Smoke Test | `minigore2_remastered.exe --smoke-test-frames 12 --screenshot documentation/ingame_combat.png` | `AMD Radeon RX 5700` (`Vulkan`), `12/12` frames, `86.5 FPS`, `102` draw calls, `12,584` tris |
+| Live Menu Diorama GPU Smoke | `minigore2_remastered.exe --smoke-test-frames 12 --menu --screenshot documentation/ingame_menu.png` | `AMD Radeon RX 5700` (`Vulkan`), `12/12` frames, `80.6 FPS`, `81` draw calls, `11,596` tris |
+| Arcade UI Overhaul | `assets/fonts/` (`LilitaOne`, `BarlowCondensed-Bold`) + `crates/game/src/ui/mod.rs` | Open-viewport hero diorama, custom 3D bevelled arcade buttons, notched crimson ribbon, HUD bars & radar |
 | Packaged Win64 Build | `builds\win64\minigore2_remastered.exe --validate-assets` | Exit `0`, all assets verified inside `builds/win64/assets/` |

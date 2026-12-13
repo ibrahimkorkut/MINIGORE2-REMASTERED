@@ -1,27 +1,89 @@
-//! Stylized dark-action egui HUD, menus, shop, tactical radar minimap, and F3 debug profiler.
+//! Authentic Minigore 2 tactile arcade UI: self-hosted display & HUD fonts,
+//! custom-painted 3D-bevelled buttons, outlined display typography, open-viewport
+//! hero title diorama, glossy ink-bordered HUD, tactical radar, and single-layer plaques.
 
 use crate::progression::UpgradeKind;
 use crate::simulation::GameSimulation;
 use crate::types::{CharacterId, GameScreen, LootKind, WeaponId};
 use egui::{
-    Align2, Color32, FontId, Frame, Margin, Pos2, Rect, RichText, Rounding, Sense, Stroke, Ui,
-    Vec2 as EguiVec2,
+    Align2, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Pos2, Rect,
+    RichText, Rounding, Sense, Shape, Stroke, Ui, Vec2 as EguiVec2,
 };
 use engine_core::EngineConfig;
 use engine_scene::{biome_config, BiomeId};
 
-pub const COLOR_BG_OBSIDIAN: Color32 = Color32::from_rgb(14, 15, 20);
-pub const COLOR_PANEL_CHARCOAL: Color32 = Color32::from_rgb(22, 24, 32);
-pub const COLOR_WIDGET_BASE: Color32 = Color32::from_rgb(32, 35, 46);
-pub const COLOR_WIDGET_HOVER: Color32 = Color32::from_rgb(46, 50, 65);
-pub const COLOR_CRIMSON: Color32 = Color32::from_rgb(220, 40, 50); // #DC2832
-pub const COLOR_CRIMSON_DARK: Color32 = Color32::from_rgb(120, 22, 28);
-pub const COLOR_GOLD: Color32 = Color32::from_rgb(245, 184, 46); // #F5B82E
-pub const COLOR_ARMOR_BLUE: Color32 = Color32::from_rgb(66, 152, 224);
-pub const COLOR_CLOVER_GREEN: Color32 = Color32::from_rgb(72, 214, 112);
-pub const COLOR_TEXT_PRIMARY: Color32 = Color32::from_rgb(238, 240, 246);
-pub const COLOR_TEXT_MUTED: Color32 = Color32::from_rgb(156, 162, 180);
-pub const COLOR_BORDER: Color32 = Color32::from_rgb(58, 63, 80);
+const FONT_DISPLAY_BYTES: &[u8] = include_bytes!("../../../../assets/fonts/LilitaOne-Regular.ttf");
+const FONT_HUD_BYTES: &[u8] = include_bytes!("../../../../assets/fonts/BarlowCondensed-Bold.ttf");
+
+// Warm timber/iron arcade palette (never generic SaaS slate)
+pub const COLOR_INK: Color32 = Color32::from_rgb(15, 10, 9);
+pub const COLOR_PLAQUE_BG: Color32 = Color32::from_rgb(30, 23, 21);
+pub const COLOR_PLAQUE_ALT: Color32 = Color32::from_rgb(40, 31, 28);
+pub const COLOR_BRASS: Color32 = Color32::from_rgb(232, 174, 52);
+pub const COLOR_CRIMSON: Color32 = Color32::from_rgb(218, 36, 46);
+pub const COLOR_CRIMSON_DARK: Color32 = Color32::from_rgb(122, 18, 24);
+pub const COLOR_GOLD: Color32 = Color32::from_rgb(255, 210, 74);
+pub const COLOR_IVORY: Color32 = Color32::from_rgb(255, 244, 214);
+pub const COLOR_ARMOR_BLUE: Color32 = Color32::from_rgb(66, 162, 238);
+pub const COLOR_CLOVER_GREEN: Color32 = Color32::from_rgb(66, 214, 98);
+pub const COLOR_TEXT_PRIMARY: Color32 = Color32::from_rgb(248, 242, 230);
+pub const COLOR_TEXT_MUTED: Color32 = Color32::from_rgb(202, 188, 166);
+pub const COLOR_BORDER: Color32 = Color32::from_rgb(104, 80, 56);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ArcadeBtnStyle {
+    PlayGreen,
+    AmberGold,
+    Crimson,
+    Plaque,
+    MutedLocked,
+}
+
+impl ArcadeBtnStyle {
+    fn palette(self) -> (Color32, Color32, Color32, Color32) {
+        // (face, top_highlight, bottom_lip, text_color)
+        match self {
+            ArcadeBtnStyle::PlayGreen => (
+                Color32::from_rgb(44, 184, 66),
+                Color32::from_rgb(110, 236, 126),
+                Color32::from_rgb(20, 104, 34),
+                Color32::WHITE,
+            ),
+            ArcadeBtnStyle::AmberGold => (
+                Color32::from_rgb(228, 148, 28),
+                Color32::from_rgb(255, 210, 102),
+                Color32::from_rgb(138, 78, 10),
+                Color32::WHITE,
+            ),
+            ArcadeBtnStyle::Crimson => (
+                Color32::from_rgb(216, 40, 48),
+                Color32::from_rgb(255, 112, 118),
+                Color32::from_rgb(122, 18, 24),
+                Color32::WHITE,
+            ),
+            ArcadeBtnStyle::Plaque => (
+                Color32::from_rgb(56, 44, 39),
+                Color32::from_rgb(94, 76, 66),
+                Color32::from_rgb(26, 20, 18),
+                COLOR_IVORY,
+            ),
+            ArcadeBtnStyle::MutedLocked => (
+                Color32::from_rgb(38, 33, 33),
+                Color32::from_rgb(58, 51, 51),
+                Color32::from_rgb(20, 17, 17),
+                Color32::from_rgb(168, 156, 146),
+            ),
+        }
+    }
+}
+
+fn display_font(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("display".into()))
+}
+
+fn hud_font(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Proportional)
+}
 
 /// Per-frame telemetry displayed in the `F3` Debug Profiler window.
 #[derive(Debug, Clone, Default)]
@@ -59,76 +121,225 @@ pub struct UiAction {
     pub apply_settings: bool,
 }
 
-/// Applies the dark-action crimson/amber/obsidian visual theme to `egui::Context`.
+/// Installs self-hosted `Lilita One` & `Barlow Condensed Bold` fonts and tactile theme colors.
 pub fn apply_theme(ctx: &egui::Context) {
+    let mut fonts = FontDefinitions::default();
+    fonts
+        .font_data
+        .insert("lilita".to_owned(), FontData::from_static(FONT_DISPLAY_BYTES));
+    fonts
+        .font_data
+        .insert("barlow".to_owned(), FontData::from_static(FONT_HUD_BYTES));
+
+    fonts.families.insert(
+        FontFamily::Name("display".into()),
+        vec!["lilita".to_owned(), "barlow".to_owned()],
+    );
+    fonts
+        .families
+        .entry(FontFamily::Proportional)
+        .or_default()
+        .insert(0, "barlow".to_owned());
+    ctx.set_fonts(fonts);
+
     let mut style = (*ctx.style()).clone();
     style.spacing.item_spacing = EguiVec2::new(10.0, 8.0);
-    style.spacing.button_padding = EguiVec2::new(16.0, 10.0);
+    style.spacing.button_padding = EguiVec2::new(14.0, 8.0);
     style.spacing.window_margin = Margin::same(16.0);
 
     let rounding = Rounding::same(6.0);
     let mut visuals = egui::Visuals::dark();
-    visuals.window_fill = COLOR_PANEL_CHARCOAL;
-    visuals.panel_fill = COLOR_BG_OBSIDIAN;
-    visuals.faint_bg_color = Color32::from_rgb(26, 28, 38);
-    visuals.extreme_bg_color = Color32::from_rgb(10, 11, 15);
-    visuals.window_rounding = Rounding::same(8.0);
-    visuals.window_stroke = Stroke::new(1.5_f32, COLOR_CRIMSON_DARK);
+    visuals.window_fill = COLOR_PLAQUE_BG;
+    visuals.panel_fill = COLOR_PLAQUE_BG;
+    visuals.faint_bg_color = COLOR_PLAQUE_ALT;
+    visuals.extreme_bg_color = Color32::from_rgb(18, 13, 12);
+    visuals.window_rounding = Rounding::same(10.0);
+    visuals.window_stroke = Stroke::new(2.0_f32, COLOR_BRASS);
     visuals.selection.bg_fill = COLOR_CRIMSON;
-    visuals.selection.stroke = Stroke::new(1.0_f32, COLOR_GOLD);
+    visuals.selection.stroke = Stroke::new(1.5_f32, COLOR_GOLD);
     visuals.override_text_color = Some(COLOR_TEXT_PRIMARY);
 
-    visuals.widgets.noninteractive.bg_fill = COLOR_PANEL_CHARCOAL;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, COLOR_BORDER);
+    visuals.widgets.noninteractive.bg_fill = COLOR_PLAQUE_BG;
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.5_f32, COLOR_BORDER);
     visuals.widgets.noninteractive.rounding = rounding;
 
-    visuals.widgets.inactive.bg_fill = COLOR_WIDGET_BASE;
-    visuals.widgets.inactive.weak_bg_fill = COLOR_WIDGET_BASE;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, COLOR_BORDER);
+    visuals.widgets.inactive.bg_fill = COLOR_PLAQUE_ALT;
+    visuals.widgets.inactive.weak_bg_fill = COLOR_PLAQUE_ALT;
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.5_f32, COLOR_BORDER);
     visuals.widgets.inactive.rounding = rounding;
 
-    visuals.widgets.hovered.bg_fill = COLOR_WIDGET_HOVER;
-    visuals.widgets.hovered.weak_bg_fill = COLOR_WIDGET_HOVER;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.5_f32, COLOR_GOLD);
+    visuals.widgets.hovered.bg_fill = Color32::from_rgb(74, 58, 50);
+    visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(74, 58, 50);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.8_f32, COLOR_GOLD);
     visuals.widgets.hovered.rounding = rounding;
 
     visuals.widgets.active.bg_fill = COLOR_CRIMSON;
     visuals.widgets.active.weak_bg_fill = COLOR_CRIMSON;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.5_f32, COLOR_GOLD);
+    visuals.widgets.active.bg_stroke = Stroke::new(1.8_f32, COLOR_GOLD);
     visuals.widgets.active.rounding = rounding;
 
     style.visuals = visuals;
     ctx.set_style(style);
 }
 
-fn panel_frame() -> Frame {
+fn plaque_frame() -> Frame {
     Frame::none()
-        .fill(Color32::from_rgba_unmultiplied(16, 17, 24, 248))
-        .stroke(Stroke::new(1.5_f32, COLOR_BORDER))
-        .rounding(Rounding::same(8.0))
-        .inner_margin(Margin::same(16.0))
-}
-
-fn accent_panel_frame() -> Frame {
-    Frame::none()
-        .fill(Color32::from_rgba_unmultiplied(16, 17, 24, 250))
-        .stroke(Stroke::new(1.5_f32, COLOR_CRIMSON))
-        .rounding(Rounding::same(8.0))
+        .fill(COLOR_PLAQUE_BG)
+        .stroke(Stroke::new(2.5_f32, COLOR_INK))
+        .rounding(Rounding::same(10.0))
         .inner_margin(Margin::same(18.0))
 }
 
-fn action_button(ui: &mut Ui, label: &str, primary: bool, width: f32) -> bool {
-    let fill = if primary {
-        COLOR_CRIMSON
+fn draw_plaque_inner_trim(ui: &Ui, accent: Color32) {
+    let rect = ui.min_rect().expand(10.0);
+    ui.painter()
+        .rect_stroke(rect, Rounding::same(7.0), Stroke::new(1.2_f32, accent));
+}
+
+fn draw_outlined_text(
+    painter: &egui::Painter,
+    pos: Pos2,
+    align: Align2,
+    text: &str,
+    font: FontId,
+    fill: Color32,
+    outline: Color32,
+    outline_px: f32,
+) {
+    // Deep drop shadow
+    painter.text(
+        pos + EguiVec2::new(0.0, outline_px + 2.0),
+        align,
+        text,
+        font.clone(),
+        Color32::from_rgba_unmultiplied(10, 6, 5, 195),
+    );
+    // 8-direction thick ink outline
+    let dirs = [
+        (-1.0, 0.0),
+        (1.0, 0.0),
+        (0.0, -1.0),
+        (0.0, 1.0),
+        (-0.75, -0.75),
+        (0.75, -0.75),
+        (-0.75, 0.75),
+        (0.75, 0.75),
+    ];
+    for (dx, dy) in dirs {
+        painter.text(
+            pos + EguiVec2::new(dx * outline_px, dy * outline_px),
+            align,
+            text,
+            font.clone(),
+            outline,
+        );
+    }
+    painter.text(pos, align, text, font, fill);
+}
+
+fn draw_gold_coin_icon(painter: &egui::Painter, center: Pos2, r: f32) {
+    painter.circle_filled(
+        center + EguiVec2::new(0.0, 2.0),
+        r + 1.5,
+        Color32::from_rgba_unmultiplied(10, 6, 5, 170),
+    );
+    painter.circle_filled(center, r, COLOR_INK);
+    painter.circle_filled(center, r - 2.0, COLOR_GOLD);
+    painter.circle_stroke(
+        center,
+        r - 4.0,
+        Stroke::new(1.4_f32, Color32::from_rgb(186, 122, 16)),
+    );
+    painter.circle_filled(
+        center + EguiVec2::new(-r * 0.28, -r * 0.28),
+        (r * 0.24).max(1.5),
+        Color32::from_rgb(255, 246, 196),
+    );
+}
+
+fn brighten(c: Color32, delta: i16) -> Color32 {
+    Color32::from_rgba_unmultiplied(
+        (c.r() as i16 + delta).clamp(0, 255) as u8,
+        (c.g() as i16 + delta).clamp(0, 255) as u8,
+        (c.b() as i16 + delta).clamp(0, 255) as u8,
+        c.a(),
+    )
+}
+
+fn arcade_button(ui: &mut Ui, label: &str, style: ArcadeBtnStyle, width: f32, height: f32) -> bool {
+    let enabled = ui.is_enabled();
+    let effective_style = if enabled {
+        style
     } else {
-        COLOR_WIDGET_BASE
+        ArcadeBtnStyle::MutedLocked
     };
-    let text_color = Color32::WHITE;
-    let btn = egui::Button::new(RichText::new(label).size(16.0).strong().color(text_color))
-        .fill(fill)
-        .stroke(Stroke::new(1.2_f32, if primary { COLOR_GOLD } else { COLOR_BORDER }))
-        .min_size(EguiVec2::new(width, 38.0));
-    ui.add(btn).clicked()
+    let (mut face, mut top_bevel, lip, text_col) = effective_style.palette();
+
+    let (rect, response) = ui.allocate_exact_size(EguiVec2::new(width, height), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let hovered = enabled && response.hovered();
+        let pressed = enabled && response.is_pointer_button_down_on();
+        if hovered {
+            face = brighten(face, 20);
+            top_bevel = brighten(top_bevel, 18);
+        }
+
+        let rounding = Rounding::same(9.0);
+        let painter = ui.painter();
+
+        // Ground shadow
+        painter.rect_filled(
+            rect.translate(EguiVec2::new(0.0, 3.0)),
+            rounding,
+            Color32::from_rgba_unmultiplied(8, 5, 4, 175),
+        );
+
+        let press_shift = if pressed { 3.0 } else { 0.0 };
+        let body_rect = Rect::from_min_max(
+            rect.min + EguiVec2::new(0.0, press_shift),
+            rect.max - EguiVec2::new(0.0, if pressed { 0.0 } else { 1.0 }),
+        );
+
+        // 3D bottom lip
+        painter.rect_filled(body_rect, rounding, lip);
+
+        // Main glossy upper face
+        let lip_h = if pressed { 2.0 } else { 5.0 };
+        let face_rect = Rect::from_min_max(
+            body_rect.min,
+            Pos2::new(body_rect.max.x, (body_rect.max.y - lip_h).max(body_rect.min.y + 4.0)),
+        );
+        painter.rect_filled(face_rect, rounding, face);
+
+        // Crisp top specular highlight strip
+        let spec_rect = Rect::from_min_max(
+            face_rect.min + EguiVec2::new(5.0, 2.5),
+            Pos2::new(face_rect.max.x - 5.0, (face_rect.min.y + 6.5).min(face_rect.max.y)),
+        );
+        painter.rect_filled(
+            spec_rect,
+            Rounding::same(3.0),
+            Color32::from_rgba_unmultiplied(top_bevel.r(), top_bevel.g(), top_bevel.b(), 150),
+        );
+
+        // Dark cartoon ink outline + subtle hover gold rim
+        let border_col = if hovered { COLOR_GOLD } else { COLOR_INK };
+        painter.rect_stroke(body_rect, rounding, Stroke::new(2.4_f32, border_col));
+
+        let font_size = (height * 0.46).clamp(15.0, 28.0);
+        draw_outlined_text(
+            painter,
+            face_rect.center() + EguiVec2::new(0.0, 1.0),
+            Align2::CENTER_CENTER,
+            label,
+            display_font(font_size),
+            text_col,
+            COLOR_INK,
+            1.8,
+        );
+    }
+
+    enabled && response.clicked()
 }
 
 /// Renders the active UI screen, HUD, radar minimap, and optional F3 debug profiler.
@@ -195,103 +406,193 @@ fn draw_main_menu(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut Ui
     let settings_return_id = egui::Id::new("settings_return_screen");
     ctx.data_mut(|d| d.insert_temp(settings_return_id, GameScreen::MainMenu));
 
-    egui::Area::new(egui::Id::new("main_menu_area"))
-        .anchor(Align2::LEFT_CENTER, EguiVec2::new(34.0, 0.0))
+    // 1. Floating Top-Center Title Emblem + Crimson Ribbon (NO background card!)
+    egui::Area::new(egui::Id::new("menu_title_emblem"))
+        .anchor(Align2::CENTER_TOP, EguiVec2::new(0.0, 20.0))
         .show(ctx, |ui| {
-            accent_panel_frame().show(ui, |ui| {
-                ui.set_max_width(360.0);
-                ui.set_min_width(340.0);
-                ui.vertical_centered(|ui| {
-                    ui.label(
-                        RichText::new("MINIGORE 2")
-                            .font(FontId::proportional(42.0))
-                            .strong()
-                            .color(COLOR_CRIMSON),
-                    );
-                    ui.label(
-                        RichText::new("ZOMBIES REMASTERED")
-                            .font(FontId::proportional(18.0))
-                            .strong()
-                            .color(COLOR_GOLD),
-                    );
-                });
+            let (rect, _) = ui.allocate_exact_size(EguiVec2::new(560.0, 106.0), Sense::hover());
+            let painter = ui.painter();
+            let cx = rect.center().x;
 
-                ui.add_space(10.0);
-                panel_frame().show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("Hero:").color(COLOR_TEXT_MUTED));
-                        ui.label(RichText::new(sim.selected_character.display_name()).strong());
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("Weapon:").color(COLOR_TEXT_MUTED));
-                        ui.label(RichText::new(sim.selected_weapon.display_name()).strong());
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("Biome:").color(COLOR_TEXT_MUTED));
-                        ui.label(RichText::new(sim.selected_biome.display_name()).strong().color(COLOR_GOLD));
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(format!("Gold: {}", sim.progression().gold))
-                                .strong()
-                                .color(COLOR_GOLD),
-                        );
-                        ui.separator();
-                        ui.label(
-                            RichText::new(format!(
-                                "Kills: {} | Best Wave: {}",
-                                sim.progression().total_kills,
-                                sim.progression().highest_wave
-                            ))
-                            .color(COLOR_TEXT_MUTED),
-                        );
-                    });
-                });
+            draw_outlined_text(
+                painter,
+                Pos2::new(cx, rect.top() + 34.0),
+                Align2::CENTER_CENTER,
+                "MINIGORE 2",
+                display_font(62.0),
+                COLOR_GOLD,
+                COLOR_INK,
+                3.6,
+            );
 
-                ui.add_space(12.0);
-                ui.vertical_centered(|ui| {
-                    if action_button(ui, "NEW GAME", true, 320.0) {
+            // Notched crimson arcade ribbon under logo
+            let rw = 290.0;
+            let rh = 30.0;
+            let ry = rect.top() + 74.0;
+            let notch = 14.0;
+            let ribbon_pts = vec![
+                Pos2::new(cx - rw * 0.5 - notch, ry),
+                Pos2::new(cx + rw * 0.5 + notch, ry),
+                Pos2::new(cx + rw * 0.5, ry + rh * 0.5),
+                Pos2::new(cx + rw * 0.5 + notch, ry + rh),
+                Pos2::new(cx - rw * 0.5 - notch, ry + rh),
+                Pos2::new(cx - rw * 0.5, ry + rh * 0.5),
+            ];
+            let shadow_pts: Vec<Pos2> = ribbon_pts
+                .iter()
+                .map(|p| *p + EguiVec2::new(0.0, 3.0))
+                .collect();
+            painter.add(Shape::convex_polygon(
+                shadow_pts,
+                Color32::from_rgba_unmultiplied(8, 4, 4, 185),
+                Stroke::NONE,
+            ));
+            painter.add(Shape::convex_polygon(
+                ribbon_pts,
+                COLOR_CRIMSON,
+                Stroke::new(2.2_f32, COLOR_INK),
+            ));
+            draw_outlined_text(
+                painter,
+                Pos2::new(cx, ry + rh * 0.5),
+                Align2::CENTER_CENTER,
+                "ZOMBIES REMASTERED",
+                display_font(19.0),
+                COLOR_IVORY,
+                COLOR_INK,
+                1.8,
+            );
+        });
+
+    // 2. Floating Top-Left Loadout Pill (NO giant container box!)
+    egui::Area::new(egui::Id::new("menu_top_left_badge"))
+        .anchor(Align2::LEFT_TOP, EguiVec2::new(22.0, 22.0))
+        .show(ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(EguiVec2::new(255.0, 56.0), Sense::hover());
+            let p = ui.painter();
+            p.rect_filled(
+                rect,
+                Rounding::same(8.0),
+                Color32::from_rgba_unmultiplied(24, 18, 16, 225),
+            );
+            p.rect_stroke(rect, Rounding::same(8.0), Stroke::new(2.2_f32, COLOR_INK));
+            draw_outlined_text(
+                p,
+                Pos2::new(rect.left() + 12.0, rect.top() + 18.0),
+                Align2::LEFT_CENTER,
+                &format!(
+                    "{}  ·  {}",
+                    sim.selected_character.display_name().to_uppercase(),
+                    sim.selected_weapon.display_name().to_uppercase()
+                ),
+                hud_font(15.0),
+                COLOR_IVORY,
+                COLOR_INK,
+                1.4,
+            );
+            draw_outlined_text(
+                p,
+                Pos2::new(rect.left() + 12.0, rect.top() + 39.0),
+                Align2::LEFT_CENTER,
+                &format!(
+                    "{}  ·  {} KILLS  ·  WAVE {}",
+                    sim.selected_biome.display_name(),
+                    sim.progression().total_kills,
+                    sim.progression().highest_wave.max(1)
+                ),
+                hud_font(13.0),
+                COLOR_GOLD,
+                COLOR_INK,
+                1.2,
+            );
+        });
+
+    // 3. Floating Top-Right Gold Coin Counter + Exit Button
+    egui::Area::new(egui::Id::new("menu_top_right_strip"))
+        .anchor(Align2::RIGHT_TOP, EguiVec2::new(-22.0, 22.0))
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                let (coin_rect, _) =
+                    ui.allocate_exact_size(EguiVec2::new(136.0, 42.0), Sense::hover());
+                let p = ui.painter();
+                p.rect_filled(
+                    coin_rect,
+                    Rounding::same(8.0),
+                    Color32::from_rgba_unmultiplied(24, 18, 16, 225),
+                );
+                p.rect_stroke(coin_rect, Rounding::same(8.0), Stroke::new(2.2_f32, COLOR_INK));
+                draw_gold_coin_icon(
+                    p,
+                    Pos2::new(coin_rect.left() + 22.0, coin_rect.center().y),
+                    12.0,
+                );
+                draw_outlined_text(
+                    p,
+                    Pos2::new(coin_rect.left() + 42.0, coin_rect.center().y),
+                    Align2::LEFT_CENTER,
+                    &format!("{}", sim.progression().gold),
+                    display_font(22.0),
+                    COLOR_GOLD,
+                    COLOR_INK,
+                    1.8,
+                );
+
+                ui.add_space(6.0);
+                if arcade_button(ui, "EXIT", ArcadeBtnStyle::Crimson, 86.0, 42.0) {
+                    action.command = UiCommand::Exit;
+                    action.play_click = true;
+                }
+            });
+        });
+
+    // 4. Floating Bottom-Center Play & Arcade Navigation Dock (NO enclosing card!)
+    egui::Area::new(egui::Id::new("menu_bottom_dock"))
+        .anchor(Align2::CENTER_BOTTOM, EguiVec2::new(0.0, -22.0))
+        .show(ctx, |ui| {
+            ui.vertical_centered(|ui| {
+                // Primary Play row
+                ui.horizontal(|ui| {
+                    let has_progress =
+                        sim.progression().total_kills > 0 || !sim.progression().completed_biomes.is_empty();
+                    let row_w: f32 = if has_progress { 442.0 } else { 246.0 };
+                    let pad = ((680.0_f32 - row_w) * 0.5).max(0.0);
+                    ui.add_space(pad);
+
+                    if arcade_button(ui, "PLAY", ArcadeBtnStyle::PlayGreen, 246.0, 58.0) {
                         action.command = UiCommand::StartNewRun;
                         action.play_click = true;
                     }
-                    if action_button(ui, "CONTINUE CAMPAIGN", false, 320.0) {
-                        action.command = UiCommand::ContinueRun;
+                    if has_progress {
+                        ui.add_space(10.0);
+                        if arcade_button(ui, "CONTINUE", ArcadeBtnStyle::AmberGold, 186.0, 58.0) {
+                            action.command = UiCommand::ContinueRun;
+                            action.play_click = true;
+                        }
+                    }
+                });
+
+                ui.add_space(10.0);
+
+                // Tactile horizontal arcade navigation bar
+                ui.horizontal(|ui| {
+                    if arcade_button(ui, "HEROES", ArcadeBtnStyle::Plaque, 128.0, 44.0) {
+                        sim.screen = GameScreen::CharacterSelect;
                         action.play_click = true;
                     }
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        if action_button(ui, "HEROES", false, 155.0) {
-                            sim.screen = GameScreen::CharacterSelect;
-                            action.play_click = true;
-                        }
-                        if action_button(ui, "WEAPONS", false, 155.0) {
-                            sim.screen = GameScreen::WeaponSelect;
-                            action.play_click = true;
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        if action_button(ui, "BIOMES", false, 155.0) {
-                            sim.screen = GameScreen::BiomeSelect;
-                            action.play_click = true;
-                        }
-                        if action_button(ui, "UPGRADES SHOP", false, 155.0) {
-                            sim.screen = GameScreen::Shop;
-                            action.play_click = true;
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        if action_button(ui, "SETTINGS", false, 155.0) {
-                            sim.screen = GameScreen::Settings;
-                            action.play_click = true;
-                        }
-                        if action_button(ui, "CREDITS", false, 155.0) {
-                            sim.screen = GameScreen::Credits;
-                            action.play_click = true;
-                        }
-                    });
-                    ui.add_space(4.0);
-                    if action_button(ui, "EXIT", false, 320.0) {
-                        action.command = UiCommand::Exit;
+                    if arcade_button(ui, "WEAPONS", ArcadeBtnStyle::Plaque, 128.0, 44.0) {
+                        sim.screen = GameScreen::WeaponSelect;
+                        action.play_click = true;
+                    }
+                    if arcade_button(ui, "STAGES", ArcadeBtnStyle::Plaque, 128.0, 44.0) {
+                        sim.screen = GameScreen::BiomeSelect;
+                        action.play_click = true;
+                    }
+                    if arcade_button(ui, "SHOP", ArcadeBtnStyle::AmberGold, 128.0, 44.0) {
+                        sim.screen = GameScreen::Shop;
+                        action.play_click = true;
+                    }
+                    if arcade_button(ui, "SETTINGS", ArcadeBtnStyle::Plaque, 128.0, 44.0) {
+                        sim.screen = GameScreen::Settings;
                         action.play_click = true;
                     }
                 });
@@ -299,78 +600,112 @@ fn draw_main_menu(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut Ui
         });
 }
 
+fn draw_screen_header(ui: &mut Ui, title: &str, gold: u32) {
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(title)
+                .font(display_font(30.0))
+                .color(COLOR_GOLD),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(
+                RichText::new(format!("{gold} GOLD"))
+                    .font(display_font(20.0))
+                    .color(COLOR_GOLD),
+            );
+        });
+    });
+    ui.separator();
+}
+
 fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAction) {
     egui::Area::new(egui::Id::new("char_select_area"))
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
-            accent_panel_frame().show(ui, |ui| {
-                ui.set_min_width(680.0);
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("SELECT HERO")
-                            .font(FontId::proportional(26.0))
-                            .strong()
-                            .color(COLOR_CRIMSON),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(format!("GOLD: {}", sim.progression().gold))
-                                .strong()
-                                .color(COLOR_GOLD),
-                        );
-                    });
-                });
-                ui.separator();
+            plaque_frame().show(ui, |ui| {
+                ui.set_min_width(720.0);
+                draw_screen_header(ui, "SELECT HERO", sim.progression().gold);
 
                 ui.columns(3, |cols| {
                     for (idx, ch) in CharacterId::all().into_iter().enumerate() {
                         let ui = &mut cols[idx];
                         let unlocked = sim.progression().is_character_unlocked(ch);
                         let selected = sim.selected_character == ch;
-                        let frame = if selected {
-                            accent_panel_frame()
-                        } else {
-                            panel_frame()
-                        };
-                        frame.show(ui, |ui| {
-                            ui.set_min_height(210.0);
-                            ui.label(RichText::new(ch.display_name()).size(18.0).strong().color(COLOR_GOLD));
-                            ui.label(RichText::new(ch.description()).small().color(COLOR_TEXT_MUTED));
-                            ui.add_space(6.0);
-                            ui.label(format!("HP: {:.0}", ch.base_hp()));
-                            ui.label(format!("Speed: {:.1}", ch.base_speed()));
-                            ui.label(format!("Damage: {:.0}%", ch.damage_mult() * 100.0));
-                            ui.label(format!("Crit: +{:.0}%", ch.crit_bonus() * 100.0));
-                            ui.add_space(10.0);
 
-                            if unlocked {
-                                let label = if selected { "SELECTED" } else { "SELECT" };
-                                if action_button(ui, label, selected, 160.0) {
-                                    sim.selected_character = ch;
-                                    action.play_click = true;
-                                }
-                            } else {
-                                let cost = ch.unlock_cost();
-                                let can_afford = sim.progression().gold >= cost;
-                                ui.add_enabled_ui(can_afford, |ui| {
-                                    if action_button(ui, &format!("UNLOCK ({cost}g)"), true, 160.0)
-                                        && sim.progression_mut().unlock_character(ch)
-                                    {
+                        let bg = if selected {
+                            Color32::from_rgb(56, 36, 26)
+                        } else {
+                            COLOR_PLAQUE_ALT
+                        };
+                        let stroke = Stroke::new(
+                            2.0_f32,
+                            if selected { COLOR_GOLD } else { COLOR_BORDER },
+                        );
+                        Frame::none()
+                            .fill(bg)
+                            .stroke(stroke)
+                            .rounding(Rounding::same(8.0))
+                            .inner_margin(Margin::same(14.0))
+                            .show(ui, |ui| {
+                                ui.set_min_height(215.0);
+                                ui.label(
+                                    RichText::new(ch.display_name().to_uppercase())
+                                        .font(display_font(20.0))
+                                        .color(COLOR_GOLD),
+                                );
+                                ui.label(RichText::new(ch.description()).size(13.0).color(COLOR_TEXT_MUTED));
+                                ui.add_space(6.0);
+                                ui.label(format!("HP: {:.0}", ch.base_hp()));
+                                ui.label(format!("Speed: {:.1}", ch.base_speed()));
+                                ui.label(format!("Damage: {:.0}%", ch.damage_mult() * 100.0));
+                                ui.label(format!("Crit: +{:.0}%", ch.crit_bonus() * 100.0));
+                                ui.add_space(10.0);
+
+                                if unlocked {
+                                    let label = if selected { "EQUIPPED" } else { "SELECT" };
+                                    let btn_style = if selected {
+                                        ArcadeBtnStyle::PlayGreen
+                                    } else {
+                                        ArcadeBtnStyle::Plaque
+                                    };
+                                    if arcade_button(ui, label, btn_style, 180.0, 38.0) {
                                         sim.selected_character = ch;
                                         action.play_click = true;
-                                        action.save_profile = true;
                                     }
-                                });
-                            }
-                        });
+                                } else {
+                                    let cost = ch.unlock_cost();
+                                    let can_afford = sim.progression().gold >= cost;
+                                    ui.add_enabled_ui(can_afford, |ui| {
+                                        if arcade_button(
+                                            ui,
+                                            &format!("UNLOCK {cost}G"),
+                                            ArcadeBtnStyle::AmberGold,
+                                            180.0,
+                                            38.0,
+                                        ) && sim.progression_mut().unlock_character(ch)
+                                        {
+                                            sim.selected_character = ch;
+                                            action.play_click = true;
+                                            action.save_profile = true;
+                                        }
+                                    });
+                                }
+                            });
                     }
                 });
 
-                ui.add_space(10.0);
-                if action_button(ui, "BACK TO MENU", false, 180.0) {
-                    sim.screen = GameScreen::MainMenu;
-                    action.play_click = true;
-                }
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 160.0, 40.0) {
+                        sim.screen = GameScreen::MainMenu;
+                        action.play_click = true;
+                    }
+                    if arcade_button(ui, "CREDITS & CONTROLS", ArcadeBtnStyle::Plaque, 200.0, 40.0) {
+                        sim.screen = GameScreen::Credits;
+                        action.play_click = true;
+                    }
+                });
+                draw_plaque_inner_trim(ui, COLOR_BRASS);
             });
         });
 }
@@ -379,24 +714,9 @@ fn draw_weapon_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mu
     egui::Area::new(egui::Id::new("weapon_select_area"))
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
-            accent_panel_frame().show(ui, |ui| {
-                ui.set_min_width(700.0);
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("STARTING WEAPON")
-                            .font(FontId::proportional(26.0))
-                            .strong()
-                            .color(COLOR_CRIMSON),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(format!("GOLD: {}", sim.progression().gold))
-                                .strong()
-                                .color(COLOR_GOLD),
-                        );
-                    });
-                });
-                ui.separator();
+            plaque_frame().show(ui, |ui| {
+                ui.set_min_width(720.0);
+                draw_screen_header(ui, "STARTING WEAPON", sim.progression().gold);
 
                 egui::Grid::new("weapon_grid")
                     .num_columns(3)
@@ -407,57 +727,76 @@ fn draw_weapon_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mu
                             let selected = sim.selected_weapon == w;
                             let lvl = sim.progression().weapon_level(w);
                             let base = w.base_stats();
-                            let frame = if selected {
-                                accent_panel_frame()
-                            } else {
-                                panel_frame()
-                            };
 
-                            frame.show(ui, |ui| {
-                                ui.set_min_size(EguiVec2::new(210.0, 150.0));
-                                ui.label(
-                                    RichText::new(format!("{} (Lv.{lvl})", w.display_name()))
-                                        .size(16.0)
-                                        .strong()
-                                        .color(COLOR_GOLD),
-                                );
-                                ui.label(
-                                    RichText::new(format!(
-                                        "DMG {:.0}x{}  |  MAG {}",
-                                        base.damage, base.pellets, base.mag_size
-                                    ))
-                                    .small()
-                                    .color(COLOR_TEXT_MUTED),
-                                );
-                                ui.label(
-                                    RichText::new(format!(
-                                        "Rate {:.2}s  |  Range {:.0}m",
-                                        base.fire_interval, base.range
-                                    ))
-                                    .small()
-                                    .color(COLOR_TEXT_MUTED),
-                                );
-                                ui.add_space(8.0);
-                                if unlocked {
-                                    let label = if selected { "SELECTED" } else { "SELECT" };
-                                    if action_button(ui, label, selected, 180.0) {
-                                        sim.selected_weapon = w;
-                                        action.play_click = true;
-                                    }
-                                } else {
-                                    let cost = w.unlock_cost();
-                                    let can_afford = sim.progression().gold >= cost;
-                                    ui.add_enabled_ui(can_afford, |ui| {
-                                        if action_button(ui, &format!("UNLOCK ({cost}g)"), true, 180.0)
-                                            && sim.progression_mut().unlock_weapon(w)
-                                        {
+                            let bg = if selected {
+                                Color32::from_rgb(56, 36, 26)
+                            } else {
+                                COLOR_PLAQUE_ALT
+                            };
+                            let stroke = Stroke::new(
+                                2.0_f32,
+                                if selected { COLOR_GOLD } else { COLOR_BORDER },
+                            );
+
+                            Frame::none()
+                                .fill(bg)
+                                .stroke(stroke)
+                                .rounding(Rounding::same(8.0))
+                                .inner_margin(Margin::same(12.0))
+                                .show(ui, |ui| {
+                                    ui.set_min_size(EguiVec2::new(210.0, 146.0));
+                                    ui.label(
+                                        RichText::new(format!("{} (LV.{lvl})", w.display_name().to_uppercase()))
+                                            .font(display_font(18.0))
+                                            .color(COLOR_GOLD),
+                                    );
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "DMG {:.0}x{}  |  MAG {}",
+                                            base.damage, base.pellets, base.mag_size
+                                        ))
+                                        .size(13.0)
+                                        .color(COLOR_TEXT_MUTED),
+                                    );
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "Rate {:.2}s  |  Range {:.0}m",
+                                            base.fire_interval, base.range
+                                        ))
+                                        .size(13.0)
+                                        .color(COLOR_TEXT_MUTED),
+                                    );
+                                    ui.add_space(10.0);
+                                    if unlocked {
+                                        let label = if selected { "EQUIPPED" } else { "SELECT" };
+                                        let style = if selected {
+                                            ArcadeBtnStyle::PlayGreen
+                                        } else {
+                                            ArcadeBtnStyle::Plaque
+                                        };
+                                        if arcade_button(ui, label, style, 190.0, 36.0) {
                                             sim.selected_weapon = w;
                                             action.play_click = true;
-                                            action.save_profile = true;
                                         }
-                                    });
-                                }
-                            });
+                                    } else {
+                                        let cost = w.unlock_cost();
+                                        let can_afford = sim.progression().gold >= cost;
+                                        ui.add_enabled_ui(can_afford, |ui| {
+                                            if arcade_button(
+                                                ui,
+                                                &format!("UNLOCK {cost}G"),
+                                                ArcadeBtnStyle::AmberGold,
+                                                190.0,
+                                                36.0,
+                                            ) && sim.progression_mut().unlock_weapon(w)
+                                            {
+                                                sim.selected_weapon = w;
+                                                action.play_click = true;
+                                                action.save_profile = true;
+                                            }
+                                        });
+                                    }
+                                });
 
                             if (idx + 1) % 3 == 0 {
                                 ui.end_row();
@@ -465,11 +804,12 @@ fn draw_weapon_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mu
                         }
                     });
 
-                ui.add_space(10.0);
-                if action_button(ui, "BACK TO MENU", false, 180.0) {
+                ui.add_space(12.0);
+                if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 160.0, 40.0) {
                     sim.screen = GameScreen::MainMenu;
                     action.play_click = true;
                 }
+                draw_plaque_inner_trim(ui, COLOR_BRASS);
             });
         });
 }
@@ -478,77 +818,86 @@ fn draw_biome_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
     egui::Area::new(egui::Id::new("biome_select_area"))
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
-            accent_panel_frame().show(ui, |ui| {
-                ui.set_min_width(660.0);
-                ui.label(
-                    RichText::new("SELECT CAMPAIGN BIOME")
-                        .font(FontId::proportional(26.0))
-                        .strong()
-                        .color(COLOR_CRIMSON),
-                );
-                ui.separator();
+            plaque_frame().show(ui, |ui| {
+                ui.set_min_width(680.0);
+                draw_screen_header(ui, "SELECT STAGE", sim.progression().gold);
 
                 egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                     for b in BiomeId::all() {
                         let cfg = biome_config(b);
                         let completed = sim.progression().completed_biomes.contains(&b);
                         let selected = sim.selected_biome == b;
-                        let frame = if selected {
-                            accent_panel_frame()
+                        let bg = if selected {
+                            Color32::from_rgb(56, 36, 26)
                         } else {
-                            panel_frame()
+                            COLOR_PLAQUE_ALT
                         };
-                        frame.show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.vertical(|ui| {
-                                    ui.horizontal(|ui| {
-                                        ui.label(
-                                            RichText::new(b.display_name())
-                                                .size(17.0)
-                                                .strong()
-                                                .color(COLOR_GOLD),
-                                        );
-                                        if completed {
+                        let stroke = Stroke::new(
+                            1.8_f32,
+                            if selected { COLOR_GOLD } else { COLOR_BORDER },
+                        );
+                        Frame::none()
+                            .fill(bg)
+                            .stroke(stroke)
+                            .rounding(Rounding::same(8.0))
+                            .inner_margin(Margin::symmetric(14.0, 10.0))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.vertical(|ui| {
+                                        ui.horizontal(|ui| {
                                             ui.label(
-                                                RichText::new("[CLEARED]")
-                                                    .strong()
-                                                    .color(COLOR_CLOVER_GREEN),
+                                                RichText::new(b.display_name().to_uppercase())
+                                                    .font(display_font(19.0))
+                                                    .color(COLOR_GOLD),
                                             );
+                                            if completed {
+                                                ui.label(
+                                                    RichText::new("[CLEARED]")
+                                                        .font(hud_font(14.0))
+                                                        .color(COLOR_CLOVER_GREEN),
+                                                );
+                                            }
+                                        });
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "Waves: {}  |  Target Kills: {}  |  Arena: {:.0}m",
+                                                cfg.mission_waves,
+                                                cfg.mission_target_kills,
+                                                cfg.arena_radius * 2.0
+                                            ))
+                                            .size(13.0)
+                                            .color(COLOR_TEXT_MUTED),
+                                        );
+                                    });
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        if arcade_button(ui, "PLAY", ArcadeBtnStyle::PlayGreen, 106.0, 36.0) {
+                                            sim.selected_biome = b;
+                                            action.command = UiCommand::StartNewRun;
+                                            action.play_click = true;
+                                        }
+                                        let sel_label = if selected { "ACTIVE" } else { "SELECT" };
+                                        let sel_style = if selected {
+                                            ArcadeBtnStyle::AmberGold
+                                        } else {
+                                            ArcadeBtnStyle::Plaque
+                                        };
+                                        if arcade_button(ui, sel_label, sel_style, 106.0, 36.0) {
+                                            sim.selected_biome = b;
+                                            action.play_click = true;
                                         }
                                     });
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "Waves: {}  |  Target Kills: {}  |  Arena: {:.0}m",
-                                            cfg.mission_waves,
-                                            cfg.mission_target_kills,
-                                            cfg.arena_radius * 2.0
-                                        ))
-                                        .small()
-                                        .color(COLOR_TEXT_MUTED),
-                                    );
-                                });
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if action_button(ui, "DEPLOY", true, 105.0) {
-                                        sim.selected_biome = b;
-                                        action.command = UiCommand::StartNewRun;
-                                        action.play_click = true;
-                                    }
-                                    let sel_label = if selected { "SELECTED" } else { "SELECT" };
-                                    if action_button(ui, sel_label, selected, 105.0) {
-                                        sim.selected_biome = b;
-                                        action.play_click = true;
-                                    }
                                 });
                             });
-                        });
+                        ui.add_space(4.0);
                     }
                 });
 
                 ui.add_space(10.0);
-                if action_button(ui, "BACK TO MENU", false, 180.0) {
+                if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 160.0, 40.0) {
                     sim.screen = GameScreen::MainMenu;
                     action.play_click = true;
                 }
+                draw_plaque_inner_trim(ui, COLOR_BRASS);
             });
         });
 }
@@ -557,152 +906,152 @@ fn draw_shop(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiActio
     egui::Area::new(egui::Id::new("shop_area"))
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
-            accent_panel_frame().show(ui, |ui| {
-                ui.set_min_width(740.0);
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("ARMORY & UPGRADES SHOP")
-                            .font(FontId::proportional(26.0))
-                            .strong()
-                            .color(COLOR_CRIMSON),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(format!("GOLD: {}", sim.progression().gold))
-                                .size(20.0)
-                                .strong()
-                                .color(COLOR_GOLD),
-                        );
-                    });
-                });
-                ui.separator();
+            plaque_frame().show(ui, |ui| {
+                ui.set_min_width(750.0);
+                draw_screen_header(ui, "ARMORY & UPGRADES", sim.progression().gold);
 
                 egui::ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
-                    ui.label(RichText::new("HERO PASSIVES (Lv. 0-5)").strong().color(COLOR_GOLD));
+                    ui.label(
+                        RichText::new("HERO PASSIVES (LV. 0-5)")
+                            .font(display_font(18.0))
+                            .color(COLOR_GOLD),
+                    );
                     ui.columns(2, |cols| {
                         for (i, kind) in UpgradeKind::all().into_iter().enumerate() {
                             let ui = &mut cols[i % 2];
                             let lvl = sim.progression().player_upgrade_level(kind);
                             let cost = sim.progression().player_upgrade_cost(kind);
-                            panel_frame().show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.vertical(|ui| {
-                                        ui.label(RichText::new(kind.display_name()).strong());
-                                        ui.label(
-                                            RichText::new(format!("Level {lvl} / 5"))
-                                                .small()
-                                                .color(COLOR_TEXT_MUTED),
+                            Frame::none()
+                                .fill(COLOR_PLAQUE_ALT)
+                                .stroke(Stroke::new(1.5_f32, COLOR_BORDER))
+                                .rounding(Rounding::same(8.0))
+                                .inner_margin(Margin::same(10.0))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.vertical(|ui| {
+                                            ui.label(RichText::new(kind.display_name()).strong());
+                                            ui.label(
+                                                RichText::new(format!("Level {lvl} / 5"))
+                                                    .size(13.0)
+                                                    .color(COLOR_TEXT_MUTED),
+                                            );
+                                        });
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if let Some(c) = cost {
+                                                    let ok = sim.progression().gold >= c;
+                                                    ui.add_enabled_ui(ok, |ui| {
+                                                        if arcade_button(
+                                                            ui,
+                                                            &format!("UP {c}G"),
+                                                            ArcadeBtnStyle::AmberGold,
+                                                            124.0,
+                                                            34.0,
+                                                        ) && sim.progression_mut().upgrade_player_stat(kind)
+                                                        {
+                                                            action.play_click = true;
+                                                            action.save_profile = true;
+                                                        }
+                                                    });
+                                                } else {
+                                                    ui.label(
+                                                        RichText::new("MAXED")
+                                                            .font(display_font(16.0))
+                                                            .color(COLOR_CLOVER_GREEN),
+                                                    );
+                                                }
+                                            },
                                         );
                                     });
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            if let Some(c) = cost {
-                                                let ok = sim.progression().gold >= c;
-                                                ui.add_enabled_ui(ok, |ui| {
-                                                    if action_button(ui, &format!("UPGRADE {c}g"), ok, 130.0)
-                                                        && sim.progression_mut().upgrade_player_stat(kind)
-                                                    {
-                                                        action.play_click = true;
-                                                        action.save_profile = true;
-                                                    }
-                                                });
-                                            } else {
-                                                ui.label(RichText::new("MAXED").strong().color(COLOR_CLOVER_GREEN));
-                                            }
-                                        },
-                                    );
                                 });
-                            });
+                            ui.add_space(4.0);
                         }
                     });
 
                     ui.add_space(10.0);
-                    ui.label(RichText::new("WEAPON UPGRADES (Lv. 1-5)").strong().color(COLOR_GOLD));
+                    ui.label(
+                        RichText::new("WEAPON UPGRADES (LV. 1-5)")
+                            .font(display_font(18.0))
+                            .color(COLOR_GOLD),
+                    );
                     ui.columns(2, |cols| {
                         for (i, w) in WeaponId::all().into_iter().enumerate() {
                             let ui = &mut cols[i % 2];
                             let unlocked = sim.progression().is_weapon_unlocked(w);
                             let lvl = sim.progression().weapon_level(w);
-                            panel_frame().show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.vertical(|ui| {
-                                        ui.label(RichText::new(w.display_name()).strong());
-                                        let sub = if unlocked {
-                                            format!("Level {lvl} / 5")
-                                        } else {
-                                            "Locked".to_string()
-                                        };
-                                        ui.label(RichText::new(sub).small().color(COLOR_TEXT_MUTED));
-                                    });
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            if !unlocked {
-                                                let cost = w.unlock_cost();
-                                                let ok = sim.progression().gold >= cost;
-                                                ui.add_enabled_ui(ok, |ui| {
-                                                    if action_button(ui, &format!("UNLOCK {cost}g"), ok, 130.0)
-                                                        && sim.progression_mut().unlock_weapon(w)
-                                                    {
-                                                        action.play_click = true;
-                                                        action.save_profile = true;
-                                                    }
-                                                });
-                                            } else if let Some(cost) = sim.progression().weapon_upgrade_cost(w) {
-                                                let ok = sim.progression().gold >= cost;
-                                                ui.add_enabled_ui(ok, |ui| {
-                                                    if action_button(ui, &format!("UPGRADE {cost}g"), ok, 130.0)
-                                                        && sim.progression_mut().upgrade_weapon(w)
-                                                    {
-                                                        action.play_click = true;
-                                                        action.save_profile = true;
-                                                    }
-                                                });
+                            Frame::none()
+                                .fill(COLOR_PLAQUE_ALT)
+                                .stroke(Stroke::new(1.5_f32, COLOR_BORDER))
+                                .rounding(Rounding::same(8.0))
+                                .inner_margin(Margin::same(10.0))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.vertical(|ui| {
+                                            ui.label(RichText::new(w.display_name()).strong());
+                                            let sub = if unlocked {
+                                                format!("Level {lvl} / 5")
                                             } else {
-                                                ui.label(RichText::new("MAXED").strong().color(COLOR_CLOVER_GREEN));
-                                            }
-                                        },
-                                    );
+                                                "Locked".to_string()
+                                            };
+                                            ui.label(RichText::new(sub).size(13.0).color(COLOR_TEXT_MUTED));
+                                        });
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if !unlocked {
+                                                    let cost = w.unlock_cost();
+                                                    let ok = sim.progression().gold >= cost;
+                                                    ui.add_enabled_ui(ok, |ui| {
+                                                        if arcade_button(
+                                                            ui,
+                                                            &format!("BUY {cost}G"),
+                                                            ArcadeBtnStyle::PlayGreen,
+                                                            124.0,
+                                                            34.0,
+                                                        ) && sim.progression_mut().unlock_weapon(w)
+                                                        {
+                                                            action.play_click = true;
+                                                            action.save_profile = true;
+                                                        }
+                                                    });
+                                                } else if let Some(cost) = sim.progression().weapon_upgrade_cost(w) {
+                                                    let ok = sim.progression().gold >= cost;
+                                                    ui.add_enabled_ui(ok, |ui| {
+                                                        if arcade_button(
+                                                            ui,
+                                                            &format!("UP {cost}G"),
+                                                            ArcadeBtnStyle::AmberGold,
+                                                            124.0,
+                                                            34.0,
+                                                        ) && sim.progression_mut().upgrade_weapon(w)
+                                                        {
+                                                            action.play_click = true;
+                                                            action.save_profile = true;
+                                                        }
+                                                    });
+                                                } else {
+                                                    ui.label(
+                                                        RichText::new("MAXED")
+                                                            .font(display_font(16.0))
+                                                            .color(COLOR_CLOVER_GREEN),
+                                                    );
+                                                }
+                                            },
+                                        );
+                                    });
                                 });
-                            });
+                            ui.add_space(4.0);
                         }
                     });
-
-                    ui.add_space(10.0);
-                    ui.label(RichText::new("HERO ROSTER").strong().color(COLOR_GOLD));
-                    for ch in CharacterId::all() {
-                        let unlocked = sim.progression().is_character_unlocked(ch);
-                        panel_frame().show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(ch.display_name()).strong());
-                                ui.label(RichText::new(ch.description()).small().color(COLOR_TEXT_MUTED));
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if unlocked {
-                                        ui.label(RichText::new("OWNED").strong().color(COLOR_CLOVER_GREEN));
-                                    } else {
-                                        let cost = ch.unlock_cost();
-                                        let ok = sim.progression().gold >= cost;
-                                        ui.add_enabled_ui(ok, |ui| {
-                                            if action_button(ui, &format!("UNLOCK {cost}g"), ok, 130.0)
-                                                && sim.progression_mut().unlock_character(ch)
-                                            {
-                                                action.play_click = true;
-                                                action.save_profile = true;
-                                            }
-                                        });
-                                    }
-                                });
-                            });
-                        });
-                    }
                 });
 
                 ui.add_space(10.0);
-                if action_button(ui, "BACK TO MENU", false, 180.0) {
+                if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 160.0, 40.0) {
                     sim.screen = GameScreen::MainMenu;
                     action.play_click = true;
                 }
+                draw_plaque_inner_trim(ui, COLOR_BRASS);
             });
         });
 }
@@ -717,13 +1066,12 @@ fn draw_settings(
     egui::Area::new(egui::Id::new("settings_area"))
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
-            accent_panel_frame().show(ui, |ui| {
-                ui.set_min_width(460.0);
+            plaque_frame().show(ui, |ui| {
+                ui.set_min_width(480.0);
                 ui.label(
                     RichText::new("SETTINGS")
-                        .font(FontId::proportional(26.0))
-                        .strong()
-                        .color(COLOR_CRIMSON),
+                        .font(display_font(28.0))
+                        .color(COLOR_GOLD),
                 );
                 ui.separator();
 
@@ -757,11 +1105,18 @@ fn draw_settings(
                 }
 
                 ui.add_space(14.0);
-                if action_button(ui, "BACK", true, 160.0) {
-                    sim.screen = return_to;
-                    action.play_click = true;
-                    action.apply_settings = true;
-                }
+                ui.horizontal(|ui| {
+                    if arcade_button(ui, "BACK", ArcadeBtnStyle::PlayGreen, 160.0, 40.0) {
+                        sim.screen = return_to;
+                        action.play_click = true;
+                        action.apply_settings = true;
+                    }
+                    if arcade_button(ui, "CONTROLS", ArcadeBtnStyle::Plaque, 160.0, 40.0) {
+                        sim.screen = GameScreen::Credits;
+                        action.play_click = true;
+                    }
+                });
+                draw_plaque_inner_trim(ui, COLOR_BRASS);
             });
         });
 }
@@ -770,29 +1125,37 @@ fn draw_credits(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAc
     egui::Area::new(egui::Id::new("credits_area"))
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
-            accent_panel_frame().show(ui, |ui| {
-                ui.set_min_width(500.0);
+            plaque_frame().show(ui, |ui| {
+                ui.set_min_width(520.0);
                 ui.label(
                     RichText::new("CREDITS & CONTROLS")
-                        .font(FontId::proportional(26.0))
-                        .strong()
-                        .color(COLOR_CRIMSON),
+                        .font(display_font(28.0))
+                        .color(COLOR_GOLD),
                 );
                 ui.separator();
-                ui.label(RichText::new("Minigore 2: Zombies Remastered").strong().color(COLOR_GOLD));
+                ui.label(
+                    RichText::new("Minigore 2: Zombies Remastered")
+                        .font(display_font(18.0))
+                        .color(COLOR_IVORY),
+                );
                 ui.label("Custom Rust Engine: wgpu 22 PBR, 2-Cascade PCF Shadows, Bloom/ACES, Kira 0.9, Rapier3D, egui 0.29");
                 ui.add_space(8.0);
-                ui.label(RichText::new("CONTROLS").strong().color(COLOR_GOLD));
+                ui.label(
+                    RichText::new("CONTROLS")
+                        .font(display_font(18.0))
+                        .color(COLOR_GOLD),
+                );
                 ui.label("WASD / Arrows: Move   |   Mouse / Right Stick: Aim");
                 ui.label("Left Click / RT: Fire   |   R: Reload   |   Shift: Dash");
                 ui.label("Q / Space: Clover Beast Rage (at 3 Clovers)");
                 ui.label("1-6 / Mouse Wheel: Switch Weapon   |   Ctrl+Wheel: Zoom");
                 ui.label("Esc: Pause   |   F3: Debug Profiler");
                 ui.add_space(12.0);
-                if action_button(ui, "BACK TO MENU", false, 180.0) {
+                if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 160.0, 40.0) {
                     sim.screen = GameScreen::MainMenu;
                     action.play_click = true;
                 }
+                draw_plaque_inner_trim(ui, COLOR_BRASS);
             });
         });
 }
@@ -802,118 +1165,144 @@ fn draw_playing_hud(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut 
     let mission = sim.mission();
     let combo = sim.combo();
 
-    // 1. Top-Left: Hero portrait tag, HP, Armor, Clover Rage, Gold, Combo
+    // 1. Top-Left: Floating Hero Name + Glossy Ink-Bordered HP/Armor/Clover Bars + Gold Coin
     egui::Area::new(egui::Id::new("hud_top_left"))
-        .anchor(Align2::LEFT_TOP, EguiVec2::new(14.0, 14.0))
+        .anchor(Align2::LEFT_TOP, EguiVec2::new(16.0, 14.0))
         .show(ctx, |ui| {
-            panel_frame().inner_margin(Margin::same(10.0)).show(ui, |ui| {
-                ui.set_width(250.0);
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(player.character.display_name().to_uppercase())
-                            .strong()
-                            .size(15.0)
-                            .color(if player.is_raging() { COLOR_GOLD } else { COLOR_TEXT_PRIMARY }),
-                    );
-                    if player.is_raging() {
-                        ui.label(RichText::new("BEAST RAGE!").strong().color(COLOR_CRIMSON));
-                    }
-                });
-
-                // HP bar
-                let hp_frac = if player.max_hp > 0.0 {
-                    (player.hp / player.max_hp).clamp(0.0, 1.0)
+            ui.set_width(248.0);
+            ui.horizontal(|ui| {
+                let (h_rect, _) =
+                    ui.allocate_exact_size(EguiVec2::new(240.0, 26.0), Sense::hover());
+                let title = if player.is_raging() {
+                    format!("{}  ·  BEAST RAGE!", player.character.display_name().to_uppercase())
                 } else {
-                    0.0
+                    player.character.display_name().to_uppercase()
                 };
+                draw_outlined_text(
+                    ui.painter(),
+                    Pos2::new(h_rect.left() + 2.0, h_rect.center().y),
+                    Align2::LEFT_CENTER,
+                    &title,
+                    display_font(20.0),
+                    if player.is_raging() { COLOR_GOLD } else { COLOR_IVORY },
+                    COLOR_INK,
+                    2.0,
+                );
+            });
+
+            let hp_frac = if player.max_hp > 0.0 {
+                (player.hp / player.max_hp).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            draw_hud_bar(
+                ui,
+                hp_frac,
+                COLOR_CRIMSON,
+                &format!("HP  {:.0} / {:.0}", player.hp, player.max_hp),
+            );
+
+            if player.max_armor > 0.0 {
+                let armor_frac = (player.armor / player.max_armor).clamp(0.0, 1.0);
                 draw_hud_bar(
                     ui,
-                    hp_frac,
-                    COLOR_CRIMSON,
-                    &format!("HP {:.0} / {:.0}", player.hp, player.max_hp),
+                    armor_frac,
+                    COLOR_ARMOR_BLUE,
+                    &format!("ARMOR  {:.0} / {:.0}", player.armor, player.max_armor),
                 );
+            }
 
-                // Armor bar
-                if player.max_armor > 0.0 {
-                    let armor_frac = (player.armor / player.max_armor).clamp(0.0, 1.0);
-                    draw_hud_bar(
-                        ui,
-                        armor_frac,
-                        COLOR_ARMOR_BLUE,
-                        &format!("ARMOR {:.0} / {:.0}", player.armor, player.max_armor),
-                    );
-                }
-
-                // Clover Rage meter
-                if player.is_raging() {
-                    let rage_frac = (player.rage_active_timer / 10.0).clamp(0.0, 1.0);
-                    draw_hud_bar(
-                        ui,
-                        rage_frac,
-                        COLOR_GOLD,
-                        &format!("RAGE {:.1}s", player.rage_active_timer),
-                    );
+            if player.is_raging() {
+                let rage_frac = (player.rage_active_timer / 10.0).clamp(0.0, 1.0);
+                draw_hud_bar(
+                    ui,
+                    rage_frac,
+                    COLOR_GOLD,
+                    &format!("RAGE  {:.1}s", player.rage_active_timer),
+                );
+            } else {
+                let clover_frac = (player.clovers as f32 / 3.0).clamp(0.0, 1.0);
+                let label = if player.clovers >= 3 {
+                    "CLOVER RAGE READY [Q]".to_string()
                 } else {
-                    let clover_frac = (player.clovers as f32 / 3.0).clamp(0.0, 1.0);
-                    let label = if player.clovers >= 3 {
-                        "CLOVER RAGE READY [Q]".to_string()
-                    } else {
-                        format!("CLOVERS {}/3", player.clovers)
-                    };
-                    draw_hud_bar(ui, clover_frac, COLOR_CLOVER_GREEN, &label);
-                }
+                    format!("CLOVERS  {}/3", player.clovers)
+                };
+                draw_hud_bar(ui, clover_frac, COLOR_CLOVER_GREEN, &label);
+            }
 
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(format!("GOLD: {}", sim.progression().gold))
-                            .strong()
-                            .color(COLOR_GOLD),
-                    );
-                    if combo.count > 0 {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(
-                                RichText::new(format!("x{:.2} ({})", combo.multiplier(), combo.count))
-                                    .strong()
-                                    .color(COLOR_CRIMSON),
-                            );
-                        });
-                    }
-                });
-            });
+            // Gold coin + combo row (no dark box)
+            let (g_rect, _) = ui.allocate_exact_size(EguiVec2::new(240.0, 28.0), Sense::hover());
+            let p = ui.painter();
+            draw_gold_coin_icon(
+                p,
+                Pos2::new(g_rect.left() + 12.0, g_rect.center().y),
+                10.0,
+            );
+            draw_outlined_text(
+                p,
+                Pos2::new(g_rect.left() + 28.0, g_rect.center().y),
+                Align2::LEFT_CENTER,
+                &format!("{}", sim.progression().gold),
+                display_font(20.0),
+                COLOR_GOLD,
+                COLOR_INK,
+                1.8,
+            );
+            if combo.count > 0 {
+                draw_outlined_text(
+                    p,
+                    Pos2::new(g_rect.right() - 2.0, g_rect.center().y),
+                    Align2::RIGHT_CENTER,
+                    &format!("x{:.2}  ({} COMBO)", combo.multiplier(), combo.count),
+                    display_font(17.0),
+                    COLOR_CRIMSON,
+                    COLOR_INK,
+                    1.6,
+                );
+            }
         });
 
-    // 2. Top-Center: Mission Objective, Wave number, and Boss HP bar
+    // 2. Top-Center: Floating Wave Banner & Objective + Boss HP Bar
     egui::Area::new(egui::Id::new("hud_top_center"))
-        .anchor(Align2::CENTER_TOP, EguiVec2::new(0.0, 14.0))
+        .anchor(Align2::CENTER_TOP, EguiVec2::new(0.0, 12.0))
         .show(ctx, |ui| {
             ui.vertical_centered(|ui| {
-                panel_frame().inner_margin(Margin::symmetric(16.0, 8.0)).show(ui, |ui| {
-                    ui.set_min_width(340.0);
-                    ui.vertical_centered(|ui| {
-                        ui.label(
-                            RichText::new(format!(
-                                "{}  |  WAVE {}/{}",
-                                mission.biome.display_name().to_uppercase(),
-                                mission.current_wave.min(mission.target_waves),
-                                mission.target_waves
-                            ))
-                            .small()
-                            .strong()
-                            .color(COLOR_GOLD),
-                        );
-                        ui.label(
-                            RichText::new(mission.objective_text())
-                                .size(16.0)
-                                .strong()
-                                .color(COLOR_TEXT_PRIMARY),
-                        );
-                        draw_hud_bar(
-                            ui,
-                            mission.progress_fraction(),
-                            Color32::from_rgb(200, 130, 35),
-                            &format!("SCORE {}", mission.score),
-                        );
-                    });
+                let (w_rect, _) =
+                    ui.allocate_exact_size(EguiVec2::new(380.0, 52.0), Sense::hover());
+                let p = ui.painter();
+                draw_outlined_text(
+                    p,
+                    Pos2::new(w_rect.center().x, w_rect.top() + 14.0),
+                    Align2::CENTER_CENTER,
+                    &format!(
+                        "{}  ·  WAVE {}/{}",
+                        mission.biome.display_name().to_uppercase(),
+                        mission.current_wave.min(mission.target_waves),
+                        mission.target_waves
+                    ),
+                    display_font(18.0),
+                    COLOR_GOLD,
+                    COLOR_INK,
+                    1.8,
+                );
+                draw_outlined_text(
+                    p,
+                    Pos2::new(w_rect.center().x, w_rect.top() + 36.0),
+                    Align2::CENTER_CENTER,
+                    &mission.objective_text().to_uppercase(),
+                    hud_font(16.0),
+                    COLOR_IVORY,
+                    COLOR_INK,
+                    1.6,
+                );
+
+                ui.allocate_ui(EguiVec2::new(340.0, 20.0), |ui| {
+                    draw_hud_bar(
+                        ui,
+                        mission.progress_fraction(),
+                        Color32::from_rgb(220, 146, 36),
+                        &format!("SCORE  {}", mission.score),
+                    );
                 });
 
                 for boss in sim.bosses() {
@@ -921,18 +1310,24 @@ fn draw_playing_hud(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut 
                         continue;
                     }
                     ui.add_space(6.0);
-                    accent_panel_frame().inner_margin(Margin::symmetric(14.0, 8.0)).show(ui, |ui| {
-                        ui.set_min_width(420.0);
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(boss.kind.display_name().to_uppercase())
-                                    .strong()
-                                    .color(COLOR_GOLD),
-                            );
-                            if boss.enraged {
-                                ui.label(RichText::new("ENRAGED!").strong().color(COLOR_CRIMSON));
-                            }
-                        });
+                    let (b_rect, _) =
+                        ui.allocate_exact_size(EguiVec2::new(400.0, 24.0), Sense::hover());
+                    let label = if boss.enraged {
+                        format!("{}  ·  ENRAGED!", boss.kind.display_name().to_uppercase())
+                    } else {
+                        boss.kind.display_name().to_uppercase()
+                    };
+                    draw_outlined_text(
+                        ui.painter(),
+                        b_rect.center(),
+                        Align2::CENTER_CENTER,
+                        &label,
+                        display_font(18.0),
+                        COLOR_CRIMSON,
+                        COLOR_INK,
+                        1.8,
+                    );
+                    ui.allocate_ui(EguiVec2::new(400.0, 20.0), |ui| {
                         draw_hud_bar(
                             ui,
                             boss.hp_fraction(),
@@ -948,86 +1343,81 @@ fn draw_playing_hud(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut 
     egui::Area::new(egui::Id::new("hud_top_right"))
         .anchor(Align2::RIGHT_TOP, EguiVec2::new(-14.0, 14.0))
         .show(ctx, |ui| {
-            panel_frame().inner_margin(Margin::same(8.0)).show(ui, |ui| {
-                draw_tactical_radar(ui, sim);
-            });
+            draw_tactical_radar(ui, sim);
         });
 
-    // 4. Bottom-Center: Active Weapon, Ammo, Reload bar, and 1-6 Hotbar
+    // 4. Bottom-Center: Floating Weapon & Ammo Readout + Tactile 1-6 Arcade Hotbar
     egui::Area::new(egui::Id::new("hud_bottom_center"))
         .anchor(Align2::CENTER_BOTTOM, EguiVec2::new(0.0, -14.0))
         .show(ctx, |ui| {
-            panel_frame().inner_margin(Margin::symmetric(14.0, 8.0)).show(ui, |ui| {
+            ui.vertical_centered(|ui| {
                 let active = sim.weapons().active_slot().clone();
                 let stats = active.effective_stats();
 
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(format!("{}  Lv.{}", active.id.display_name(), active.level))
-                            .size(16.0)
-                            .strong()
-                            .color(COLOR_GOLD),
-                    );
-                    ui.separator();
-                    let ammo_text = if stats.is_melee {
-                        "MELEE".to_string()
-                    } else if stats.infinite_reserve {
-                        format!("{} / ∞", active.mag_ammo)
+                let ammo_text = if stats.is_melee {
+                    "MELEE".to_string()
+                } else if stats.infinite_reserve {
+                    format!("{} / ∞", active.mag_ammo)
+                } else {
+                    format!("{} / {}", active.mag_ammo, active.reserve_ammo)
+                };
+                let (a_rect, _) =
+                    ui.allocate_exact_size(EguiVec2::new(420.0, 26.0), Sense::hover());
+                draw_outlined_text(
+                    ui.painter(),
+                    a_rect.center(),
+                    Align2::CENTER_CENTER,
+                    &format!(
+                        "{}  LV.{}   ·   {}",
+                        active.id.display_name().to_uppercase(),
+                        active.level,
+                        ammo_text
+                    ),
+                    display_font(19.0),
+                    if active.mag_ammo == 0 && !stats.is_melee {
+                        COLOR_CRIMSON
                     } else {
-                        format!("{} / {}", active.mag_ammo, active.reserve_ammo)
-                    };
-                    ui.label(
-                        RichText::new(ammo_text)
-                            .size(16.0)
-                            .strong()
-                            .color(if active.mag_ammo == 0 && !stats.is_melee {
-                                COLOR_CRIMSON
-                            } else {
-                                COLOR_TEXT_PRIMARY
-                            }),
-                    );
-                });
+                        COLOR_GOLD
+                    },
+                    COLOR_INK,
+                    1.8,
+                );
 
                 if active.is_reloading() {
-                    let frac = (1.0 - (active.reload_timer / stats.reload_time.max(0.05))).clamp(0.0, 1.0);
-                    draw_hud_bar(ui, frac, COLOR_GOLD, "RELOADING...");
+                    let frac = (1.0 - (active.reload_timer / stats.reload_time.max(0.05)))
+                        .clamp(0.0, 1.0);
+                    ui.allocate_ui(EguiVec2::new(260.0, 18.0), |ui| {
+                        draw_hud_bar(ui, frac, COLOR_GOLD, "RELOADING...");
+                    });
                 }
 
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     for (idx, w) in WeaponId::all().into_iter().enumerate() {
                         let slot = &sim.weapons().slots[idx];
                         let is_active = sim.weapons().active_index == idx;
                         let short_name = match w {
-                            WeaponId::Pistol => "1 Pistol",
-                            WeaponId::Shotgun => "2 Shot",
-                            WeaponId::AssaultRifle => "3 Rifle",
-                            WeaponId::Minigun => "4 Mini",
-                            WeaponId::GrenadeLauncher => "5 Gren",
-                            WeaponId::Chainsaw => "6 Saw",
+                            WeaponId::Pistol => "1 PISTOL",
+                            WeaponId::Shotgun => "2 SHOT",
+                            WeaponId::AssaultRifle => "3 RIFLE",
+                            WeaponId::Minigun => "4 MINI",
+                            WeaponId::GrenadeLauncher => "5 GREN",
+                            WeaponId::Chainsaw => "6 SAW",
                         };
-                        let bg = if !slot.unlocked {
-                            Color32::from_rgb(28, 31, 42)
+                        let btn_style = if !slot.unlocked {
+                            ArcadeBtnStyle::MutedLocked
                         } else if is_active {
-                            COLOR_CRIMSON
+                            ArcadeBtnStyle::Crimson
                         } else {
-                            COLOR_WIDGET_BASE
+                            ArcadeBtnStyle::Plaque
                         };
-                        let stroke = Stroke::new(
-                            1.2_f32,
-                            if is_active { COLOR_GOLD } else { COLOR_BORDER },
-                        );
-                        let text_col = if slot.unlocked {
-                            Color32::WHITE
-                        } else {
-                            Color32::from_rgb(185, 192, 210)
-                        };
-                        let btn = egui::Button::new(RichText::new(short_name).small().strong().color(text_col))
-                            .fill(bg)
-                            .stroke(stroke)
-                            .min_size(EguiVec2::new(66.0, 26.0));
-                        if ui.add_enabled(slot.unlocked, btn).clicked() && sim.weapons_mut().switch_to(idx) {
-                            action.play_click = true;
-                        }
+                        ui.add_enabled_ui(slot.unlocked, |ui| {
+                            if arcade_button(ui, short_name, btn_style, 76.0, 32.0)
+                                && sim.weapons_mut().switch_to(idx)
+                            {
+                                action.play_click = true;
+                            }
+                        });
                     }
                 });
             });
@@ -1035,23 +1425,43 @@ fn draw_playing_hud(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut 
 }
 
 fn draw_hud_bar(ui: &mut Ui, fraction: f32, fill: Color32, text: &str) {
-    let desired = EguiVec2::new(ui.available_width().max(180.0), 18.0);
+    let desired = EguiVec2::new(ui.available_width().max(180.0), 20.0);
     let (rect, _) = ui.allocate_exact_size(desired, Sense::hover());
     let painter = ui.painter();
 
-    painter.rect_filled(rect, Rounding::same(4.0), Color32::from_rgb(12, 13, 18));
-    let fill_rect = Rect::from_min_size(
-        rect.min,
-        EguiVec2::new(rect.width() * fraction.clamp(0.0, 1.0), rect.height()),
+    painter.rect_filled(
+        rect.translate(EguiVec2::new(0.0, 2.0)),
+        Rounding::same(5.0),
+        Color32::from_rgba_unmultiplied(10, 6, 5, 175),
     );
-    painter.rect_filled(fill_rect, Rounding::same(4.0), fill);
-    painter.rect_stroke(rect, Rounding::same(4.0), Stroke::new(1.0_f32, COLOR_BORDER));
-    painter.text(
+    painter.rect_filled(rect, Rounding::same(5.0), Color32::from_rgb(24, 18, 17));
+    let frac = fraction.clamp(0.0, 1.0);
+    if frac > 0.005 {
+        let fill_rect = Rect::from_min_size(
+            rect.min + EguiVec2::new(1.5, 1.5),
+            EguiVec2::new((rect.width() - 3.0) * frac, rect.height() - 3.0),
+        );
+        painter.rect_filled(fill_rect, Rounding::same(4.0), fill);
+        let gloss = Rect::from_min_max(
+            fill_rect.min + EguiVec2::new(2.0, 1.0),
+            Pos2::new(fill_rect.max.x - 2.0, (fill_rect.min.y + 5.0).min(fill_rect.max.y)),
+        );
+        painter.rect_filled(
+            gloss,
+            Rounding::same(2.0),
+            Color32::from_rgba_unmultiplied(255, 255, 255, 65),
+        );
+    }
+    painter.rect_stroke(rect, Rounding::same(5.0), Stroke::new(2.0_f32, COLOR_INK));
+    draw_outlined_text(
+        painter,
         rect.center(),
         Align2::CENTER_CENTER,
         text,
-        FontId::proportional(12.0),
+        hud_font(13.0),
         Color32::WHITE,
+        COLOR_INK,
+        1.2,
     );
 }
 
@@ -1062,22 +1472,26 @@ fn draw_tactical_radar(ui: &mut Ui, sim: &GameSimulation) {
     let center = rect.center();
     let radius = size * 0.46;
 
-    // Radar background + tactical rings
-    painter.rect_filled(rect, Rounding::same(8.0), Color32::from_rgb(10, 12, 16));
-    painter.circle_filled(center, radius, Color32::from_rgb(16, 20, 26));
-    painter.circle_stroke(center, radius, Stroke::new(1.5_f32, COLOR_CRIMSON_DARK));
+    painter.circle_filled(
+        center + EguiVec2::new(0.0, 2.0),
+        radius + 4.0,
+        Color32::from_rgba_unmultiplied(10, 6, 5, 185),
+    );
+    painter.circle_filled(center, radius + 2.0, Color32::from_rgb(22, 18, 18));
+    painter.circle_stroke(center, radius + 2.0, Stroke::new(2.5_f32, COLOR_INK));
+    painter.circle_stroke(center, radius - 0.5, Stroke::new(1.2_f32, COLOR_BRASS));
     painter.circle_stroke(
         center,
         radius * 0.5,
-        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(90, 100, 120, 90)),
+        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(180, 150, 90, 70)),
     );
     painter.line_segment(
         [Pos2::new(center.x - radius, center.y), Pos2::new(center.x + radius, center.y)],
-        Stroke::new(0.8_f32, Color32::from_rgba_unmultiplied(90, 100, 120, 70)),
+        Stroke::new(0.8_f32, Color32::from_rgba_unmultiplied(180, 150, 90, 55)),
     );
     painter.line_segment(
         [Pos2::new(center.x, center.y - radius), Pos2::new(center.x, center.y + radius)],
-        Stroke::new(0.8_f32, Color32::from_rgba_unmultiplied(90, 100, 120, 70)),
+        Stroke::new(0.8_f32, Color32::from_rgba_unmultiplied(180, 150, 90, 55)),
     );
 
     let ext = sim.active_scene().biome.arena_half_extents;
@@ -1085,48 +1499,33 @@ fn draw_tactical_radar(ui: &mut Ui, sim: &GameSimulation) {
     let to_radar = |world_pos: glam::Vec3| -> Pos2 {
         let nx = (world_pos.x / max_ext).clamp(-1.0, 1.0);
         let nz = (world_pos.z / max_ext).clamp(-1.0, 1.0);
-        Pos2::new(center.x + nx * radius * 0.92, center.y + nz * radius * 0.92)
+        Pos2::new(center.x + nx * radius * 0.85, center.y + nz * radius * 0.85)
     };
 
-    // Arena bounds outline
-    let bx = (ext.x / max_ext) * radius * 0.92;
-    let bz = (ext.y / max_ext) * radius * 0.92;
-    let arena_rect = Rect::from_center_size(center, EguiVec2::new(bx * 2.0, bz * 2.0));
-    painter.rect_stroke(
-        arena_rect,
-        Rounding::same(2.0),
-        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(220, 40, 50, 90)),
-    );
-
-    // Loot dots
     for loot in sim.loots() {
         let col = match loot.kind {
             LootKind::Coin | LootKind::VictoryChest => COLOR_GOLD,
             LootKind::Medkit | LootKind::Clover => COLOR_CLOVER_GREEN,
             LootKind::AmmoCrate => COLOR_ARMOR_BLUE,
         };
-        let r = if loot.kind == LootKind::VictoryChest { 4.0 } else { 2.0 };
+        let r = if loot.kind == LootKind::VictoryChest { 4.0 } else { 2.2 };
         painter.circle_filled(to_radar(loot.pos), r, col);
     }
 
-    // Zombie dots (red)
     for z in sim.zombies() {
         if z.is_alive() {
-            painter.circle_filled(to_radar(z.pos), 2.3, COLOR_CRIMSON);
+            painter.circle_filled(to_radar(z.pos), 2.5, COLOR_CRIMSON);
         }
     }
 
-    // Boss dots (magenta)
     for b in sim.bosses() {
         if b.is_alive() {
             let p = to_radar(b.pos);
-            let magenta = Color32::from_rgb(255, 56, 212);
-            painter.circle_filled(p, 4.5, magenta);
+            painter.circle_filled(p, 4.5, Color32::from_rgb(255, 56, 212));
             painter.circle_stroke(p, 6.5, Stroke::new(1.2_f32, Color32::WHITE));
         }
     }
 
-    // Player directional arrow
     let player = sim.player();
     let pp = to_radar(player.position);
     let fwd = player.aim_direction();
@@ -1135,10 +1534,10 @@ fn draw_tactical_radar(ui: &mut Ui, sim: &GameSimulation) {
     let tip = pp + dir2 * 6.5;
     let left = pp - dir2 * 4.0 + perp * 4.0;
     let right = pp - dir2 * 4.0 - perp * 4.0;
-    painter.add(egui::Shape::convex_polygon(
+    painter.add(Shape::convex_polygon(
         vec![tip, left, right],
         Color32::WHITE,
-        Stroke::new(1.0_f32, COLOR_GOLD),
+        Stroke::new(1.2_f32, COLOR_GOLD),
     ));
 }
 
@@ -1155,41 +1554,41 @@ fn draw_paused_modal(
             ui.painter().rect_filled(
                 screen_rect,
                 Rounding::ZERO,
-                Color32::from_rgba_unmultiplied(5, 6, 10, 165),
+                Color32::from_rgba_unmultiplied(10, 8, 8, 165),
             );
         });
 
     egui::Area::new(egui::Id::new("paused_modal"))
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
-            accent_panel_frame().show(ui, |ui| {
-                ui.set_min_width(320.0);
+            plaque_frame().show(ui, |ui| {
+                ui.set_min_width(300.0);
                 ui.vertical_centered(|ui| {
                     ui.label(
                         RichText::new("PAUSED")
-                            .font(FontId::proportional(30.0))
-                            .strong()
+                            .font(display_font(34.0))
                             .color(COLOR_GOLD),
                     );
                     ui.add_space(10.0);
-                    if action_button(ui, "RESUME", true, 240.0) {
+                    if arcade_button(ui, "RESUME", ArcadeBtnStyle::PlayGreen, 240.0, 44.0) {
                         action.command = UiCommand::Resume;
                         action.play_click = true;
                     }
-                    if action_button(ui, "RESTART RUN", false, 240.0) {
+                    if arcade_button(ui, "RESTART RUN", ArcadeBtnStyle::AmberGold, 240.0, 42.0) {
                         action.command = UiCommand::RestartRun;
                         action.play_click = true;
                     }
-                    if action_button(ui, "SETTINGS", false, 240.0) {
+                    if arcade_button(ui, "SETTINGS", ArcadeBtnStyle::Plaque, 240.0, 42.0) {
                         ctx.data_mut(|d| d.insert_temp(settings_return_id, GameScreen::Paused));
                         sim.screen = GameScreen::Settings;
                         action.play_click = true;
                     }
-                    if action_button(ui, "ABANDON TO MENU", false, 240.0) {
+                    if arcade_button(ui, "MAIN MENU", ArcadeBtnStyle::Crimson, 240.0, 42.0) {
                         action.command = UiCommand::AbandonToMenu;
                         action.play_click = true;
                     }
                 });
+                draw_plaque_inner_trim(ui, COLOR_BRASS);
             });
         });
 }
@@ -1214,23 +1613,21 @@ fn draw_end_screen(
     egui::Area::new(egui::Id::new("end_screen_area"))
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
-            accent_panel_frame().show(ui, |ui| {
+            plaque_frame().show(ui, |ui| {
                 ui.set_min_width(420.0);
                 ui.vertical_centered(|ui| {
                     let title = if victory { "MISSION VICTORY!" } else { "GAME OVER" };
                     let color = if victory { COLOR_GOLD } else { COLOR_CRIMSON };
-                    ui.label(RichText::new(title).font(FontId::proportional(34.0)).strong().color(color));
+                    ui.label(RichText::new(title).font(display_font(36.0)).color(color));
                     ui.label(RichText::new(biome.display_name()).color(COLOR_TEXT_MUTED));
-                    ui.add_space(10.0);
+                    ui.separator();
 
-                    panel_frame().show(ui, |ui| {
-                        ui.label(format!("Kills: {kills}"));
-                        ui.label(format!("Wave Reached: {current_wave}/{target_waves}"));
-                        ui.label(format!("Score: {score}"));
-                        ui.label(format!("Gold Earned: +{gold_earned}"));
-                        ui.label(format!("Time Survived: {mins:02}:{secs:02}"));
-                        ui.label(format!("Best Combo: {best_combo}x"));
-                    });
+                    ui.label(format!("Kills: {kills}   |   Wave: {current_wave}/{target_waves}"));
+                    ui.label(format!("Score: {score}   |   Best Combo: {best_combo}x"));
+                    ui.label(
+                        RichText::new(format!("Gold Earned: +{gold_earned}   |   Time: {mins:02}:{secs:02}"))
+                            .color(COLOR_GOLD),
+                    );
 
                     ui.add_space(12.0);
                     if victory {
@@ -1240,26 +1637,38 @@ fn draw_end_screen(
                             .position(|b| *b == biome)
                             .and_then(|i| all.get(i + 1).copied());
                         if let Some(next) = next_biome {
-                            if action_button(ui, &format!("NEXT: {}", next.display_name()), true, 280.0) {
+                            if arcade_button(
+                                ui,
+                                &format!("NEXT: {}", next.display_name().to_uppercase()),
+                                ArcadeBtnStyle::PlayGreen,
+                                280.0,
+                                44.0,
+                            ) {
                                 sim.selected_biome = next;
                                 action.command = UiCommand::StartNewRun;
                                 action.play_click = true;
                             }
                         }
                     }
-                    if action_button(ui, "RETRY BIOME", !victory, 280.0) {
+                    let retry_style = if victory {
+                        ArcadeBtnStyle::AmberGold
+                    } else {
+                        ArcadeBtnStyle::PlayGreen
+                    };
+                    if arcade_button(ui, "RETRY STAGE", retry_style, 280.0, 42.0) {
                         action.command = UiCommand::RestartRun;
                         action.play_click = true;
                     }
-                    if action_button(ui, "UPGRADES SHOP", false, 280.0) {
+                    if arcade_button(ui, "UPGRADES SHOP", ArcadeBtnStyle::AmberGold, 280.0, 42.0) {
                         sim.screen = GameScreen::Shop;
                         action.play_click = true;
                     }
-                    if action_button(ui, "MAIN MENU", false, 280.0) {
+                    if arcade_button(ui, "MAIN MENU", ArcadeBtnStyle::Plaque, 280.0, 42.0) {
                         action.command = UiCommand::AbandonToMenu;
                         action.play_click = true;
                     }
                 });
+                draw_plaque_inner_trim(ui, COLOR_BRASS);
             });
         });
 }

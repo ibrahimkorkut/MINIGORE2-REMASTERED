@@ -783,6 +783,25 @@ impl GameSimulation {
     pub fn screen_shake_trauma(&self) -> f32 {
         self.screen_shake_trauma
     }
+
+    /// Clears active combat entities so returning to the Main Menu shows a clean diorama.
+    pub fn clear_run_entities(&mut self) {
+        self.zombies.clear();
+        self.bosses.clear();
+        self.projectiles.clear();
+        self.loots.clear();
+        self.pending_audio.clear();
+        self.pending_vfx.clear();
+        self.screen_shake_trauma = 0.0;
+    }
+
+    /// Switches the preview diorama biome while on menu screens.
+    pub fn preview_biome(&mut self, biome: BiomeId) {
+        if self.scene_manager.active_scene.biome.id != biome {
+            self.scene_manager.load_biome(biome);
+            self.rebuild_world_physics_and_barrels();
+        }
+    }
 }
 
 #[cfg(test)]

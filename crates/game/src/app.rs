@@ -306,6 +306,9 @@ impl MinigoreApp {
             UiCommand::AbandonToMenu => {
                 let _ = save_profile(Path::new(SAVE_PATH), self.sim.progression());
                 self.vfx.clear();
+                self.zombie_anims.clear();
+                self.boss_anims.clear();
+                self.sim.clear_run_entities();
                 self.sim.screen = GameScreen::MainMenu;
             }
             UiCommand::Exit => {
@@ -502,6 +505,7 @@ impl GameApp for MinigoreApp {
                 | GameScreen::BiomeSelect
                 | GameScreen::Shop
         ) {
+            self.sim.preview_biome(self.sim.selected_biome);
             self.player_anim.play("Idle", 0.1);
             self.player_anim.update(ctx.time.dt);
             self.vfx.update(
@@ -509,12 +513,12 @@ impl GameApp for MinigoreApp {
                 self.sim.active_scene().biome.id,
                 Vec3::ZERO,
             );
-            // Heroic 3D diorama camera framing hero + weapon on right side of menu
-            self.camera.target = Vec3::new(-0.9, 0.95, 0.0);
+            // Centered heroic 3D diorama camera framing hero between top logo and bottom arcade bar
+            self.camera.target = Vec3::new(0.0, 0.92, 0.0);
             self.camera.desired_target = self.camera.target;
-            self.camera.distance = 6.2;
-            self.camera.pitch_deg = 22.0;
-            self.camera.yaw_deg = 18.0 + ((ctx.time.elapsed as f32) * 0.45).sin() * 14.0;
+            self.camera.distance = 5.4;
+            self.camera.pitch_deg = 16.0;
+            self.camera.yaw_deg = 10.0 + ((ctx.time.elapsed as f32) * 0.4).sin() * 10.0;
         }
 
         if self.prev_screen != self.sim.screen {
