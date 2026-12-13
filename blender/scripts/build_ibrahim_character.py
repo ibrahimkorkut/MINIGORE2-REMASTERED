@@ -19,15 +19,15 @@ import common_lib as cl
 def build_ibrahim_hero():
     cl.reset_scene()
 
-    m_face = cl.make_textured_material("Ibrahim_Face", "face_ibrahim.png", roughness=0.48)
-    m_skin = cl.make_material("Ibrahim_Skin", (0.87, 0.66, 0.54), roughness=0.52)
-    m_hoodie = cl.make_textured_material("Ibrahim_Hoodie", "cloth_hoodie_grey.png", roughness=0.72)
-    m_lining = cl.make_material("Ibrahim_HoodLining", (0.95, 0.96, 0.97), roughness=0.78)
-    m_tee = cl.make_material("Ibrahim_Tee", (0.96, 0.96, 0.98), roughness=0.66)
+    m_face = cl.make_textured_material("Ibrahim_Face", "face_ibrahim.png", roughness=0.72)
+    m_skin = cl.make_material("Ibrahim_Skin", (0.72, 0.50, 0.44), roughness=0.68)
+    m_hoodie = cl.make_textured_material("Ibrahim_Hoodie", "cloth_hoodie_grey.png", roughness=0.88)
+    m_lining = cl.make_material("Ibrahim_HoodLining", (0.68, 0.70, 0.73), roughness=0.90)
+    m_tee = cl.make_material("Ibrahim_Tee", (0.78, 0.80, 0.82), roughness=0.86)
     m_silver = cl.make_material("Ibrahim_Silver", (0.86, 0.88, 0.92), metallic=0.92, roughness=0.20)
-    m_hair = cl.make_material("Ibrahim_Hair", (0.08, 0.06, 0.05), roughness=0.85)
-    m_joggers = cl.make_material("Ibrahim_Joggers", (0.13, 0.14, 0.17), roughness=0.74)
-    m_sneaker = cl.make_material("Ibrahim_Sneaker", (0.92, 0.93, 0.95), roughness=0.48)
+    m_hair = cl.make_material("Ibrahim_Hair", (0.035, 0.03, 0.03), roughness=0.92)
+    m_joggers = cl.make_material("Ibrahim_Joggers", (0.06, 0.065, 0.08), roughness=0.88)
+    m_sneaker = cl.make_material("Ibrahim_Sneaker", (0.76, 0.78, 0.80), roughness=0.62)
     m_sole = cl.make_material("Ibrahim_Sole", (0.32, 0.34, 0.38), roughness=0.70)
 
     b = cl.RiggedBuilder("ibrahim_hero", scale=1.02, width_scale=1.02, height_scale=1.0)
@@ -88,38 +88,29 @@ def build_ibrahim_hero():
     for cx, cy, cz, roll in chain_pts:
         b.capsule("Chest", 0.017, 0.072, (cx, cy, cz), rot=(0.15, roll, 0.0), segments=10, mat=m_silver)
 
-    # Big chunky Minigore 2 square head with custom stylized Ibrahim face
+    # Proportional chunky Minigore-scale head mapped 1:1 with user's portrait
     b.head_box(
         "Head",
-        size=(0.64, 0.58, 0.58),
-        loc=(0.0, 0.0, 1.35),
-        bevel=0.07,
+        size=(0.58, 0.54, 0.64),
+        loc=(0.0, 0.0, 1.36),
+        bevel=0.04,
         mat_face=m_face,
         mat_sides=m_skin,
     )
 
-    # Sculpted grey hood UP wrapping back, cheeks, and top arch + crisp white inner fleece lining
-    b.box("Head", (0.78, 0.44, 0.67), (0.0, 0.14, 1.38), bevel=0.08, mat=m_hoodie, uv_scale=2.2)
-    b.box("Head", (0.12, 0.34, 0.60), (0.33, -0.09, 1.37), bevel=0.04, mat=m_hoodie, uv_scale=2.2)
-    b.box("Head", (0.12, 0.34, 0.60), (-0.33, -0.09, 1.37), bevel=0.04, mat=m_hoodie, uv_scale=2.2)
-    b.box("Head", (0.78, 0.54, 0.14), (0.0, 0.04, 1.69), rot=(-0.10, 0.0, 0.0), bevel=0.05, mat=m_hoodie, uv_scale=2.2)
+    # Sculpted grey hood UP wrapping back, sides, and top arch cleanly without face occlusion
+    b.box("Head", (0.72, 0.42, 0.70), (0.0, 0.13, 1.39), bevel=0.07, mat=m_hoodie, uv_scale=2.2)
+    b.box("Head", (0.10, 0.32, 0.64), (0.31, -0.08, 1.38), bevel=0.035, mat=m_hoodie, uv_scale=2.2)
+    b.box("Head", (0.10, 0.32, 0.64), (-0.31, -0.08, 1.38), bevel=0.035, mat=m_hoodie, uv_scale=2.2)
+    b.box("Head", (0.72, 0.50, 0.13), (0.0, 0.04, 1.72), rot=(-0.08, 0.0, 0.0), bevel=0.045, mat=m_hoodie, uv_scale=2.2)
 
-    # White inner fleece lining rim framing the face behind the cheeks/forehead edge
-    b.box("Head", (0.07, 0.16, 0.54), (0.29, -0.18, 1.36), bevel=0.02, mat=m_lining)
-    b.box("Head", (0.07, 0.16, 0.54), (-0.29, -0.18, 1.36), bevel=0.02, mat=m_lining)
-    b.box("Head", (0.66, 0.16, 0.075), (0.0, -0.18, 1.64), bevel=0.02, mat=m_lining)
+    # Soft off-white inner fleece lining framing behind the cheeks and forehead border
+    b.box("Head", (0.06, 0.15, 0.58), (0.27, -0.17, 1.37), bevel=0.02, mat=m_lining)
+    b.box("Head", (0.06, 0.15, 0.58), (-0.27, -0.17, 1.37), bevel=0.02, mat=m_lining)
+    b.box("Head", (0.60, 0.15, 0.07), (0.0, -0.17, 1.67), bevel=0.02, mat=m_lining)
 
-    # Fluffy wavy dark hair tufts peeking from under the front hood rim across forehead
-    hair_tufts = [
-        (-0.20, -0.22, 1.60, 0.095, (1.1, 0.9, 0.9)),
-        (-0.11, -0.24, 1.62, 0.110, (1.15, 0.95, 1.0)),
-        (-0.01, -0.25, 1.63, 0.115, (1.2, 0.95, 1.05)),
-        (0.09, -0.24, 1.62, 0.110, (1.15, 0.95, 1.0)),
-        (0.19, -0.22, 1.60, 0.095, (1.1, 0.9, 0.9)),
-        (0.0, -0.16, 1.64, 0.15, (1.6, 0.9, 0.65)),
-    ]
-    for hx, hy, hz, hrad, hscale in hair_tufts:
-        b.sphere("Head", hrad, (hx, hy, hz), scale=hscale, subdivisions=2, mat=m_hair)
+    # Subtle dark hair crown tucked cleanly behind the photo hairline for top-down depth
+    b.box("Head", (0.56, 0.40, 0.08), (0.0, -0.04, 1.66), bevel=0.03, mat=m_hair)
 
     arm_obj, mesh_obj = b.finalize()
     anims = cl.generate_character_animations(arm_obj, style="hero")

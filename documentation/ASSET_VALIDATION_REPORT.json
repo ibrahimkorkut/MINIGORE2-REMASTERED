@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-12-13T19:21:05.710206+00:00",
+  "timestamp_utc": "2026-12-13T19:36:07.086541+00:00",
   "total_glb_files": 56,
   "passed": 56,
   "failed": 0,
@@ -36,12 +36,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 6240,
+      "triangles": 5820,
       "triangle_budget": 12000,
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 700312
+      "bin_bytes": 950860
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\characters\\ibrahim_hero_lod1.glb",
@@ -51,12 +51,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 2804,
+      "triangles": 2618,
       "triangle_budget": 6000,
       "meshes": 1,
       "skins": 1,
       "animations": 9,
-      "bin_bytes": 523896
+      "bin_bytes": 783076
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\characters\\jenny_hunter_lod0.glb",
