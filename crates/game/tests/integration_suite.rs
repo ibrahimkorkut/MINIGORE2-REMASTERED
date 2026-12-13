@@ -23,7 +23,7 @@ fn loads_every_asset_in_manifest_with_rigs_clips_and_lods() {
     let root = repo_root();
     let manifest_path = root.join("assets/asset_manifest.json");
     let manifest = AssetManifest::from_file(&manifest_path).expect("parse asset_manifest.json");
-    assert_eq!(manifest.models.len(), 41, "expected 41 logical models in manifest");
+    assert_eq!(manifest.models.len(), 42, "expected 42 logical models in manifest");
 
     let registry = load_manifest_assets(&root, &manifest_path).expect("load_manifest_assets");
     for entry in &manifest.models {

@@ -38,6 +38,7 @@ fn main() -> anyhow::Result<()> {
                 let mut start_playing = true;
                 let mut initial_screen: Option<GameScreen> = None;
                 let mut smoke_biome: Option<BiomeId> = None;
+                let mut smoke_hero: Option<CharacterId> = None;
                 let mut i = 2;
                 while i < args.len() {
                     match args[i].as_str() {
@@ -105,6 +106,18 @@ fn main() -> anyhow::Result<()> {
                             }
                             i += 2;
                         }
+                        "--hero" => {
+                            if let Some(h) = args.get(i + 1) {
+                                smoke_hero = Some(match h.as_str() {
+                                    "john" => CharacterId::JohnHero,
+                                    "ibrahim" => CharacterId::Ibrahim,
+                                    "jenny" => CharacterId::JennyHunter,
+                                    "warden" => CharacterId::RangerWarden,
+                                    other => bail!("Unknown --hero value: {other}"),
+                                });
+                            }
+                            i += 2;
+                        }
                         _ => i += 1,
                     }
                 }
@@ -113,6 +126,7 @@ fn main() -> anyhow::Result<()> {
                     start_playing,
                     initial_screen,
                     smoke_biome,
+                    smoke_hero,
                     screenshot_path,
                 );
             }
@@ -126,7 +140,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    run_windowed_game(None, false, None, None, None)
+    run_windowed_game(None, false, None, None, None, None)
 }
 
 fn print_usage() {
@@ -135,7 +149,7 @@ fn print_usage() {
     println!("  minigore2_remastered                    Launch full playable game");
     println!("  minigore2_remastered --validate-assets  Validate all GLBs, LODs, clips, textures, WAVs");
     println!("  minigore2_remastered --benchmark-swarm N  Run 300-tick N-zombie simulation benchmark");
-    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--biome NAME] [--screenshot PATH]  Render N live wgpu frames and exit");
+    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--biome NAME] [--hero NAME] [--screenshot PATH]  Render N live wgpu frames and exit");
 }
 
 fn run_windowed_game(
@@ -143,6 +157,7 @@ fn run_windowed_game(
     start_playing: bool,
     initial_screen: Option<GameScreen>,
     smoke_biome: Option<BiomeId>,
+    smoke_hero: Option<CharacterId>,
     screenshot_path: Option<std::path::PathBuf>,
 ) -> anyhow::Result<()> {
     let config = EngineConfig::load_or_default(CONFIG_PATH).sanitized();
@@ -156,7 +171,8 @@ fn run_windowed_game(
         smoke_biome,
         smoke_test_frames,
         screenshot_path,
-    );
+    )
+    .with_smoke_hero(smoke_hero);
     run_app(app, config, runner_cfg)
 }
 
@@ -250,16 +266,16 @@ fn validate_all_assets() -> anyhow::Result<()> {
 
     println!("=== ASSET VALIDATION SUMMARY ===");
     println!("Models (LOD0):   {lod0_count}/{} loaded", manifest.models.len());
-    println!("Models (LOD1):   {lod1_count}/13 loaded");
+    println!("Models (LOD1):   {lod1_count}/14 loaded");
     println!("Animation clips: {clip_count} verified");
     println!("Textures (.png): {tex_loaded}/{} loaded", tex_files.len());
     println!("Audio (.wav):    {audio_loaded}/{} loaded", ALL_AUDIO_IDS.len());
 
-    if lod0_count != 41 {
-        missing.push(format!("expected 41 LOD0 models, got {lod0_count}"));
+    if lod0_count != 42 {
+        missing.push(format!("expected 42 LOD0 models, got {lod0_count}"));
     }
-    if lod1_count != 13 {
-        missing.push(format!("expected 13 LOD1 models, got {lod1_count}"));
+    if lod1_count != 14 {
+        missing.push(format!("expected 14 LOD1 models, got {lod1_count}"));
     }
     if tex_loaded < 33 {
         missing.push(format!("expected at least 33 PNG textures, got {tex_loaded}"));
@@ -275,7 +291,7 @@ fn validate_all_assets() -> anyhow::Result<()> {
         bail!("Asset validation failed with {} issue(s)", missing.len());
     }
 
-    println!("VALIDATION_PASSED: All 41 models, 13 LOD1 variants, animations, 33 textures, and 19 WAVs loaded cleanly.");
+    println!("VALIDATION_PASSED: All 42 models, 14 LOD1 variants, animations, {tex_loaded} textures, and 19 WAVs loaded cleanly.");
     Ok(())
 }
 

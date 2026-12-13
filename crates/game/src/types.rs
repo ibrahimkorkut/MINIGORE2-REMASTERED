@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CharacterId {
     JohnHero,
+    Ibrahim,
     JennyHunter,
     RangerWarden,
 }
@@ -18,9 +19,10 @@ impl Default for CharacterId {
 }
 
 impl CharacterId {
-    pub const fn all() -> [CharacterId; 3] {
+    pub const fn all() -> [CharacterId; 4] {
         [
             CharacterId::JohnHero,
+            CharacterId::Ibrahim,
             CharacterId::JennyHunter,
             CharacterId::RangerWarden,
         ]
@@ -29,6 +31,7 @@ impl CharacterId {
     pub const fn mesh_id(self) -> &'static str {
         match self {
             CharacterId::JohnHero => "john_hero",
+            CharacterId::Ibrahim => "ibrahim_hero",
             CharacterId::JennyHunter => "jenny_hunter",
             CharacterId::RangerWarden => "ranger_warden",
         }
@@ -37,6 +40,7 @@ impl CharacterId {
     pub const fn display_name(self) -> &'static str {
         match self {
             CharacterId::JohnHero => "John Gore",
+            CharacterId::Ibrahim => "Ibrahim",
             CharacterId::JennyHunter => "Jenny Hunter",
             CharacterId::RangerWarden => "Ranger Warden",
         }
@@ -45,6 +49,7 @@ impl CharacterId {
     pub const fn base_hp(self) -> f32 {
         match self {
             CharacterId::JohnHero => 120.0,
+            CharacterId::Ibrahim => 125.0,
             CharacterId::JennyHunter => 100.0,
             CharacterId::RangerWarden => 140.0,
         }
@@ -53,6 +58,7 @@ impl CharacterId {
     pub const fn base_speed(self) -> f32 {
         match self {
             CharacterId::JohnHero => 7.2,
+            CharacterId::Ibrahim => 7.9,
             CharacterId::JennyHunter => 8.4,
             CharacterId::RangerWarden => 6.8,
         }
@@ -61,6 +67,7 @@ impl CharacterId {
     pub const fn damage_mult(self) -> f32 {
         match self {
             CharacterId::JohnHero => 1.0,
+            CharacterId::Ibrahim => 1.10,
             CharacterId::JennyHunter => 1.08,
             CharacterId::RangerWarden => 1.15,
         }
@@ -69,6 +76,7 @@ impl CharacterId {
     pub const fn crit_bonus(self) -> f32 {
         match self {
             CharacterId::JohnHero => 0.08,
+            CharacterId::Ibrahim => 0.16,
             CharacterId::JennyHunter => 0.18,
             CharacterId::RangerWarden => 0.12,
         }
@@ -77,6 +85,7 @@ impl CharacterId {
     pub const fn description(self) -> &'static str {
         match self {
             CharacterId::JohnHero => "Balanced survivalist with steady firepower and solid grit.",
+            CharacterId::Ibrahim => "Hoodie-clad studio legend with quick reflexes and sharp critical aim.",
             CharacterId::JennyHunter => "Agile tracker with blistering movement speed and high crit chance.",
             CharacterId::RangerWarden => "Heavy-armored frontier veteran built to weather relentless hordes.",
         }
@@ -85,6 +94,7 @@ impl CharacterId {
     pub const fn unlock_cost(self) -> u32 {
         match self {
             CharacterId::JohnHero => 0,
+            CharacterId::Ibrahim => 0,
             CharacterId::JennyHunter => 350,
             CharacterId::RangerWarden => 650,
         }

@@ -22,6 +22,7 @@ if SCRIPT_DIR not in sys.path:
 
 import common_lib as cl
 import build_environments
+import build_ibrahim_character
 import build_props
 
 VENDOR_ASSETS = os.path.join(
@@ -887,10 +888,11 @@ def main():
         entries.extend(items)
         groups[gname] = {"count": len(items), "elapsed_sec": 0.0}
 
-    # 1. Playable Characters (3)
+    # 1. Playable Characters (4)
     gt = time.time()
     chars = [
         import_rigged_character("john_hero", "characters", "Models/JohnGore1st/JohnGore1st.prefab", 1.78, "hero", guids),
+        build_ibrahim_character.build_ibrahim_hero(),
         import_rigged_character("jenny_hunter", "characters", "Models/JennyGore1st/JennyGore1st.prefab", 1.72, "hero", guids),
         import_rigged_character("ranger_warden", "characters", "Models/BikeBaron1st/BikeBaron1st.prefab", 1.80, "hero", guids),
     ]

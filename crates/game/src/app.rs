@@ -3,7 +3,7 @@
 
 use crate::save::{load_profile, save_profile};
 use crate::simulation::GameSimulation;
-use crate::types::{AudioTrigger, BossKind, GameScreen, WeaponId, ZombieKind};
+use crate::types::{AudioTrigger, BossKind, CharacterId, GameScreen, WeaponId, ZombieKind};
 use crate::ui::{apply_theme, draw_ui, DebugHudStats, UiAction, UiCommand};
 use crate::vfx::{
     build_vfx_cube_model, build_vfx_decal_model_with_tex, build_vfx_glow_model,
@@ -92,6 +92,7 @@ pub struct MinigoreApp {
     smoke_test_start_playing: bool,
     initial_screen: Option<GameScreen>,
     smoke_biome: Option<BiomeId>,
+    smoke_hero: Option<CharacterId>,
     smoke_test_frames: Option<u32>,
     screenshot_path: Option<std::path::PathBuf>,
     last_aim_world: Vec3,
@@ -173,6 +174,7 @@ impl MinigoreApp {
             smoke_test_start_playing,
             initial_screen,
             smoke_biome,
+            smoke_hero: None,
             smoke_test_frames,
             screenshot_path,
             last_aim_world: Vec3::new(0.0, 0.0, 5.0),
@@ -181,6 +183,11 @@ impl MinigoreApp {
             pending_fixed_input: PendingFixedInput::default(),
             fixed_consumed_this_frame: false,
         }
+    }
+
+    pub fn with_smoke_hero(mut self, hero: Option<CharacterId>) -> Self {
+        self.smoke_hero = hero;
+        self
     }
 
     fn load_and_upload_assets(&mut self, renderer: Option<&mut Renderer>) -> anyhow::Result<()> {
@@ -499,6 +506,9 @@ impl GameApp for MinigoreApp {
 
         if let Some(biome) = self.smoke_biome {
             self.sim.selected_biome = biome;
+        }
+        if let Some(hero) = self.smoke_hero {
+            self.sim.selected_character = hero;
         }
         if self.smoke_test_start_playing {
             let biome = self.smoke_biome.unwrap_or(BiomeId::Forest);
@@ -1036,6 +1046,7 @@ const fn boss_lod1_mesh_id(kind: BossKind) -> &'static str {
 fn static_mesh_id(id: &str) -> Option<&'static str> {
     match id {
         "john_hero" => Some("john_hero"),
+        "ibrahim_hero" => Some("ibrahim_hero"),
         "jenny_hunter" => Some("jenny_hunter"),
         "ranger_warden" => Some("ranger_warden"),
         "zombie_basic" => Some("zombie_basic"),

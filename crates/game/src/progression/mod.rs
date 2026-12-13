@@ -63,7 +63,7 @@ impl Default for ProgressionState {
             gold: 0,
             total_kills: 0,
             highest_wave: 0,
-            unlocked_characters: vec![CharacterId::JohnHero],
+            unlocked_characters: vec![CharacterId::JohnHero, CharacterId::Ibrahim],
             unlocked_weapons: vec![WeaponId::Pistol, WeaponId::Shotgun],
             weapon_levels: [1; 6],
             player_upgrade_levels: PlayerUpgradeLevels::default(),
@@ -74,7 +74,7 @@ impl Default for ProgressionState {
 
 impl ProgressionState {
     pub fn is_character_unlocked(&self, ch: CharacterId) -> bool {
-        self.unlocked_characters.contains(&ch)
+        ch.unlock_cost() == 0 || self.unlocked_characters.contains(&ch)
     }
 
     pub fn is_weapon_unlocked(&self, w: WeaponId) -> bool {
