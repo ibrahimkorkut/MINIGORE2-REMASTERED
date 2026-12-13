@@ -395,6 +395,10 @@ pub fn draw_ui(
         }
     }
 
+    if config.show_fps {
+        draw_fps_counter(ctx, debug_stats);
+    }
+
     if *show_debug {
         draw_debug_profiler(ctx, debug_stats, show_debug);
     }
@@ -1103,6 +1107,24 @@ fn draw_settings(
                 changed |= ui
                     .checkbox(&mut config.vsync, "Vertical Sync (VSync - applies on restart)")
                     .changed();
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label("Show FPS Counter");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let fps_label = if config.show_fps { "ON" } else { "OFF" };
+                        let fps_style = if config.show_fps {
+                            ArcadeBtnStyle::PlayGreen
+                        } else {
+                            ArcadeBtnStyle::Crimson
+                        };
+                        if arcade_button(ui, fps_label, fps_style, 104.0, 32.0) {
+                            config.show_fps = !config.show_fps;
+                            changed = true;
+                            action.play_click = true;
+                        }
+                    });
+                });
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     ui.label("Difficulty Scale");
                     changed |= ui
@@ -1680,6 +1702,38 @@ fn draw_end_screen(
                 });
                 draw_plaque_inner_trim(ui, COLOR_BRASS);
             });
+        });
+}
+
+fn draw_fps_counter(ctx: &egui::Context, stats: &DebugHudStats) {
+    egui::Area::new(egui::Id::new("hud_fps_counter"))
+        .anchor(Align2::RIGHT_BOTTOM, EguiVec2::new(-16.0, -14.0))
+        .show(ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(EguiVec2::new(146.0, 32.0), Sense::hover());
+            let p = ui.painter();
+            p.rect_filled(
+                rect,
+                Rounding::same(7.0),
+                Color32::from_rgba_unmultiplied(24, 18, 16, 225),
+            );
+            p.rect_stroke(rect, Rounding::same(7.0), Stroke::new(2.2_f32, COLOR_INK));
+            let col = if stats.fps >= 55.0 {
+                COLOR_CLOVER_GREEN
+            } else if stats.fps >= 30.0 {
+                COLOR_GOLD
+            } else {
+                COLOR_CRIMSON
+            };
+            draw_outlined_text(
+                p,
+                rect.center(),
+                Align2::CENTER_CENTER,
+                &format!("{:.0} FPS  ·  {:.1}ms", stats.fps, stats.frame_time_ms),
+                display_font(16.0),
+                col,
+                COLOR_INK,
+                1.6,
+            );
         });
 }
 

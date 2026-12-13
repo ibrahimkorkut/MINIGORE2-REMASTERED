@@ -14,6 +14,7 @@ pub struct EngineConfig {
     pub vsync: bool,
     pub shadow_quality: u8,
     pub bloom_enabled: bool,
+    pub show_fps: bool,
     pub master_volume: f32,
     pub sfx_volume: f32,
     pub music_volume: f32,
@@ -29,6 +30,7 @@ impl Default for EngineConfig {
             vsync: true,
             shadow_quality: 2,
             bloom_enabled: true,
+            show_fps: true,
             master_volume: 0.8,
             sfx_volume: 1.0,
             music_volume: 0.6,
@@ -97,6 +99,7 @@ mod tests {
         cfg.window_height = 1080;
         cfg.fullscreen = true;
         cfg.bloom_enabled = false;
+        cfg.show_fps = false;
         cfg.master_volume = 0.65;
         cfg.difficulty_scale = 1.75;
 
@@ -115,5 +118,6 @@ mod tests {
         assert_eq!(parsed.window_width, 1600);
         assert_eq!(parsed.window_height, 720);
         assert_eq!(parsed.shadow_quality, 3);
+        assert!(parsed.show_fps);
     }
 }

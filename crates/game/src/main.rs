@@ -74,6 +74,10 @@ fn main() -> anyhow::Result<()> {
                                         start_playing = false;
                                         initial_screen = Some(GameScreen::Shop);
                                     }
+                                    "settings" => {
+                                        start_playing = false;
+                                        initial_screen = Some(GameScreen::Settings);
+                                    }
                                     "combat" => {
                                         start_playing = true;
                                         initial_screen = Some(GameScreen::Playing);
