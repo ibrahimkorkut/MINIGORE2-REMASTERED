@@ -214,11 +214,6 @@ impl GameSimulation {
 
     /// Convenience step adapter for `engine_core::InputState`.
     pub fn step_from_input(&mut self, dt: f32, input: &InputState, aim_world: Vec3) {
-        let raw_move = input.movement_axis();
-        let move_axis = Vec2::new(raw_move.x, -raw_move.y);
-
-        let fire_held = input.is_mouse_pressed(MouseButton::Left)
-            || input.gamepad.right_trigger > 0.25;
         let reload_pressed = input.is_key_just_pressed(KeyCode::KeyR);
         let dash_pressed = input.is_key_just_pressed(KeyCode::ShiftLeft)
             || input.is_key_just_pressed(KeyCode::Space);
@@ -247,6 +242,36 @@ impl GameSimulation {
         } else if scroll_y < -0.1 {
             self.scroll_weapon(1);
         }
+
+        self.step_from_input_with_latched(
+            dt,
+            input,
+            aim_world,
+            reload_pressed,
+            dash_pressed,
+            rage_pressed,
+            weapon_switch,
+        );
+    }
+
+    /// Fixed-timestep input adapter using pre-latched edge triggers so high-FPS render
+    /// frames never drop `R`, `Shift`, `Q`/`Space`, or `1-6` key presses between ticks.
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_from_input_with_latched(
+        &mut self,
+        dt: f32,
+        input: &InputState,
+        aim_world: Vec3,
+        reload_pressed: bool,
+        dash_pressed: bool,
+        rage_pressed: bool,
+        weapon_switch: Option<usize>,
+    ) {
+        let raw_move = input.movement_axis();
+        let move_axis = Vec2::new(raw_move.x, -raw_move.y);
+
+        let fire_held = input.is_mouse_pressed(MouseButton::Left)
+            || input.gamepad.right_trigger > 0.25;
 
         if let Some(stick) = input.gamepad_aim_axis() {
             let stick_target = self.player.position + Vec3::new(stick.x, 0.0, -stick.y) * 8.0;
@@ -332,9 +357,16 @@ impl GameSimulation {
             self.screen_shake_trauma = (self.screen_shake_trauma + 0.4).min(1.0);
         }
 
-        // Weapon firing.
+        // Weapon firing (auto-reloads when pulling the trigger on an empty magazine).
         let mut combat_out = CombatStepOutput::default();
         if fire_held && self.player.is_alive() {
+            let need_auto_reload = {
+                let slot = self.weapons.active_slot();
+                !slot.effective_stats().is_melee && !slot.is_reloading() && slot.mag_ammo == 0
+            };
+            if need_auto_reload && self.weapons.start_reload() {
+                self.pending_audio.push(AudioTrigger::Reload);
+            }
             let aim_dir = self.player.aim_direction();
             let muzzle = self.player.position + Vec3::Y * 1.05 + aim_dir * 0.75;
             if let Some(fire_res) = self.weapons.try_fire(
@@ -897,5 +929,15 @@ mod tests {
             avg_ms < 16.0,
             "250-zombie swarm tick took {avg_ms:.3} ms (must be < 16.0 ms)"
         );
+    }
+
+    #[test]
+    fn firing_on_empty_mag_triggers_auto_reload() {
+        let mut sim = GameSimulation::default();
+        sim.start_new_run(BiomeId::Forest, CharacterId::JohnHero, WeaponId::Pistol);
+        sim.weapons.active_slot_mut().mag_ammo = 0;
+
+        sim.step(0.016, Vec2::ZERO, Vec3::Z, true, false, false, false, None);
+        assert!(sim.weapons().active_slot().is_reloading());
     }
 }

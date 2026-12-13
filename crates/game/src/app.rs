@@ -12,7 +12,7 @@ use crate::vfx::{
 use engine_animation::{compute_skin_matrices, AnimationPlayer, MAX_JOINTS};
 use engine_assets::{load_manifest_assets, AssetManifest, AssetRegistry};
 use engine_audio::AudioManager;
-use engine_core::{EngineConfig, EngineContext, GameApp};
+use engine_core::{EngineConfig, EngineContext, GameApp, InputState};
 use engine_renderer::{InstanceRaw, RenderStats, RenderSubmission, Renderer, TopDownCamera};
 use engine_scene::{is_sphere_visible, BiomeId};
 use glam::{Mat4, Quat, Vec3};
@@ -56,6 +56,15 @@ enum MusicTrack {
     Combat,
 }
 
+#[derive(Debug, Default, Clone, Copy)]
+struct PendingFixedInput {
+    reload: bool,
+    dash: bool,
+    rage: bool,
+    weapon_switch: Option<usize>,
+    scroll_steps: i32,
+}
+
 /// Top-level `GameApp` driving Minigore 2: Zombies Remastered.
 pub struct MinigoreApp {
     pub sim: GameSimulation,
@@ -86,6 +95,8 @@ pub struct MinigoreApp {
     last_aim_world: Vec3,
     total_fps_samples: f64,
     total_fps_frames: u64,
+    pending_fixed_input: PendingFixedInput,
+    fixed_consumed_this_frame: bool,
 }
 
 impl Default for MinigoreApp {
@@ -148,6 +159,8 @@ impl MinigoreApp {
             last_aim_world: Vec3::new(0.0, 0.0, 5.0),
             total_fps_samples: 0.0,
             total_fps_frames: 0,
+            pending_fixed_input: PendingFixedInput::default(),
+            fixed_consumed_this_frame: false,
         }
     }
 
@@ -395,6 +408,45 @@ impl MinigoreApp {
         }
     }
 
+    fn latch_gameplay_inputs(&mut self, input: &InputState) {
+        if self.sim.screen != GameScreen::Playing {
+            self.pending_fixed_input = PendingFixedInput::default();
+            return;
+        }
+        if input.is_key_just_pressed(KeyCode::KeyR) || input.is_key_pressed(KeyCode::KeyR) {
+            self.pending_fixed_input.reload = true;
+        }
+        if input.is_key_just_pressed(KeyCode::ShiftLeft) || input.is_key_just_pressed(KeyCode::Space) {
+            self.pending_fixed_input.dash = true;
+        }
+        if input.is_key_just_pressed(KeyCode::KeyQ) || input.is_key_just_pressed(KeyCode::Space) {
+            self.pending_fixed_input.rage = true;
+        }
+        let digit_keys = [
+            KeyCode::Digit1,
+            KeyCode::Digit2,
+            KeyCode::Digit3,
+            KeyCode::Digit4,
+            KeyCode::Digit5,
+            KeyCode::Digit6,
+        ];
+        for (idx, key) in digit_keys.into_iter().enumerate() {
+            if input.is_key_just_pressed(key) {
+                self.pending_fixed_input.weapon_switch = Some(idx);
+            }
+        }
+        let ctrl_held =
+            input.is_key_pressed(KeyCode::ControlLeft) || input.is_key_pressed(KeyCode::ControlRight);
+        if !ctrl_held {
+            let scroll_y = input.scroll_delta().y;
+            if scroll_y > 0.1 {
+                self.pending_fixed_input.scroll_steps -= 1;
+            } else if scroll_y < -0.1 {
+                self.pending_fixed_input.scroll_steps += 1;
+            }
+        }
+    }
+
     fn evaluate_skin_palette(&self, mesh_id: &str, anim: &AnimationPlayer) -> [[f32; 16]; MAX_JOINTS] {
         if let Some(model) = self.assets.get_model(mesh_id) {
             if let Some(skeleton) = &model.skeleton {
@@ -438,7 +490,17 @@ impl GameApp for MinigoreApp {
 
     fn on_fixed_update(&mut self, ctx: &mut EngineContext) {
         if self.sim.screen != GameScreen::Playing {
+            self.pending_fixed_input = PendingFixedInput::default();
             return;
+        }
+
+        if !self.fixed_consumed_this_frame {
+            self.latch_gameplay_inputs(&ctx.input);
+            self.fixed_consumed_this_frame = true;
+        }
+        let pending = std::mem::take(&mut self.pending_fixed_input);
+        if pending.scroll_steps != 0 {
+            self.sim.scroll_weapon(pending.scroll_steps);
         }
 
         let dt = ctx.time.fixed_dt;
@@ -453,7 +515,15 @@ impl GameApp for MinigoreApp {
             });
         self.last_aim_world = aim_world;
 
-        self.sim.step_from_input(dt, &ctx.input, aim_world);
+        self.sim.step_from_input_with_latched(
+            dt,
+            &ctx.input,
+            aim_world,
+            pending.reload,
+            pending.dash,
+            pending.rage,
+            pending.weapon_switch,
+        );
 
         let audio_events = self.sim.drain_audio();
         self.dispatch_audio_triggers(audio_events);
@@ -501,8 +571,14 @@ impl GameApp for MinigoreApp {
         }
 
         if self.sim.screen == GameScreen::Playing {
+            if !self.fixed_consumed_this_frame {
+                self.latch_gameplay_inputs(&ctx.input);
+            }
             self.update_animations(ctx.time.dt);
-        } else if matches!(
+        } else {
+            self.pending_fixed_input = PendingFixedInput::default();
+        }
+        if matches!(
             self.sim.screen,
             GameScreen::MainMenu
                 | GameScreen::CharacterSelect
@@ -538,6 +614,7 @@ impl GameApp for MinigoreApp {
 
         self.sync_music();
         self.update_debug_stats(ctx);
+        self.fixed_consumed_this_frame = false;
     }
 
     fn on_render_ui(&mut self, ctx: &mut EngineContext) {
@@ -956,5 +1033,38 @@ mod tests {
         assert_eq!(frames, 5);
         assert_eq!(app.sim.screen, GameScreen::Playing);
         assert!(app.sim.zombies().len() >= 12);
+    }
+
+    #[test]
+    fn high_fps_reload_keypress_is_not_dropped_between_fixed_steps() {
+        let mut app = MinigoreApp::new(true, None);
+        let mut ctx = EngineContext::new_headless(EngineConfig::default());
+        app.on_init(&mut ctx).expect("init");
+
+        // Spend ammo so weapon is eligible to reload.
+        app.sim.weapons_mut().active_slot_mut().mag_ammo = 3;
+
+        // Simulate a 1.3ms (~770 FPS) frame where fixed update does not run.
+        ctx.time.advance(0.0013);
+        assert!(!ctx.time.consume_fixed_step());
+        ctx.input.inject_key_event(KeyCode::KeyR, winit::event::ElementState::Pressed);
+        app.on_update(&mut ctx);
+        ctx.input.begin_frame();
+        ctx.input.inject_key_event(KeyCode::KeyR, winit::event::ElementState::Released);
+
+        // Advance ~770 FPS frames until a fixed step finally ticks (~13 frames).
+        for _ in 0..16 {
+            ctx.time.advance(0.0013);
+            while ctx.time.consume_fixed_step() {
+                app.on_fixed_update(&mut ctx);
+            }
+            app.on_update(&mut ctx);
+            ctx.input.begin_frame();
+        }
+
+        assert!(
+            app.sim.weapons().active_slot().is_reloading(),
+            "KeyR pressed between 60Hz fixed ticks must still trigger reload at high FPS"
+        );
     }
 }

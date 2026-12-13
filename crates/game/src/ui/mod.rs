@@ -1709,7 +1709,7 @@ fn draw_fps_counter(ctx: &egui::Context, stats: &DebugHudStats) {
     egui::Area::new(egui::Id::new("hud_fps_counter"))
         .anchor(Align2::RIGHT_BOTTOM, EguiVec2::new(-16.0, -14.0))
         .show(ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(EguiVec2::new(146.0, 32.0), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(EguiVec2::new(98.0, 32.0), Sense::hover());
             let p = ui.painter();
             p.rect_filled(
                 rect,
@@ -1728,7 +1728,7 @@ fn draw_fps_counter(ctx: &egui::Context, stats: &DebugHudStats) {
                 p,
                 rect.center(),
                 Align2::CENTER_CENTER,
-                &format!("{:.0} FPS  ·  {:.1}ms", stats.fps, stats.frame_time_ms),
+                &format!("{:.0} FPS", stats.fps),
                 display_font(16.0),
                 col,
                 COLOR_INK,
