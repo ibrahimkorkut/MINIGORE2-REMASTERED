@@ -803,18 +803,24 @@ impl GameApp for MinigoreApp {
                 player.aim_direction()
             };
             let right = Vec3::new(aim_fwd.z, 0.0, -aim_fwd.x);
+            let weapon_id = if in_menu_showcase {
+                self.sim.selected_weapon
+            } else {
+                self.sim.weapons().active_weapon()
+            };
+            let (fwd_off, right_off, w_scale) = if weapon_id == WeaponId::Chainsaw {
+                (0.54 * p_scale, 0.24 * p_scale, p_scale * 1.18)
+            } else {
+                (0.46 * p_scale, 0.38 * p_scale, p_scale * 1.1)
+            };
             let weapon_pos = p_pos
                 + Vec3::Y * (0.48 * p_scale)
-                + aim_fwd * (0.46 * p_scale)
-                + right * (0.38 * p_scale);
+                + aim_fwd * fwd_off
+                + right * right_off;
             let w_mat = Mat4::from_translation(weapon_pos)
                 * Mat4::from_rotation_y(hero_yaw)
-                * Mat4::from_scale(Vec3::splat(p_scale * 1.1));
-            let weapon_mesh = if in_menu_showcase {
-                self.sim.selected_weapon.mesh_id()
-            } else {
-                self.sim.weapons().active_weapon().mesh_id()
-            };
+                * Mat4::from_scale(Vec3::splat(w_scale));
+            let weapon_mesh = weapon_id.mesh_id();
             static_instances.push((weapon_mesh, InstanceRaw::from_matrix(w_mat)));
 
             if self.sim.screen == GameScreen::Playing {

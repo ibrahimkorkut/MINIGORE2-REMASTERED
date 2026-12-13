@@ -367,8 +367,14 @@ impl GameSimulation {
             if need_auto_reload && self.weapons.start_reload() {
                 self.pending_audio.push(AudioTrigger::Reload);
             }
+            let is_melee = self.weapons.active_slot().effective_stats().is_melee;
             let aim_dir = self.player.aim_direction();
-            let muzzle = self.player.position + Vec3::Y * 1.05 + aim_dir * 0.75;
+            let scale = self.player.model_scale();
+            let muzzle = if is_melee {
+                self.player.position + Vec3::Y * (0.52 * scale)
+            } else {
+                self.player.position + Vec3::Y * 1.05 + aim_dir * 0.75
+            };
             if let Some(fire_res) = self.weapons.try_fire(
                 muzzle,
                 aim_dir,
@@ -417,7 +423,9 @@ impl GameSimulation {
                     });
                 }
 
-                if let Some(cleave) = fire_res.melee {
+                if let Some(mut cleave) = fire_res.melee {
+                    cleave.range *= scale;
+                    cleave.blade_half_width *= scale;
                     resolve_melee_cleave(
                         &cleave,
                         &mut self.zombies,

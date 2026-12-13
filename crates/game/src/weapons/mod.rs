@@ -135,6 +135,7 @@ pub struct MeleeCleave {
     pub origin: Vec3,
     pub direction: Vec3,
     pub range: f32,
+    pub blade_half_width: f32,
     pub cos_half_angle: f32,
     pub damage: f32,
     pub knockback: f32,
@@ -329,6 +330,7 @@ impl WeaponInventory {
                 origin: muzzle_origin,
                 direction: base_dir,
                 range: stats.range,
+                blade_half_width: 0.22,
                 cos_half_angle: (stats.spread_rad * 0.5).cos(),
                 damage: final_dmg,
                 knockback: stats.knockback,
@@ -339,9 +341,7 @@ impl WeaponInventory {
                 shots: Vec::new(),
                 melee: Some(cleave),
                 audio: AudioTrigger::WeaponFire(slot.id),
-                vfx: vec![VfxEvent::HitSpark {
-                    pos: muzzle_origin + base_dir * 1.4,
-                }],
+                vfx: Vec::new(),
                 trauma: 0.06,
             });
         }

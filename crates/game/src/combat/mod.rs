@@ -259,7 +259,22 @@ pub fn resolve_explosion_chain(
     }
 }
 
-/// Applies a close-range Chainsaw cone cleave against zombies, bosses, and barrels.
+/// Returns closest point on 2D segment `a..=b` to `target_xz` when within `hit_radius`.
+#[inline]
+fn blade_capsule_contact(seg_a: Vec2, seg_b: Vec2, target_xz: Vec2, hit_radius: f32) -> Option<Vec2> {
+    if segment_point_dist_sq_xz(seg_a, seg_b, target_xz) > hit_radius * hit_radius {
+        return None;
+    }
+    let ab = seg_b - seg_a;
+    let len_sq = ab.length_squared();
+    if len_sq < 1e-8 {
+        return Some(seg_a);
+    }
+    let t = ((target_xz - seg_a).dot(ab) / len_sq).clamp(0.0, 1.0);
+    Some(seg_a + ab * t)
+}
+
+/// Applies a close-range Chainsaw blade capsule cleave against zombies, bosses, and barrels.
 pub fn resolve_melee_cleave(
     cleave: &MeleeCleave,
     zombies: &mut [ZombieEntity],
@@ -269,47 +284,49 @@ pub fn resolve_melee_cleave(
     out: &mut CombatStepOutput,
 ) {
     let origin_xz = Vec2::new(cleave.origin.x, cleave.origin.z);
-    let dir_xz = Vec2::new(cleave.direction.x, cleave.direction.z).normalize_or_zero();
+    let dir_xz = Vec2::new(cleave.direction.x, cleave.direction.z)
+        .try_normalize()
+        .unwrap_or(Vec2::Y);
+    let half_w = cleave.blade_half_width.max(0.12);
+    let blade_len = (cleave.range - half_w).max(0.45);
+    let seg_a = origin_xz + dir_xz * 0.30;
+    let seg_b = origin_xz + dir_xz * blade_len;
+    let spark_y = cleave.origin.y.max(0.5);
     let mut barrel_blasts = Vec::new();
 
     for (zi, z) in zombies.iter_mut().enumerate() {
         if !z.is_alive() {
             continue;
         }
-        let to_z = Vec2::new(z.pos.x, z.pos.z) - origin_xz;
-        let dist = to_z.length();
-        if dist <= cleave.range + z.radius {
-            let dot = if dist > 1e-4 {
-                (to_z / dist).dot(dir_xz)
-            } else {
-                1.0
-            };
-            if dot >= cleave.cos_half_angle || dist <= z.radius + 0.8 {
-                let (_, killed) = z.apply_damage(
-                    cleave.damage,
-                    cleave.direction,
-                    cleave.knockback,
-                    cleave.is_crit,
-                    false,
-                );
-                out.audio.push(AudioTrigger::ZombieHit(z.pos));
-                out.vfx.push(VfxEvent::BloodBurst {
-                    pos: z.pos + Vec3::Y * 0.9,
-                    count: if killed { 14 } else { 6 },
+        let target_xz = Vec2::new(z.pos.x, z.pos.z);
+        if let Some(contact) = blade_capsule_contact(seg_a, seg_b, target_xz, z.radius + half_w) {
+            let (_, killed) = z.apply_damage(
+                cleave.damage,
+                cleave.direction,
+                cleave.knockback,
+                cleave.is_crit,
+                false,
+            );
+            out.audio.push(AudioTrigger::ZombieHit(z.pos));
+            out.vfx.push(VfxEvent::HitSpark {
+                pos: Vec3::new(contact.x, spark_y, contact.y),
+            });
+            out.vfx.push(VfxEvent::BloodBurst {
+                pos: z.pos + Vec3::Y * 0.9,
+                count: if killed { 14 } else { 6 },
+                scale: z.kind.scale(),
+            });
+            if killed {
+                out.audio.push(AudioTrigger::ZombieDeath(z.pos));
+                out.vfx.push(VfxEvent::BloodDecal {
+                    pos: z.pos,
                     scale: z.kind.scale(),
                 });
-                if killed {
-                    out.audio.push(AudioTrigger::ZombieDeath(z.pos));
-                    out.vfx.push(VfxEvent::BloodDecal {
-                        pos: z.pos,
-                        scale: z.kind.scale(),
-                    });
-                    out.kills.push(KillRecord {
-                        pos: z.pos,
-                        zombie_index: Some(zi),
-                        boss_index: None,
-                    });
-                }
+                out.kills.push(KillRecord {
+                    pos: z.pos,
+                    zombie_index: Some(zi),
+                    boss_index: None,
+                });
             }
         }
     }
@@ -318,32 +335,27 @@ pub fn resolve_melee_cleave(
         if !b.is_alive() {
             continue;
         }
-        let to_b = Vec2::new(b.pos.x, b.pos.z) - origin_xz;
-        let dist = to_b.length();
-        if dist <= cleave.range + b.radius {
-            let dot = if dist > 1e-4 {
-                (to_b / dist).dot(dir_xz)
-            } else {
-                1.0
-            };
-            if dot >= cleave.cos_half_angle {
-                let (_, killed, enrage) =
-                    b.apply_damage(cleave.damage, cleave.direction, cleave.knockback);
-                out.vfx.push(VfxEvent::BloodBurst {
-                    pos: b.pos + Vec3::Y * 1.1,
-                    count: 8,
-                    scale: 1.4,
+        let target_xz = Vec2::new(b.pos.x, b.pos.z);
+        if let Some(contact) = blade_capsule_contact(seg_a, seg_b, target_xz, b.radius + half_w) {
+            let (_, killed, enrage) =
+                b.apply_damage(cleave.damage, cleave.direction, cleave.knockback);
+            out.vfx.push(VfxEvent::HitSpark {
+                pos: Vec3::new(contact.x, spark_y, contact.y),
+            });
+            out.vfx.push(VfxEvent::BloodBurst {
+                pos: b.pos + Vec3::Y * 1.1,
+                count: 8,
+                scale: 1.4,
+            });
+            if enrage {
+                out.audio.push(AudioTrigger::BossRoar(b.pos));
+            }
+            if killed {
+                out.kills.push(KillRecord {
+                    pos: b.pos,
+                    zombie_index: None,
+                    boss_index: Some(bi),
                 });
-                if enrage {
-                    out.audio.push(AudioTrigger::BossRoar(b.pos));
-                }
-                if killed {
-                    out.kills.push(KillRecord {
-                        pos: b.pos,
-                        zombie_index: None,
-                        boss_index: Some(bi),
-                    });
-                }
             }
         }
     }
@@ -352,9 +364,13 @@ pub fn resolve_melee_cleave(
         if barrel.exploded {
             continue;
         }
-        let to_bar = Vec2::new(barrel.pos.x, barrel.pos.z) - origin_xz;
-        let dist = to_bar.length();
-        if dist <= cleave.range + barrel.radius {
+        let target_xz = Vec2::new(barrel.pos.x, barrel.pos.z);
+        if let Some(contact) =
+            blade_capsule_contact(seg_a, seg_b, target_xz, barrel.radius + half_w)
+        {
+            out.vfx.push(VfxEvent::HitSpark {
+                pos: Vec3::new(contact.x, spark_y, contact.y),
+            });
             barrel.hp -= cleave.damage;
             if barrel.hp <= 0.0 {
                 barrel.exploded = true;
@@ -657,5 +673,47 @@ mod tests {
         assert!(barrels[1].exploded, "second barrel should chain-detonate");
         assert!(!zombies[0].is_alive(), "zombie near chain-detonated barrel should die");
         assert_eq!(out.kills.len(), 1);
+    }
+
+    #[test]
+    fn chainsaw_hitbox_matches_blade_and_ignores_distant_or_rear_targets() {
+        let mut player = PlayerState::new(CharacterId::JohnHero, 0.0, 0.0, 0.0);
+        let mut zombies = vec![
+            ZombieEntity::new(1, ZombieKind::Basic, Vec3::new(0.0, 0.0, 1.25), 1.0, 1.0, 1.0),
+            ZombieEntity::new(2, ZombieKind::Basic, Vec3::new(0.0, 0.0, 2.3), 1.0, 1.0, 1.0),
+            ZombieEntity::new(3, ZombieKind::Basic, Vec3::new(0.0, 0.0, -0.8), 1.0, 1.0, 1.0),
+        ];
+        let mut bosses = Vec::new();
+        let mut barrels = vec![BarrelEntity::new(1, Vec3::new(0.0, 0.0, -0.8))];
+        let mut out = CombatStepOutput::default();
+
+        let cleave = MeleeCleave {
+            origin: Vec3::new(0.0, 0.52, 0.0),
+            direction: Vec3::Z,
+            range: 1.35,
+            blade_half_width: 0.22,
+            cos_half_angle: (0.62 * 0.5_f32).cos(),
+            damage: 34.0,
+            knockback: 4.2,
+            is_crit: false,
+        };
+
+        resolve_melee_cleave(
+            &cleave,
+            &mut zombies,
+            &mut bosses,
+            &mut barrels,
+            &mut player,
+            &mut out,
+        );
+
+        assert!(zombies[0].hp < zombies[0].max_hp, "front zombie at 1.25m should be hit");
+        assert_eq!(zombies[1].hp, zombies[1].max_hp, "distant zombie at 2.3m should not be hit");
+        assert_eq!(zombies[2].hp, zombies[2].max_hp, "rear zombie at -0.8m should not be hit");
+        assert_eq!(barrels[0].hp, barrels[0].max_hp, "rear barrel at -0.8m should not be hit");
+        assert!(
+            out.vfx.iter().any(|ev| matches!(ev, VfxEvent::HitSpark { pos } if pos.z <= 1.35)),
+            "contact HitSpark should spawn on blade within z <= 1.35"
+        );
     }
 }
