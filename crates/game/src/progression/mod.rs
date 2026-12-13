@@ -77,6 +77,28 @@ impl ProgressionState {
         ch.unlock_cost() == 0 || self.unlocked_characters.contains(&ch)
     }
 
+    pub fn is_biome_unlocked(&self, biome: BiomeId) -> bool {
+        let all = BiomeId::all();
+        let Some(idx) = all.iter().position(|&b| b == biome) else {
+            return false;
+        };
+        idx == 0 || self.completed_biomes.contains(&all[idx - 1])
+    }
+
+    pub fn unlocked_biomes(&self) -> Vec<BiomeId> {
+        BiomeId::all()
+            .into_iter()
+            .filter(|&b| self.is_biome_unlocked(b))
+            .collect()
+    }
+
+    pub fn highest_unlocked_biome(&self) -> BiomeId {
+        self.unlocked_biomes()
+            .into_iter()
+            .last()
+            .unwrap_or(BiomeId::Forest)
+    }
+
     pub fn is_weapon_unlocked(&self, w: WeaponId) -> bool {
         self.unlocked_weapons.contains(&w)
     }
@@ -215,5 +237,26 @@ mod tests {
         }
         assert_eq!(prog.player_upgrade_level(UpgradeKind::MaxHp), 5);
         assert!((prog.bonus_max_hp() - 100.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn stage_progression_unlocks_sequentially_after_clearing_previous_stage() {
+        let mut prog = ProgressionState::default();
+        let all = BiomeId::all();
+        assert!(prog.is_biome_unlocked(all[0]));
+        for &locked in &all[1..] {
+            assert!(!prog.is_biome_unlocked(locked));
+        }
+        assert_eq!(prog.highest_unlocked_biome(), all[0]);
+
+        for idx in 0..(all.len() - 1) {
+            prog.mark_biome_completed(all[idx]);
+            assert!(prog.is_biome_unlocked(all[idx + 1]));
+            assert_eq!(prog.highest_unlocked_biome(), all[idx + 1]);
+            for &still_locked in &all[(idx + 2)..] {
+                assert!(!prog.is_biome_unlocked(still_locked));
+            }
+        }
+        assert_eq!(prog.unlocked_biomes().len(), all.len());
     }
 }

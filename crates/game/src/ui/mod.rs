@@ -12,6 +12,171 @@ use egui::{
 use engine_core::EngineConfig;
 use engine_net::{NetMode, NetRole, NetStatus};
 use engine_scene::{biome_config, BiomeId};
+use std::sync::Arc;
+
+struct UiThumbnails {
+    hero_john: egui::TextureHandle,
+    hero_jenny: egui::TextureHandle,
+    hero_warden: egui::TextureHandle,
+    weapon_pistol: egui::TextureHandle,
+    weapon_shotgun: egui::TextureHandle,
+    weapon_assault_rifle: egui::TextureHandle,
+    weapon_minigun: egui::TextureHandle,
+    weapon_grenade_launcher: egui::TextureHandle,
+    weapon_chainsaw: egui::TextureHandle,
+    passive_max_hp: egui::TextureHandle,
+    passive_move_speed: egui::TextureHandle,
+    passive_armor: egui::TextureHandle,
+    passive_magnet: egui::TextureHandle,
+    stage_forest: egui::TextureHandle,
+    stage_graveyard: egui::TextureHandle,
+    stage_snow: egui::TextureHandle,
+    stage_desert: egui::TextureHandle,
+    stage_village: egui::TextureHandle,
+    stage_dark_forest: egui::TextureHandle,
+    stage_boss_arena: egui::TextureHandle,
+}
+
+fn load_thumb(ctx: &egui::Context, name: &str, bytes: &[u8]) -> egui::TextureHandle {
+    let img = image::load_from_memory(bytes)
+        .expect("embedded UI thumbnail PNG")
+        .to_rgba8();
+    let size = [img.width() as usize, img.height() as usize];
+    let color_img = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+    ctx.load_texture(name, color_img, egui::TextureOptions::LINEAR)
+}
+
+impl UiThumbnails {
+    fn get(ctx: &egui::Context) -> Arc<Self> {
+        let id = egui::Id::new("ui_thumbnails");
+        if let Some(cached) = ctx.data(|d| d.get_temp::<Arc<Self>>(id)) {
+            return cached;
+        }
+        let thumbs = Arc::new(Self {
+            hero_john: load_thumb(ctx, "thumb_hero_john", include_bytes!("../../../../assets/ui/thumbs/hero_john.png")),
+            hero_jenny: load_thumb(ctx, "thumb_hero_jenny", include_bytes!("../../../../assets/ui/thumbs/hero_jenny.png")),
+            hero_warden: load_thumb(ctx, "thumb_hero_warden", include_bytes!("../../../../assets/ui/thumbs/hero_warden.png")),
+            weapon_pistol: load_thumb(ctx, "thumb_wpn_pistol", include_bytes!("../../../../assets/ui/thumbs/weapon_pistol.png")),
+            weapon_shotgun: load_thumb(ctx, "thumb_wpn_shotgun", include_bytes!("../../../../assets/ui/thumbs/weapon_shotgun.png")),
+            weapon_assault_rifle: load_thumb(ctx, "thumb_wpn_rifle", include_bytes!("../../../../assets/ui/thumbs/weapon_assault_rifle.png")),
+            weapon_minigun: load_thumb(ctx, "thumb_wpn_minigun", include_bytes!("../../../../assets/ui/thumbs/weapon_minigun.png")),
+            weapon_grenade_launcher: load_thumb(ctx, "thumb_wpn_grenade", include_bytes!("../../../../assets/ui/thumbs/weapon_grenade_launcher.png")),
+            weapon_chainsaw: load_thumb(ctx, "thumb_wpn_chainsaw", include_bytes!("../../../../assets/ui/thumbs/weapon_chainsaw.png")),
+            passive_max_hp: load_thumb(ctx, "thumb_pass_hp", include_bytes!("../../../../assets/ui/thumbs/passive_max_hp.png")),
+            passive_move_speed: load_thumb(ctx, "thumb_pass_spd", include_bytes!("../../../../assets/ui/thumbs/passive_move_speed.png")),
+            passive_armor: load_thumb(ctx, "thumb_pass_arm", include_bytes!("../../../../assets/ui/thumbs/passive_armor.png")),
+            passive_magnet: load_thumb(ctx, "thumb_pass_mag", include_bytes!("../../../../assets/ui/thumbs/passive_magnet.png")),
+            stage_forest: load_thumb(ctx, "thumb_stg_forest", include_bytes!("../../../../assets/ui/thumbs/stage_forest.png")),
+            stage_graveyard: load_thumb(ctx, "thumb_stg_graveyard", include_bytes!("../../../../assets/ui/thumbs/stage_graveyard.png")),
+            stage_snow: load_thumb(ctx, "thumb_stg_snow", include_bytes!("../../../../assets/ui/thumbs/stage_snow.png")),
+            stage_desert: load_thumb(ctx, "thumb_stg_desert", include_bytes!("../../../../assets/ui/thumbs/stage_desert.png")),
+            stage_village: load_thumb(ctx, "thumb_stg_village", include_bytes!("../../../../assets/ui/thumbs/stage_village.png")),
+            stage_dark_forest: load_thumb(ctx, "thumb_stg_dark", include_bytes!("../../../../assets/ui/thumbs/stage_dark_forest.png")),
+            stage_boss_arena: load_thumb(ctx, "thumb_stg_boss", include_bytes!("../../../../assets/ui/thumbs/stage_boss_arena.png")),
+        });
+        ctx.data_mut(|d| d.insert_temp(id, Arc::clone(&thumbs)));
+        thumbs
+    }
+
+    fn hero(&self, ch: CharacterId) -> &egui::TextureHandle {
+        match ch {
+            CharacterId::JohnHero => &self.hero_john,
+            CharacterId::JennyHunter => &self.hero_jenny,
+            CharacterId::RangerWarden => &self.hero_warden,
+        }
+    }
+
+    fn weapon(&self, w: WeaponId) -> &egui::TextureHandle {
+        match w {
+            WeaponId::Pistol => &self.weapon_pistol,
+            WeaponId::Shotgun => &self.weapon_shotgun,
+            WeaponId::AssaultRifle => &self.weapon_assault_rifle,
+            WeaponId::Minigun => &self.weapon_minigun,
+            WeaponId::GrenadeLauncher => &self.weapon_grenade_launcher,
+            WeaponId::Chainsaw => &self.weapon_chainsaw,
+        }
+    }
+
+    fn passive(&self, kind: UpgradeKind) -> &egui::TextureHandle {
+        match kind {
+            UpgradeKind::MaxHp => &self.passive_max_hp,
+            UpgradeKind::MoveSpeed => &self.passive_move_speed,
+            UpgradeKind::Armor => &self.passive_armor,
+            UpgradeKind::MagnetRadius => &self.passive_magnet,
+        }
+    }
+
+    fn stage(&self, b: BiomeId) -> &egui::TextureHandle {
+        match b {
+            BiomeId::Forest => &self.stage_forest,
+            BiomeId::Graveyard => &self.stage_graveyard,
+            BiomeId::SnowyWilderness => &self.stage_snow,
+            BiomeId::Desert => &self.stage_desert,
+            BiomeId::AbandonedVillage => &self.stage_village,
+            BiomeId::DarkForest => &self.stage_dark_forest,
+            BiomeId::BossArena => &self.stage_boss_arena,
+        }
+    }
+}
+
+fn draw_thumb_box(
+    ui: &mut Ui,
+    tex: &egui::TextureHandle,
+    size: EguiVec2,
+    selected: bool,
+    locked: bool,
+) {
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let painter = ui.painter();
+    let rounding = Rounding::same(6.0);
+    painter.rect_filled(rect, rounding, Color32::from_rgb(20, 15, 13));
+
+    let img_rect = rect.shrink(2.0);
+    let tint = if locked {
+        Color32::from_rgba_unmultiplied(125, 120, 120, 210)
+    } else {
+        Color32::WHITE
+    };
+    painter.image(
+        tex.id(),
+        img_rect,
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+        tint,
+    );
+
+    if locked {
+        let band_h = (size.y * 0.30).clamp(14.0, 22.0);
+        let band = Rect::from_min_max(
+            Pos2::new(rect.left() + 2.0, rect.bottom() - band_h - 2.0),
+            Pos2::new(rect.right() - 2.0, rect.bottom() - 2.0),
+        );
+        painter.rect_filled(
+            band,
+            Rounding::same(3.0),
+            Color32::from_rgba_unmultiplied(12, 9, 9, 215),
+        );
+        let fs = (band_h * 0.62).clamp(9.0, 12.0);
+        draw_outlined_text(
+            painter,
+            band.center(),
+            Align2::CENTER_CENTER,
+            "LOCKED",
+            hud_font(fs),
+            COLOR_CRIMSON,
+            COLOR_INK,
+            1.2,
+        );
+    }
+
+    let stroke_col = if selected {
+        COLOR_GOLD
+    } else if locked {
+        Color32::from_rgb(76, 62, 56)
+    } else {
+        COLOR_BORDER
+    };
+    painter.rect_stroke(rect, rounding, Stroke::new(1.8_f32, stroke_col));
+}
 
 const FONT_DISPLAY_BYTES: &[u8] = include_bytes!("../../../../assets/fonts/LilitaOne-Regular.ttf");
 const FONT_HUD_BYTES: &[u8] = include_bytes!("../../../../assets/fonts/BarlowCondensed-Bold.ttf");
@@ -674,13 +839,17 @@ fn cycle_weapon(sim: &mut GameSimulation, delta: isize) {
 }
 
 fn cycle_biome(sim: &mut GameSimulation, delta: isize) {
-    let all = BiomeId::all();
-    let cur = all
+    let unlocked = sim.progression().unlocked_biomes();
+    if unlocked.is_empty() {
+        sim.selected_biome = BiomeId::Forest;
+        return;
+    }
+    let cur = unlocked
         .iter()
         .position(|&b| b == sim.selected_biome)
         .unwrap_or(0) as isize;
-    let next = (cur + delta).rem_euclid(all.len() as isize) as usize;
-    sim.selected_biome = all[next];
+    let next = (cur + delta).rem_euclid(unlocked.len() as isize) as usize;
+    sim.selected_biome = unlocked[next];
 }
 
 fn draw_online_lobby(
@@ -690,6 +859,10 @@ fn draw_online_lobby(
     net_status: &NetStatus,
     action: &mut UiAction,
 ) {
+    let thumbs = UiThumbnails::get(ctx);
+    if !sim.progression().is_biome_unlocked(sim.selected_biome) {
+        sim.selected_biome = sim.progression().highest_unlocked_biome();
+    }
     egui::Area::new(egui::Id::new("online_lobby_area"))
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
@@ -729,6 +902,13 @@ fn draw_online_lobby(
                 // Loadout selectors shared across Host / Client / Offline
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("HERO:").color(COLOR_TEXT_MUTED));
+                    draw_thumb_box(
+                        ui,
+                        thumbs.hero(sim.selected_character),
+                        EguiVec2::splat(34.0),
+                        true,
+                        !sim.progression().is_character_unlocked(sim.selected_character),
+                    );
                     if arcade_button(ui, "<", ArcadeBtnStyle::Plaque, 34.0, 32.0) {
                         cycle_hero(sim, -1);
                         config_dirty = true;
@@ -745,8 +925,15 @@ fn draw_online_lobby(
                         action.play_click = true;
                     }
 
-                    ui.add_space(18.0);
+                    ui.add_space(14.0);
                     ui.label(RichText::new("WEAPON:").color(COLOR_TEXT_MUTED));
+                    draw_thumb_box(
+                        ui,
+                        thumbs.weapon(sim.selected_weapon),
+                        EguiVec2::splat(34.0),
+                        true,
+                        !sim.progression().is_weapon_unlocked(sim.selected_weapon),
+                    );
                     if arcade_button(ui, "<", ArcadeBtnStyle::Plaque, 34.0, 32.0) {
                         cycle_weapon(sim, -1);
                         config_dirty = true;
@@ -1111,12 +1298,13 @@ fn draw_screen_header(ui: &mut Ui, title: &str, gold: u32) {
 }
 
 fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAction) {
+    let thumbs = UiThumbnails::get(ctx);
     egui::Area::new(egui::Id::new("char_select_area"))
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
             plaque_frame().show(ui, |ui| {
-                ui.set_min_width(740.0);
-                ui.set_max_width(760.0);
+                ui.set_min_width(780.0);
+                ui.set_max_width(820.0);
                 draw_screen_header(ui, "SELECT HERO", sim.progression().gold);
 
                 ui.columns(3, |cols| {
@@ -1138,24 +1326,32 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
                             .fill(bg)
                             .stroke(stroke)
                             .rounding(Rounding::same(8.0))
-                            .inner_margin(Margin::same(14.0))
+                            .inner_margin(Margin::same(12.0))
                             .show(ui, |ui| {
                                 ui.vertical(|ui| {
-                                    ui.set_min_height(215.0);
+                                    ui.set_min_height(335.0);
+                                    ui.vertical_centered(|ui| {
+                                        draw_thumb_box(
+                                            ui,
+                                            thumbs.hero(ch),
+                                            EguiVec2::splat(118.0),
+                                            selected,
+                                            !unlocked,
+                                        );
+                                    });
+                                    ui.add_space(8.0);
                                     ui.label(
                                         RichText::new(ch.display_name().to_uppercase())
                                             .font(display_font(20.0))
                                             .color(COLOR_GOLD),
                                     );
-                                    ui.label(RichText::new(ch.description()).size(13.0).color(COLOR_TEXT_MUTED));
+                                    ui.label(RichText::new(ch.description()).size(12.5).color(COLOR_TEXT_MUTED));
                                     ui.add_space(6.0);
-                                    ui.label(format!("HP: {:.0}", ch.base_hp()));
-                                    ui.label(format!("Speed: {:.1}", ch.base_speed()));
-                                    ui.label(format!("Damage: {:.0}%", ch.damage_mult() * 100.0));
-                                    ui.label(format!("Crit: +{:.0}%", ch.crit_bonus() * 100.0));
+                                    ui.label(format!("HP: {:.0}   |   Speed: {:.1}", ch.base_hp(), ch.base_speed()));
+                                    ui.label(format!("Damage: {:.0}%   |   Crit: +{:.0}%", ch.damage_mult() * 100.0, ch.crit_bonus() * 100.0));
                                     ui.add_space(10.0);
 
-                                    let btn_w = ui.available_width().clamp(120.0, 198.0);
+                                    let btn_w = ui.available_width().clamp(120.0, 210.0);
                                     if unlocked {
                                         let label = if selected { "EQUIPPED" } else { "SELECT" };
                                         let btn_style = if selected {
@@ -1207,12 +1403,13 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
 }
 
 fn draw_weapon_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAction) {
+    let thumbs = UiThumbnails::get(ctx);
     egui::Area::new(egui::Id::new("weapon_select_area"))
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
             plaque_frame().show(ui, |ui| {
-                ui.set_min_width(740.0);
-                ui.set_max_width(760.0);
+                ui.set_min_width(780.0);
+                ui.set_max_width(820.0);
                 draw_screen_header(ui, "STARTING WEAPON", sim.progression().gold);
 
                 let weapons = WeaponId::all();
@@ -1242,33 +1439,42 @@ fn draw_weapon_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mu
                                 .fill(bg)
                                 .stroke(stroke)
                                 .rounding(Rounding::same(8.0))
-                                .inner_margin(Margin::same(12.0))
+                                .inner_margin(Margin::same(10.0))
                                 .show(ui, |ui| {
                                     ui.vertical(|ui| {
-                                        ui.set_min_height(136.0);
-                                        ui.label(
-                                            RichText::new(format!("{} (LV.{lvl})", w.display_name().to_uppercase()))
-                                                .font(display_font(18.0))
-                                                .color(COLOR_GOLD),
-                                        );
-                                        ui.label(
-                                            RichText::new(format!(
-                                                "DMG {:.0}x{}  |  MAG {}",
-                                                base.damage, base.pellets, base.mag_size
-                                            ))
-                                            .size(13.0)
-                                            .color(COLOR_TEXT_MUTED),
-                                        );
-                                        ui.label(
-                                            RichText::new(format!(
-                                                "Rate {:.2}s  |  Range {:.0}m",
-                                                base.fire_interval, base.range
-                                            ))
-                                            .size(13.0)
-                                            .color(COLOR_TEXT_MUTED),
-                                        );
+                                        ui.set_min_height(142.0);
+                                        ui.horizontal(|ui| {
+                                            draw_thumb_box(
+                                                ui,
+                                                thumbs.weapon(w),
+                                                EguiVec2::splat(66.0),
+                                                selected,
+                                                !unlocked,
+                                            );
+                                            ui.add_space(4.0);
+                                            ui.vertical(|ui| {
+                                                ui.label(
+                                                    RichText::new(w.display_name().to_uppercase())
+                                                        .font(display_font(16.0))
+                                                        .color(COLOR_GOLD),
+                                                );
+                                                ui.label(
+                                                    RichText::new(format!("LV.{lvl} · DMG {:.0}x{}", base.damage, base.pellets))
+                                                        .size(12.5)
+                                                        .color(COLOR_IVORY),
+                                                );
+                                                ui.label(
+                                                    RichText::new(format!(
+                                                        "MAG {} · {:.2}s · {:.0}m",
+                                                        base.mag_size, base.fire_interval, base.range
+                                                    ))
+                                                    .size(12.0)
+                                                    .color(COLOR_TEXT_MUTED),
+                                                );
+                                            });
+                                        });
                                         ui.add_space(10.0);
-                                        let btn_w = ui.available_width().clamp(120.0, 198.0);
+                                        let btn_w = ui.available_width().clamp(120.0, 224.0);
                                         if unlocked {
                                             let label = if selected { "EQUIPPED" } else { "SELECT" };
                                             let style = if selected {
@@ -1315,21 +1521,30 @@ fn draw_weapon_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mu
 }
 
 fn draw_biome_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAction) {
+    let thumbs = UiThumbnails::get(ctx);
+    if !sim.progression().is_biome_unlocked(sim.selected_biome) {
+        sim.selected_biome = sim.progression().highest_unlocked_biome();
+    }
+    let all_biomes = BiomeId::all();
+
     egui::Area::new(egui::Id::new("biome_select_area"))
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
             plaque_frame().show(ui, |ui| {
-                ui.set_min_width(680.0);
-                ui.set_max_width(720.0);
+                ui.set_min_width(740.0);
+                ui.set_max_width(780.0);
                 draw_screen_header(ui, "SELECT STAGE", sim.progression().gold);
 
-                egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                    for b in BiomeId::all() {
+                egui::ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
+                    for (stage_idx, &b) in all_biomes.iter().enumerate() {
                         let cfg = biome_config(b);
+                        let unlocked = sim.progression().is_biome_unlocked(b);
                         let completed = sim.progression().completed_biomes.contains(&b);
-                        let selected = sim.selected_biome == b;
+                        let selected = sim.selected_biome == b && unlocked;
                         let bg = if selected {
                             Color32::from_rgb(56, 36, 26)
+                        } else if !unlocked {
+                            Color32::from_rgb(28, 23, 22)
                         } else {
                             COLOR_PLAQUE_ALT
                         };
@@ -1341,15 +1556,31 @@ fn draw_biome_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
                             .fill(bg)
                             .stroke(stroke)
                             .rounding(Rounding::same(8.0))
-                            .inner_margin(Margin::symmetric(14.0, 10.0))
+                            .inner_margin(Margin::symmetric(12.0, 9.0))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
+                                    draw_thumb_box(
+                                        ui,
+                                        thumbs.stage(b),
+                                        EguiVec2::new(104.0, 60.0),
+                                        selected,
+                                        !unlocked,
+                                    );
+                                    ui.add_space(6.0);
                                     ui.vertical(|ui| {
                                         ui.horizontal(|ui| {
                                             ui.label(
-                                                RichText::new(b.display_name().to_uppercase())
-                                                    .font(display_font(19.0))
-                                                    .color(COLOR_GOLD),
+                                                RichText::new(format!(
+                                                    "STAGE {} · {}",
+                                                    stage_idx + 1,
+                                                    b.display_name().to_uppercase()
+                                                ))
+                                                .font(display_font(18.0))
+                                                .color(if unlocked {
+                                                    COLOR_GOLD
+                                                } else {
+                                                    COLOR_TEXT_MUTED
+                                                }),
                                             );
                                             if completed {
                                                 ui.label(
@@ -1357,34 +1588,64 @@ fn draw_biome_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
                                                         .font(hud_font(14.0))
                                                         .color(COLOR_CLOVER_GREEN),
                                                 );
+                                            } else if !unlocked {
+                                                ui.label(
+                                                    RichText::new("[LOCKED]")
+                                                        .font(hud_font(14.0))
+                                                        .color(COLOR_CRIMSON),
+                                                );
                                             }
                                         });
-                                        ui.label(
-                                            RichText::new(format!(
-                                                "Waves: {}  |  Target Kills: {}  |  Arena: {:.0}m",
-                                                cfg.mission_waves,
-                                                cfg.mission_target_kills,
-                                                cfg.arena_radius * 2.0
-                                            ))
-                                            .size(13.0)
-                                            .color(COLOR_TEXT_MUTED),
-                                        );
+                                        if unlocked {
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "Waves: {}  |  Target Kills: {}  |  Arena: {:.0}m",
+                                                    cfg.mission_waves,
+                                                    cfg.mission_target_kills,
+                                                    cfg.arena_radius * 2.0
+                                                ))
+                                                .size(13.0)
+                                                .color(COLOR_TEXT_MUTED),
+                                            );
+                                        } else {
+                                            let prev_name = all_biomes[stage_idx - 1].display_name();
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "Clear Stage {} ({prev_name}) to unlock",
+                                                    stage_idx
+                                                ))
+                                                .size(13.0)
+                                                .color(COLOR_TEXT_MUTED),
+                                            );
+                                        }
                                     });
                                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        if arcade_button(ui, "PLAY", ArcadeBtnStyle::PlayGreen, 106.0, 36.0) {
-                                            sim.selected_biome = b;
-                                            action.command = UiCommand::StartNewRun;
-                                            action.play_click = true;
-                                        }
-                                        let sel_label = if selected { "ACTIVE" } else { "SELECT" };
-                                        let sel_style = if selected {
-                                            ArcadeBtnStyle::AmberGold
+                                        if unlocked {
+                                            if arcade_button(ui, "PLAY", ArcadeBtnStyle::PlayGreen, 98.0, 36.0) {
+                                                sim.selected_biome = b;
+                                                action.command = UiCommand::StartNewRun;
+                                                action.play_click = true;
+                                            }
+                                            let sel_label = if selected { "ACTIVE" } else { "SELECT" };
+                                            let sel_style = if selected {
+                                                ArcadeBtnStyle::AmberGold
+                                            } else {
+                                                ArcadeBtnStyle::Plaque
+                                            };
+                                            if arcade_button(ui, sel_label, sel_style, 98.0, 36.0) {
+                                                sim.selected_biome = b;
+                                                action.play_click = true;
+                                            }
                                         } else {
-                                            ArcadeBtnStyle::Plaque
-                                        };
-                                        if arcade_button(ui, sel_label, sel_style, 106.0, 36.0) {
-                                            sim.selected_biome = b;
-                                            action.play_click = true;
+                                            ui.add_enabled_ui(false, |ui| {
+                                                arcade_button(
+                                                    ui,
+                                                    "LOCKED",
+                                                    ArcadeBtnStyle::MutedLocked,
+                                                    136.0,
+                                                    36.0,
+                                                );
+                                            });
                                         }
                                     });
                                 });
@@ -1404,12 +1665,13 @@ fn draw_biome_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
 }
 
 fn draw_shop(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAction) {
+    let thumbs = UiThumbnails::get(ctx);
     egui::Area::new(egui::Id::new("shop_area"))
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
             plaque_frame().show(ui, |ui| {
-                ui.set_min_width(740.0);
-                ui.set_max_width(780.0);
+                ui.set_min_width(780.0);
+                ui.set_max_width(820.0);
                 draw_screen_header(ui, "ARMORY & UPGRADES", sim.progression().gold);
 
                 egui::ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
@@ -1427,9 +1689,17 @@ fn draw_shop(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiActio
                                 .fill(COLOR_PLAQUE_ALT)
                                 .stroke(Stroke::new(1.5_f32, COLOR_BORDER))
                                 .rounding(Rounding::same(8.0))
-                                .inner_margin(Margin::same(10.0))
+                                .inner_margin(Margin::same(8.0))
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
+                                        draw_thumb_box(
+                                            ui,
+                                            thumbs.passive(kind),
+                                            EguiVec2::splat(48.0),
+                                            lvl == 5,
+                                            false,
+                                        );
+                                        ui.add_space(4.0);
                                         ui.vertical(|ui| {
                                             ui.label(RichText::new(kind.display_name()).strong());
                                             ui.label(
@@ -1448,7 +1718,7 @@ fn draw_shop(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiActio
                                                             ui,
                                                             &format!("UP {c}G"),
                                                             ArcadeBtnStyle::AmberGold,
-                                                            124.0,
+                                                            116.0,
                                                             34.0,
                                                         ) && sim.progression_mut().upgrade_player_stat(kind)
                                                         {
@@ -1486,9 +1756,17 @@ fn draw_shop(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiActio
                                 .fill(COLOR_PLAQUE_ALT)
                                 .stroke(Stroke::new(1.5_f32, COLOR_BORDER))
                                 .rounding(Rounding::same(8.0))
-                                .inner_margin(Margin::same(10.0))
+                                .inner_margin(Margin::same(8.0))
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
+                                        draw_thumb_box(
+                                            ui,
+                                            thumbs.weapon(w),
+                                            EguiVec2::splat(48.0),
+                                            unlocked && lvl == 5,
+                                            !unlocked,
+                                        );
+                                        ui.add_space(4.0);
                                         ui.vertical(|ui| {
                                             ui.label(RichText::new(w.display_name()).strong());
                                             let sub = if unlocked {
@@ -1509,7 +1787,7 @@ fn draw_shop(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiActio
                                                             ui,
                                                             &format!("BUY {cost}G"),
                                                             ArcadeBtnStyle::PlayGreen,
-                                                            124.0,
+                                                            116.0,
                                                             34.0,
                                                         ) && sim.progression_mut().unlock_weapon(w)
                                                         {
@@ -1524,7 +1802,7 @@ fn draw_shop(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiActio
                                                             ui,
                                                             &format!("UP {cost}G"),
                                                             ArcadeBtnStyle::AmberGold,
-                                                            124.0,
+                                                            116.0,
                                                             34.0,
                                                         ) && sim.progression_mut().upgrade_weapon(w)
                                                         {

@@ -1789,6 +1789,7 @@ dependencies = [
  "engine_renderer",
  "engine_scene",
  "glam",
+ "image",
  "rand 0.8.8",
  "serde",
  "serde_json",

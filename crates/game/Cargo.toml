@@ -26,5 +26,6 @@ rand = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
+image = { workspace = true }
 tracing = { workspace = true }
 sysinfo = { workspace = true }

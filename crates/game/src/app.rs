@@ -379,20 +379,31 @@ impl MinigoreApp {
             UiCommand::None => {}
             UiCommand::StartNewRun => {
                 self.shutdown_net_session();
-                let biome = self.sim.selected_biome;
+                let mut biome = self.sim.selected_biome;
+                if !self.sim.progression().is_biome_unlocked(biome) {
+                    biome = self.sim.progression().highest_unlocked_biome();
+                    self.sim.selected_biome = biome;
+                }
                 self.start_run_with_mode_and_reset_visuals(biome, GameMode::Campaign);
             }
             UiCommand::StartEndlessRun => {
                 self.shutdown_net_session();
-                let biome = self.sim.selected_biome;
+                let mut biome = self.sim.selected_biome;
+                if !self.sim.progression().is_biome_unlocked(biome) {
+                    biome = self.sim.progression().highest_unlocked_biome();
+                    self.sim.selected_biome = biome;
+                }
                 self.start_run_with_mode_and_reset_visuals(biome, GameMode::Endless);
             }
             UiCommand::ContinueRun => {
                 self.shutdown_net_session();
                 let next = BiomeId::all()
                     .into_iter()
-                    .find(|b| !self.sim.progression().completed_biomes.contains(b))
-                    .unwrap_or(self.sim.selected_biome);
+                    .find(|&b| {
+                        self.sim.progression().is_biome_unlocked(b)
+                            && !self.sim.progression().completed_biomes.contains(&b)
+                    })
+                    .unwrap_or_else(|| self.sim.progression().highest_unlocked_biome());
                 self.sim.selected_biome = next;
                 self.start_run_with_mode_and_reset_visuals(next, GameMode::Campaign);
             }
