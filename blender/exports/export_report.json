@@ -1,30 +1,30 @@
 {
   "total_assets": 41,
-  "total_elapsed_sec": 22.629,
+  "total_elapsed_sec": 16.665,
   "groups": {
     "characters": {
       "count": 3,
-      "elapsed_sec": 4.885
+      "elapsed_sec": 3.565
     },
     "zombies": {
       "count": 8,
-      "elapsed_sec": 10.665
+      "elapsed_sec": 8.021
     },
     "bosses": {
       "count": 2,
-      "elapsed_sec": 2.885
+      "elapsed_sec": 2.075
     },
     "weapons": {
       "count": 11,
-      "elapsed_sec": 1.509
+      "elapsed_sec": 1.159
     },
     "props": {
       "count": 10,
-      "elapsed_sec": 1.671
+      "elapsed_sec": 0.921
     },
     "environments": {
       "count": 7,
-      "elapsed_sec": 1.013
+      "elapsed_sec": 0.923
     }
   },
   "manifest_path": "assets/asset_manifest.json",
@@ -35,9 +35,9 @@
       "lod0": "assets/characters/john_hero_lod0.glb",
       "lod1": "assets/characters/john_hero_lod1.glb",
       "blend": "blender/characters/john_hero.blend",
-      "poly_count": 3000,
-      "poly_count_lod0": 3000,
-      "poly_count_lod1": 1350,
+      "poly_count": 2640,
+      "poly_count_lod0": 2640,
+      "poly_count_lod1": 1188,
       "bones": 14,
       "animations": [
         "Idle",
@@ -57,9 +57,9 @@
       "lod0": "assets/characters/jenny_hunter_lod0.glb",
       "lod1": "assets/characters/jenny_hunter_lod1.glb",
       "blend": "blender/characters/jenny_hunter.blend",
-      "poly_count": 3132,
-      "poly_count_lod0": 3132,
-      "poly_count_lod1": 1408,
+      "poly_count": 3036,
+      "poly_count_lod0": 3036,
+      "poly_count_lod1": 1366,
       "bones": 14,
       "animations": [
         "Idle",
@@ -79,9 +79,9 @@
       "lod0": "assets/characters/ranger_warden_lod0.glb",
       "lod1": "assets/characters/ranger_warden_lod1.glb",
       "blend": "blender/characters/ranger_warden.blend",
-      "poly_count": 3004,
-      "poly_count_lod0": 3004,
-      "poly_count_lod1": 1350,
+      "poly_count": 2872,
+      "poly_count_lod0": 2872,
+      "poly_count_lod1": 1292,
       "bones": 14,
       "animations": [
         "Idle",
@@ -101,9 +101,9 @@
       "lod0": "assets/zombies/zombie_basic_lod0.glb",
       "lod1": "assets/zombies/zombie_basic_lod1.glb",
       "blend": "blender/zombies/zombie_basic.blend",
-      "poly_count": 2460,
-      "poly_count_lod0": 2460,
-      "poly_count_lod1": 1106,
+      "poly_count": 2220,
+      "poly_count_lod0": 2220,
+      "poly_count_lod1": 998,
       "bones": 14,
       "animations": [
         "Idle",
@@ -123,9 +123,9 @@
       "lod0": "assets/zombies/zombie_fast_lod0.glb",
       "lod1": "assets/zombies/zombie_fast_lod1.glb",
       "blend": "blender/zombies/zombie_fast.blend",
-      "poly_count": 2460,
-      "poly_count_lod0": 2460,
-      "poly_count_lod1": 1106,
+      "poly_count": 2220,
+      "poly_count_lod0": 2220,
+      "poly_count_lod1": 998,
       "bones": 14,
       "animations": [
         "Idle",
@@ -145,9 +145,9 @@
       "lod0": "assets/zombies/zombie_heavy_lod0.glb",
       "lod1": "assets/zombies/zombie_heavy_lod1.glb",
       "blend": "blender/zombies/zombie_heavy.blend",
-      "poly_count": 2620,
-      "poly_count_lod0": 2620,
-      "poly_count_lod1": 1178,
+      "poly_count": 2380,
+      "poly_count_lod0": 2380,
+      "poly_count_lod1": 1070,
       "bones": 14,
       "animations": [
         "Idle",
@@ -167,9 +167,9 @@
       "lod0": "assets/zombies/zombie_ranged_lod0.glb",
       "lod1": "assets/zombies/zombie_ranged_lod1.glb",
       "blend": "blender/zombies/zombie_ranged.blend",
-      "poly_count": 2720,
-      "poly_count_lod0": 2720,
-      "poly_count_lod1": 1224,
+      "poly_count": 2480,
+      "poly_count_lod0": 2480,
+      "poly_count_lod1": 1116,
       "bones": 14,
       "animations": [
         "Idle",
@@ -189,9 +189,9 @@
       "lod0": "assets/zombies/zombie_explosive_lod0.glb",
       "lod1": "assets/zombies/zombie_explosive_lod1.glb",
       "blend": "blender/zombies/zombie_explosive.blend",
-      "poly_count": 2712,
-      "poly_count_lod0": 2712,
-      "poly_count_lod1": 1220,
+      "poly_count": 2520,
+      "poly_count_lod0": 2520,
+      "poly_count_lod1": 1134,
       "bones": 14,
       "animations": [
         "Idle",
@@ -211,9 +211,9 @@
       "lod0": "assets/zombies/zombie_armored_lod0.glb",
       "lod1": "assets/zombies/zombie_armored_lod1.glb",
       "blend": "blender/zombies/zombie_armored.blend",
-      "poly_count": 2760,
-      "poly_count_lod0": 2760,
-      "poly_count_lod1": 1242,
+      "poly_count": 2520,
+      "poly_count_lod0": 2520,
+      "poly_count_lod1": 1134,
       "bones": 14,
       "animations": [
         "Idle",
@@ -233,9 +233,9 @@
       "lod0": "assets/zombies/zombie_elite_lod0.glb",
       "lod1": "assets/zombies/zombie_elite_lod1.glb",
       "blend": "blender/zombies/zombie_elite.blend",
-      "poly_count": 2572,
-      "poly_count_lod0": 2572,
-      "poly_count_lod1": 1156,
+      "poly_count": 2332,
+      "poly_count_lod0": 2332,
+      "poly_count_lod1": 1048,
       "bones": 14,
       "animations": [
         "Idle",
@@ -255,9 +255,9 @@
       "lod0": "assets/zombies/zombie_giant_lod0.glb",
       "lod1": "assets/zombies/zombie_giant_lod1.glb",
       "blend": "blender/zombies/zombie_giant.blend",
-      "poly_count": 2664,
-      "poly_count_lod0": 2664,
-      "poly_count_lod1": 1198,
+      "poly_count": 2424,
+      "poly_count_lod0": 2424,
+      "poly_count_lod1": 1090,
       "bones": 14,
       "animations": [
         "Idle",
@@ -277,9 +277,9 @@
       "lod0": "assets/bosses/boss_lumberjack_titan_lod0.glb",
       "lod1": "assets/bosses/boss_lumberjack_titan_lod1.glb",
       "blend": "blender/bosses/boss_lumberjack_titan.blend",
-      "poly_count": 3000,
-      "poly_count_lod0": 3000,
-      "poly_count_lod1": 1350,
+      "poly_count": 2880,
+      "poly_count_lod0": 2880,
+      "poly_count_lod1": 1296,
       "bones": 14,
       "animations": [
         "Idle",
@@ -299,9 +299,9 @@
       "lod0": "assets/bosses/boss_necromancer_lord_lod0.glb",
       "lod1": "assets/bosses/boss_necromancer_lord_lod1.glb",
       "blend": "blender/bosses/boss_necromancer_lord.blend",
-      "poly_count": 3004,
-      "poly_count_lod0": 3004,
-      "poly_count_lod1": 1350,
+      "poly_count": 2884,
+      "poly_count_lod0": 2884,
+      "poly_count_lod1": 1296,
       "bones": 14,
       "animations": [
         "Idle",
@@ -321,8 +321,8 @@
       "lod0": "assets/weapons/weapon_pistol.glb",
       "lod1": null,
       "blend": "blender/weapons/weapon_pistol.blend",
-      "poly_count": 356,
-      "poly_count_lod0": 356,
+      "poly_count": 416,
+      "poly_count_lod0": 416,
       "poly_count_lod1": null,
       "bones": 0,
       "animations": []
@@ -333,8 +333,8 @@
       "lod0": "assets/weapons/weapon_shotgun.glb",
       "lod1": null,
       "blend": "blender/weapons/weapon_shotgun.blend",
-      "poly_count": 436,
-      "poly_count_lod0": 436,
+      "poly_count": 496,
+      "poly_count_lod0": 496,
       "poly_count_lod1": null,
       "bones": 0,
       "animations": []
@@ -345,8 +345,8 @@
       "lod0": "assets/weapons/weapon_assault_rifle.glb",
       "lod1": null,
       "blend": "blender/weapons/weapon_assault_rifle.blend",
-      "poly_count": 476,
-      "poly_count_lod0": 476,
+      "poly_count": 536,
+      "poly_count_lod0": 536,
       "poly_count_lod1": null,
       "bones": 0,
       "animations": []
@@ -357,8 +357,8 @@
       "lod0": "assets/weapons/weapon_minigun.glb",
       "lod1": null,
       "blend": "blender/weapons/weapon_minigun.blend",
-      "poly_count": 1224,
-      "poly_count_lod0": 1224,
+      "poly_count": 1388,
+      "poly_count_lod0": 1388,
       "poly_count_lod1": null,
       "bones": 0,
       "animations": []
@@ -369,8 +369,8 @@
       "lod0": "assets/weapons/weapon_grenade_launcher.glb",
       "lod1": null,
       "blend": "blender/weapons/weapon_grenade_launcher.blend",
-      "poly_count": 540,
-      "poly_count_lod0": 540,
+      "poly_count": 600,
+      "poly_count_lod0": 600,
       "poly_count_lod1": null,
       "bones": 0,
       "animations": []
@@ -453,8 +453,8 @@
       "lod0": "assets/environments/prop_pine_tree.glb",
       "lod1": null,
       "blend": "blender/props/prop_pine_tree.blend",
-      "poly_count": 188,
-      "poly_count_lod0": 188,
+      "poly_count": 260,
+      "poly_count_lod0": 260,
       "poly_count_lod1": null,
       "bones": 0,
       "animations": []
@@ -513,8 +513,8 @@
       "lod0": "assets/environments/prop_explosive_barrel.glb",
       "lod1": null,
       "blend": "blender/props/prop_explosive_barrel.blend",
-      "poly_count": 748,
-      "poly_count_lod0": 748,
+      "poly_count": 656,
+      "poly_count_lod0": 656,
       "poly_count_lod1": null,
       "bones": 0,
       "animations": []
@@ -573,8 +573,8 @@
       "lod0": "assets/environments/env_forest.glb",
       "lod1": null,
       "blend": "blender/environments/env_forest.blend",
-      "poly_count": 1140,
-      "poly_count_lod0": 1140,
+      "poly_count": 2880,
+      "poly_count_lod0": 2880,
       "poly_count_lod1": null,
       "bones": 0,
       "animations": []
@@ -585,8 +585,8 @@
       "lod0": "assets/environments/env_graveyard.glb",
       "lod1": null,
       "blend": "blender/environments/env_graveyard.blend",
-      "poly_count": 1876,
-      "poly_count_lod0": 1876,
+      "poly_count": 1788,
+      "poly_count_lod0": 1788,
       "poly_count_lod1": null,
       "bones": 0,
       "animations": []
@@ -597,8 +597,8 @@
       "lod0": "assets/environments/env_snowy_wilderness.glb",
       "lod1": null,
       "blend": "blender/environments/env_snowy_wilderness.blend",
-      "poly_count": 1928,
-      "poly_count_lod0": 1928,
+      "poly_count": 1740,
+      "poly_count_lod0": 1740,
       "poly_count_lod1": null,
       "bones": 0,
       "animations": []
@@ -609,8 +609,8 @@
       "lod0": "assets/environments/env_desert.glb",
       "lod1": null,
       "blend": "blender/environments/env_desert.blend",
-      "poly_count": 840,
-      "poly_count_lod0": 840,
+      "poly_count": 2468,
+      "poly_count_lod0": 2468,
       "poly_count_lod1": null,
       "bones": 0,
       "animations": []
@@ -621,8 +621,8 @@
       "lod0": "assets/environments/env_abandoned_village.glb",
       "lod1": null,
       "blend": "blender/environments/env_abandoned_village.blend",
-      "poly_count": 2160,
-      "poly_count_lod0": 2160,
+      "poly_count": 3176,
+      "poly_count_lod0": 3176,
       "poly_count_lod1": null,
       "bones": 0,
       "animations": []
@@ -633,8 +633,8 @@
       "lod0": "assets/environments/env_dark_forest.glb",
       "lod1": null,
       "blend": "blender/environments/env_dark_forest.blend",
-      "poly_count": 1688,
-      "poly_count_lod0": 1688,
+      "poly_count": 1692,
+      "poly_count_lod0": 1692,
       "poly_count_lod1": null,
       "bones": 0,
       "animations": []
@@ -645,8 +645,8 @@
       "lod0": "assets/environments/env_boss_arena.glb",
       "lod1": null,
       "blend": "blender/environments/env_boss_arena.blend",
-      "poly_count": 1764,
-      "poly_count_lod0": 1764,
+      "poly_count": 1684,
+      "poly_count_lod0": 1684,
       "poly_count_lod1": null,
       "bones": 0,
       "animations": []

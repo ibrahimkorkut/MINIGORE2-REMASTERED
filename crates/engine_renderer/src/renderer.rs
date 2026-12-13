@@ -84,6 +84,9 @@ pub struct Renderer {
     models: HashMap<String, GpuModel>,
     default_white: Arc<GpuTexture>,
     default_flat_normal: Arc<GpuTexture>,
+    time_sec: f32,
+    pending_screenshot: Option<std::path::PathBuf>,
+    surface_supports_copy_dst: bool,
 }
 
 impl Renderer {
@@ -144,8 +147,15 @@ impl Renderer {
             wgpu::PresentMode::AutoNoVsync
         };
 
+        let surface_supports_copy_dst = surface_caps.usages.contains(wgpu::TextureUsages::COPY_DST);
+        let usage = if surface_supports_copy_dst {
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST
+        } else {
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+        };
+
         let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage,
             format: surface_format,
             width,
             height,
@@ -206,6 +216,9 @@ impl Renderer {
             models: HashMap::new(),
             default_white,
             default_flat_normal,
+            time_sec: 0.0,
+            pending_screenshot: None,
+            surface_supports_copy_dst,
         })
     }
 
@@ -338,6 +351,16 @@ impl Renderer {
         &self.default_flat_normal
     }
 
+    /// Sets elapsed scene time in seconds for animated shader effects (drifting cloud shadows).
+    pub fn set_time_sec(&mut self, time_sec: f32) {
+        self.time_sec = time_sec;
+    }
+
+    /// Requests saving the next rendered frame (including egui HUD) as a PNG at `path`.
+    pub fn request_screenshot(&mut self, path: impl AsRef<std::path::Path>) {
+        self.pending_screenshot = Some(path.as_ref().to_path_buf());
+    }
+
     /// Handles window resize by reconfiguring the swapchain surface, depth buffer, and post targets.
     pub fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
@@ -422,6 +445,7 @@ impl Renderer {
             CASCADE_FAR_DIST,
             SHADOW_MAP_SIZE,
             submission.point_lights,
+            self.time_sec,
         );
         self.queue
             .write_buffer(&self.global_buffer, 0, bytemuck::bytes_of(&global_uniform));
@@ -592,28 +616,178 @@ impl Renderer {
             }
         }
 
-        // 3. Bloom Extract + Separable Blur + ACES Tone Mapping + Color Grading -> Swapchain
-        self.post.execute(
-            &self.queue,
-            &mut encoder,
-            &surface_view,
-            &submission.biome.color_grading,
-        );
+        let capture_path = self.pending_screenshot.take();
+        if let Some(ref png_path) = capture_path {
+            let cap_tex = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("screenshot_capture_tex"),
+                size: wgpu::Extent3d {
+                    width: self.config.width,
+                    height: self.config.height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.config.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            let cap_view = cap_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
-        // 4. egui HUD / Menu Overlay -> Swapchain
-        self.ui_overlay.render(
-            &self.device,
-            &self.queue,
-            &mut encoder,
-            &self.window,
-            &surface_view,
-            self.config.width,
-            self.config.height,
-            ui_cb,
-        );
+            // 3. Bloom Extract + Separable Blur + ACES Tone Mapping + Color Grading -> Capture Texture
+            self.post.execute(
+                &self.queue,
+                &mut encoder,
+                &cap_view,
+                &submission.biome.color_grading,
+            );
 
-        self.queue.submit(Some(encoder.finish()));
-        output_frame.present();
+            // 4. egui HUD / Menu Overlay -> Capture Texture
+            self.ui_overlay.render(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                &self.window,
+                &cap_view,
+                self.config.width,
+                self.config.height,
+                ui_cb,
+            );
+
+            if self.surface_supports_copy_dst {
+                encoder.copy_texture_to_texture(
+                    wgpu::ImageCopyTexture {
+                        texture: &cap_tex,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::ImageCopyTexture {
+                        texture: &output_frame.texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::Extent3d {
+                        width: self.config.width,
+                        height: self.config.height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            } else {
+                self.post.execute(
+                    &self.queue,
+                    &mut encoder,
+                    &surface_view,
+                    &submission.biome.color_grading,
+                );
+            }
+
+            let bytes_per_pixel = 4u32;
+            let unpadded_bytes_per_row = self.config.width * bytes_per_pixel;
+            let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+            let padded_bytes_per_row = unpadded_bytes_per_row.div_ceil(align) * align;
+            let buffer_size = u64::from(padded_bytes_per_row) * u64::from(self.config.height);
+
+            let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("screenshot_staging_buf"),
+                size: buffer_size,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+
+            encoder.copy_texture_to_buffer(
+                wgpu::ImageCopyTexture {
+                    texture: &cap_tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::ImageCopyBuffer {
+                    buffer: &staging,
+                    layout: wgpu::ImageDataLayout {
+                        offset: 0,
+                        bytes_per_row: Some(padded_bytes_per_row),
+                        rows_per_image: Some(self.config.height),
+                    },
+                },
+                wgpu::Extent3d {
+                    width: self.config.width,
+                    height: self.config.height,
+                    depth_or_array_layers: 1,
+                },
+            );
+
+            self.queue.submit(Some(encoder.finish()));
+            output_frame.present();
+
+            let slice = staging.slice(..);
+            let (tx, rx) = std::sync::mpsc::channel();
+            slice.map_async(wgpu::MapMode::Read, move |res| {
+                let _ = tx.send(res);
+            });
+            self.device.poll(wgpu::Maintain::Wait);
+            if let Ok(Ok(())) = rx.recv() {
+                let mapped = slice.get_mapped_range();
+                let mut rgba = Vec::with_capacity(
+                    (self.config.width * self.config.height * bytes_per_pixel) as usize,
+                );
+                let is_bgra = matches!(
+                    self.config.format,
+                    wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+                );
+                for row in 0..self.config.height as usize {
+                    let start = row * padded_bytes_per_row as usize;
+                    let end = start + unpadded_bytes_per_row as usize;
+                    let row_slice = &mapped[start..end];
+                    if is_bgra {
+                        for px in row_slice.chunks_exact(4) {
+                            rgba.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+                        }
+                    } else {
+                        rgba.extend_from_slice(row_slice);
+                    }
+                }
+                drop(mapped);
+                staging.unmap();
+
+                if let Some(parent) = png_path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                image::save_buffer(
+                    png_path,
+                    &rgba,
+                    self.config.width,
+                    self.config.height,
+                    image::ColorType::Rgba8,
+                )
+                .context("Failed to write GPU screenshot PNG")?;
+                tracing::info!("Saved GPU screenshot to {}", png_path.display());
+            }
+        } else {
+            // 3. Bloom Extract + Separable Blur + ACES Tone Mapping + Color Grading -> Swapchain
+            self.post.execute(
+                &self.queue,
+                &mut encoder,
+                &surface_view,
+                &submission.biome.color_grading,
+            );
+
+            // 4. egui HUD / Menu Overlay -> Swapchain
+            self.ui_overlay.render(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                &self.window,
+                &surface_view,
+                self.config.width,
+                self.config.height,
+                ui_cb,
+            );
+
+            self.queue.submit(Some(encoder.finish()));
+            output_frame.present();
+        }
 
         Ok(stats)
     }
@@ -878,6 +1052,7 @@ mod tests {
             CASCADE_FAR_DIST,
             SHADOW_MAP_SIZE,
             &[PointLightGpu::new(glam::Vec3::Y, 8.0, [1.0, 0.8, 0.4], 2.0)],
+            0.0,
         );
         queue.write_buffer(&global_buf, 0, bytemuck::bytes_of(&global_u));
 

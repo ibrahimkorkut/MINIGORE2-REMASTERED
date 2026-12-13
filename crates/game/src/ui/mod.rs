@@ -103,7 +103,7 @@ pub fn apply_theme(ctx: &egui::Context) {
 
 fn panel_frame() -> Frame {
     Frame::none()
-        .fill(Color32::from_rgba_unmultiplied(16, 17, 24, 232))
+        .fill(Color32::from_rgba_unmultiplied(16, 17, 24, 248))
         .stroke(Stroke::new(1.5_f32, COLOR_BORDER))
         .rounding(Rounding::same(8.0))
         .inner_margin(Margin::same(16.0))
@@ -111,7 +111,7 @@ fn panel_frame() -> Frame {
 
 fn accent_panel_frame() -> Frame {
     Frame::none()
-        .fill(Color32::from_rgba_unmultiplied(18, 19, 27, 238))
+        .fill(Color32::from_rgba_unmultiplied(16, 17, 24, 250))
         .stroke(Stroke::new(1.5_f32, COLOR_CRIMSON))
         .rounding(Rounding::same(8.0))
         .inner_margin(Margin::same(18.0))
@@ -196,10 +196,11 @@ fn draw_main_menu(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut Ui
     ctx.data_mut(|d| d.insert_temp(settings_return_id, GameScreen::MainMenu));
 
     egui::Area::new(egui::Id::new("main_menu_area"))
-        .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
+        .anchor(Align2::LEFT_CENTER, EguiVec2::new(34.0, 0.0))
         .show(ctx, |ui| {
             accent_panel_frame().show(ui, |ui| {
-                ui.set_min_width(460.0);
+                ui.set_max_width(360.0);
+                ui.set_min_width(340.0);
                 ui.vertical_centered(|ui| {
                     ui.label(
                         RichText::new("MINIGORE 2")
@@ -220,14 +221,16 @@ fn draw_main_menu(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut Ui
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("Hero:").color(COLOR_TEXT_MUTED));
                         ui.label(RichText::new(sim.selected_character.display_name()).strong());
-                        ui.separator();
+                    });
+                    ui.horizontal(|ui| {
                         ui.label(RichText::new("Weapon:").color(COLOR_TEXT_MUTED));
                         ui.label(RichText::new(sim.selected_weapon.display_name()).strong());
                     });
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("Biome:").color(COLOR_TEXT_MUTED));
                         ui.label(RichText::new(sim.selected_biome.display_name()).strong().color(COLOR_GOLD));
-                        ui.separator();
+                    });
+                    ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(format!("Gold: {}", sim.progression().gold))
                                 .strong()
@@ -1003,7 +1006,7 @@ fn draw_playing_hud(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut 
                             WeaponId::Chainsaw => "6 Saw",
                         };
                         let bg = if !slot.unlocked {
-                            Color32::from_rgb(18, 19, 25)
+                            Color32::from_rgb(28, 31, 42)
                         } else if is_active {
                             COLOR_CRIMSON
                         } else {
@@ -1016,7 +1019,7 @@ fn draw_playing_hud(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut 
                         let text_col = if slot.unlocked {
                             Color32::WHITE
                         } else {
-                            Color32::from_rgb(90, 94, 110)
+                            Color32::from_rgb(185, 192, 210)
                         };
                         let btn = egui::Button::new(RichText::new(short_name).small().strong().color(text_col))
                             .fill(bg)

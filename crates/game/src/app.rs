@@ -6,11 +6,11 @@ use crate::simulation::GameSimulation;
 use crate::types::{AudioTrigger, BossKind, GameScreen, WeaponId, ZombieKind};
 use crate::ui::{apply_theme, draw_ui, DebugHudStats, UiAction, UiCommand};
 use crate::vfx::{
-    build_vfx_cube_model, build_vfx_decal_model, build_vfx_projectile_model, VfxSystem,
-    MESH_VFX_CUBE, MESH_VFX_PROJECTILE,
+    build_vfx_cube_model, build_vfx_decal_model, build_vfx_projectile_model,
+    build_vfx_reticle_model, VfxSystem, MESH_VFX_CUBE, MESH_VFX_PROJECTILE, MESH_VFX_RETICLE,
 };
 use engine_animation::{compute_skin_matrices, AnimationPlayer, MAX_JOINTS};
-use engine_assets::{load_manifest_assets, load_texture, AssetManifest, AssetRegistry};
+use engine_assets::{load_manifest_assets, AssetManifest, AssetRegistry};
 use engine_audio::AudioManager;
 use engine_core::{EngineConfig, EngineContext, GameApp};
 use engine_renderer::{InstanceRaw, RenderStats, RenderSubmission, Renderer, TopDownCamera};
@@ -81,6 +81,8 @@ pub struct MinigoreApp {
 
     smoke_test_start_playing: bool,
     smoke_test_frames: Option<u32>,
+    screenshot_path: Option<std::path::PathBuf>,
+    last_aim_world: Vec3,
     total_fps_samples: f64,
     total_fps_frames: u64,
 }
@@ -103,6 +105,14 @@ fn resolve_workspace_root() -> std::path::PathBuf {
 
 impl MinigoreApp {
     pub fn new(smoke_test_start_playing: bool, smoke_test_frames: Option<u32>) -> Self {
+        Self::with_screenshot(smoke_test_start_playing, smoke_test_frames, None)
+    }
+
+    pub fn with_screenshot(
+        smoke_test_start_playing: bool,
+        smoke_test_frames: Option<u32>,
+        screenshot_path: Option<std::path::PathBuf>,
+    ) -> Self {
         let profile = load_profile(Path::new(SAVE_PATH));
         let sim = GameSimulation::new(profile);
         let sysinfo_pid = sysinfo::get_current_pid().ok();
@@ -131,6 +141,8 @@ impl MinigoreApp {
             last_render_stats: RenderStats::default(),
             smoke_test_start_playing,
             smoke_test_frames,
+            screenshot_path,
+            last_aim_world: Vec3::new(0.0, 0.0, 5.0),
             total_fps_samples: 0.0,
             total_fps_frames: 0,
         }
@@ -157,26 +169,11 @@ impl MinigoreApp {
                 }
             }
 
-            // Procedural VFX meshes
+            // Procedural VFX and aim reticle meshes
             renderer.upload_model(MESH_VFX_CUBE, &build_vfx_cube_model());
             renderer.upload_model(crate::vfx::MESH_VFX_DECAL, &build_vfx_decal_model());
             renderer.upload_model(MESH_VFX_PROJECTILE, &build_vfx_projectile_model());
-
-            // Load and bind biome ground albedo textures onto env_<biome> models
-            for biome in BiomeId::all() {
-                let id_str = biome.id_str();
-                let tex_id = format!("{id_str}_albedo");
-                let tex_path = root.join(format!("assets/textures/{id_str}_albedo.png"));
-                match load_texture(&tex_path) {
-                    Ok(tex) => {
-                        renderer.upload_texture(&tex_id, &tex);
-                        renderer.bind_model_texture(&format!("env_{id_str}"), &tex_id);
-                    }
-                    Err(err) => {
-                        tracing::warn!("Could not load biome texture {}: {err}", tex_path.display());
-                    }
-                }
-            }
+            renderer.upload_model(MESH_VFX_RETICLE, &build_vfx_reticle_model());
         }
 
         Ok(())
@@ -259,6 +256,9 @@ impl MinigoreApp {
         self.player_anim = AnimationPlayer::new("Idle");
         self.camera.target = Vec3::ZERO;
         self.camera.desired_target = Vec3::ZERO;
+        self.camera.distance = 14.2;
+        self.camera.pitch_deg = 50.0;
+        self.camera.yaw_deg = 0.0;
         self.camera.trauma = 0.0;
     }
 
@@ -443,6 +443,7 @@ impl GameApp for MinigoreApp {
             .unwrap_or_else(|| {
                 self.sim.player().position + self.sim.player().aim_direction() * 8.0
             });
+        self.last_aim_world = aim_world;
 
         self.sim.step_from_input(dt, &ctx.input, aim_world);
 
@@ -493,7 +494,14 @@ impl GameApp for MinigoreApp {
 
         if self.sim.screen == GameScreen::Playing {
             self.update_animations(ctx.time.dt);
-        } else if self.sim.screen == GameScreen::MainMenu {
+        } else if matches!(
+            self.sim.screen,
+            GameScreen::MainMenu
+                | GameScreen::CharacterSelect
+                | GameScreen::WeaponSelect
+                | GameScreen::BiomeSelect
+                | GameScreen::Shop
+        ) {
             self.player_anim.play("Idle", 0.1);
             self.player_anim.update(ctx.time.dt);
             self.vfx.update(
@@ -501,6 +509,12 @@ impl GameApp for MinigoreApp {
                 self.sim.active_scene().biome.id,
                 Vec3::ZERO,
             );
+            // Heroic 3D diorama camera framing hero + weapon on right side of menu
+            self.camera.target = Vec3::new(-0.9, 0.95, 0.0);
+            self.camera.desired_target = self.camera.target;
+            self.camera.distance = 6.2;
+            self.camera.pitch_deg = 22.0;
+            self.camera.yaw_deg = 18.0 + ((ctx.time.elapsed as f32) * 0.45).sin() * 14.0;
         }
 
         if self.prev_screen != self.sim.screen {
@@ -613,36 +627,70 @@ impl GameApp for MinigoreApp {
         // 6. VFX decals, particles, weather motes
         self.vfx.collect_instances(&mut static_instances);
 
-        // 7. Hero character (skinned) + equipped weapon mesh in hand
+        // 7. Hero character (skinned) + grounded shadow + equipped weapon mesh + aim reticle
         {
             let player = self.sim.player();
-            let hero_mesh = player.character.mesh_id();
-            let p_mat = Mat4::from_translation(player.position)
-                * Mat4::from_rotation_y(player.yaw)
-                * Mat4::from_scale(Vec3::splat(player.model_scale()));
-            let p_tint = if player.is_raging() {
+            let in_menu_showcase = !matches!(
+                self.sim.screen,
+                GameScreen::Playing | GameScreen::Paused | GameScreen::MissionVictory | GameScreen::GameOver
+            );
+            let hero_mesh = if in_menu_showcase {
+                self.sim.selected_character.mesh_id()
+            } else {
+                player.character.mesh_id()
+            };
+            let hero_yaw = if in_menu_showcase { 0.18 } else { player.yaw };
+            let p_scale = if in_menu_showcase { 1.0 } else { player.model_scale() };
+            let p_pos = if in_menu_showcase { Vec3::ZERO } else { player.position };
+            let p_mat = Mat4::from_translation(p_pos)
+                * Mat4::from_rotation_y(hero_yaw)
+                * Mat4::from_scale(Vec3::splat(p_scale));
+            let p_tint = if player.is_raging() && !in_menu_showcase {
                 [1.35, 0.72, 0.62, 1.0]
             } else {
                 [1.0, 1.0, 1.0, 1.0]
             };
-            let p_flash = (player.hit_flash * 4.0).min(1.8);
+            let p_flash = if in_menu_showcase {
+                0.0
+            } else {
+                (player.hit_flash * 4.0).min(1.8)
+            };
             let palette = self.evaluate_skin_palette(hero_mesh, &self.player_anim);
             skinned_entries.push((hero_mesh, InstanceRaw::new(p_mat, p_tint, p_flash), palette));
 
-            // Equipped weapon attached to player's right side
-            let aim_fwd = player.aim_direction();
+            // Equipped weapon attached to player's forward combat hand
+            let aim_fwd = if in_menu_showcase {
+                Vec3::new(hero_yaw.sin(), 0.0, hero_yaw.cos())
+            } else {
+                player.aim_direction()
+            };
             let right = Vec3::new(aim_fwd.z, 0.0, -aim_fwd.x);
-            let weapon_pos = player.position
-                + Vec3::Y * (0.98 * player.model_scale())
-                + aim_fwd * (0.45 * player.model_scale())
-                + right * (0.26 * player.model_scale());
+            let weapon_pos = p_pos
+                + Vec3::Y * (0.86 * p_scale)
+                + aim_fwd * (0.50 * p_scale)
+                + right * (0.34 * p_scale);
             let w_mat = Mat4::from_translation(weapon_pos)
-                * Mat4::from_rotation_y(player.yaw)
-                * Mat4::from_scale(Vec3::splat(player.model_scale()));
-            static_instances.push((
-                self.sim.weapons().active_weapon().mesh_id(),
-                InstanceRaw::from_matrix(w_mat),
-            ));
+                * Mat4::from_rotation_y(hero_yaw)
+                * Mat4::from_scale(Vec3::splat(p_scale * 1.1));
+            let weapon_mesh = if in_menu_showcase {
+                self.sim.selected_weapon.mesh_id()
+            } else {
+                self.sim.weapons().active_weapon().mesh_id()
+            };
+            static_instances.push((weapon_mesh, InstanceRaw::from_matrix(w_mat)));
+
+            if self.sim.screen == GameScreen::Playing {
+                let r_pulse = 1.0 + 0.08 * ((ctx.time.elapsed as f32) * 7.0).sin();
+                let r_mat = Mat4::from_translation(Vec3::new(
+                    self.last_aim_world.x,
+                    0.045,
+                    self.last_aim_world.z,
+                )) * Mat4::from_scale(Vec3::splat(r_pulse));
+                static_instances.push((
+                    MESH_VFX_RETICLE,
+                    InstanceRaw::new(r_mat, [1.0, 0.88, 0.25, 1.0], 0.5),
+                ));
+            }
         }
 
         // 8. Zombies: <28m LOD0 skinned, 28..42m LOD1 skinned, >=42m LOD1 static batched
@@ -743,6 +791,15 @@ impl GameApp for MinigoreApp {
             skinned_draws: &skinned_draws,
             point_lights: &point_lights,
         };
+
+        renderer.set_time_sec(ctx.time.elapsed as f32);
+        if let (Some(target_frames), Some(ref shot_path)) =
+            (self.smoke_test_frames, &self.screenshot_path)
+        {
+            if ctx.time.frame_count >= u64::from(target_frames) {
+                renderer.request_screenshot(shot_path);
+            }
+        }
 
         let mut pending_ui_action = UiAction::default();
         let sim_ref = &mut self.sim;

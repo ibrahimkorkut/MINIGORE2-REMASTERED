@@ -158,10 +158,10 @@ impl PostProcessor {
             ],
         });
 
-        let bloom_threshold = 1.05;
-        let bloom_knee = 0.45;
-        let bloom_intensity = 0.55;
-        let vignette_strength = 0.20;
+        let bloom_threshold = 1.15;
+        let bloom_knee = 0.40;
+        let bloom_intensity = 0.42;
+        let vignette_strength = 0.12;
 
         let half_w = (width / 2).max(1) as f32;
         let half_h = (height / 2).max(1) as f32;

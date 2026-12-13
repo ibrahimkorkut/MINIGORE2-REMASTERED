@@ -34,7 +34,25 @@ fn main() -> anyhow::Result<()> {
                     .get(1)
                     .and_then(|s| s.parse().ok())
                     .unwrap_or(60);
-                return run_windowed_game(Some(frames));
+                let mut screenshot_path: Option<std::path::PathBuf> = None;
+                let mut start_playing = true;
+                let mut i = 2;
+                while i < args.len() {
+                    match args[i].as_str() {
+                        "--screenshot" => {
+                            if let Some(p) = args.get(i + 1) {
+                                screenshot_path = Some(std::path::PathBuf::from(p));
+                            }
+                            i += 2;
+                        }
+                        "--menu" => {
+                            start_playing = false;
+                            i += 1;
+                        }
+                        _ => i += 1,
+                    }
+                }
+                return run_windowed_game(Some(frames), start_playing, screenshot_path);
             }
             "--help" | "-h" => {
                 print_usage();
@@ -46,7 +64,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    run_windowed_game(None)
+    run_windowed_game(None, false, None)
 }
 
 fn print_usage() {
@@ -55,17 +73,20 @@ fn print_usage() {
     println!("  minigore2_remastered                    Launch full playable game");
     println!("  minigore2_remastered --validate-assets  Validate all GLBs, LODs, clips, textures, WAVs");
     println!("  minigore2_remastered --benchmark-swarm N  Run 300-tick N-zombie simulation benchmark");
-    println!("  minigore2_remastered --smoke-test-frames N  Render N live wgpu frames and exit");
+    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screenshot PATH]  Render N live wgpu frames and exit");
 }
 
-fn run_windowed_game(smoke_test_frames: Option<u32>) -> anyhow::Result<()> {
+fn run_windowed_game(
+    smoke_test_frames: Option<u32>,
+    start_playing: bool,
+    screenshot_path: Option<std::path::PathBuf>,
+) -> anyhow::Result<()> {
     let config = EngineConfig::load_or_default(CONFIG_PATH).sanitized();
     let runner_cfg = AppRunnerConfig {
         title: "Minigore 2: Zombies Remastered".to_string(),
         smoke_test_frames,
     };
-    let start_playing = smoke_test_frames.is_some();
-    let app = MinigoreApp::new(start_playing, smoke_test_frames);
+    let app = MinigoreApp::with_screenshot(start_playing, smoke_test_frames, screenshot_path);
     run_app(app, config, runner_cfg)
 }
 
@@ -170,8 +191,8 @@ fn validate_all_assets() -> anyhow::Result<()> {
     if lod1_count != 13 {
         missing.push(format!("expected 13 LOD1 models, got {lod1_count}"));
     }
-    if tex_loaded != 33 {
-        missing.push(format!("expected 33 PNG textures, got {tex_loaded}"));
+    if tex_loaded < 33 {
+        missing.push(format!("expected at least 33 PNG textures, got {tex_loaded}"));
     }
     if audio_loaded != 19 {
         missing.push(format!("expected 19 WAV files, got {audio_loaded}"));

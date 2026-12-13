@@ -11,6 +11,7 @@ from mathutils import Euler, Matrix, Vector
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ASSETS_DIR = os.path.join(PROJECT_ROOT, "assets")
 BLENDER_DIR = os.path.join(PROJECT_ROOT, "blender")
+TEXTURES_DIR = os.path.join(BLENDER_DIR, "textures")
 EXPORTS_DIR = os.path.join(BLENDER_DIR, "exports")
 PREVIEWS_DIR = os.path.join(EXPORTS_DIR, "previews")
 
@@ -94,6 +95,64 @@ def make_material(
     return mat
 
 
+def make_textured_material(
+    name,
+    tex_filename,
+    roughness=0.58,
+    metallic=0.0,
+    emission=(0.0, 0.0, 0.0),
+    emission_strength=0.0,
+):
+    """Create or reuse a Principled BSDF material with a packed sRGB image texture."""
+    mat = bpy.data.materials.get(name)
+    if mat is None:
+        mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+
+    # Remove stale texture nodes if material is being reconfigured
+    for node in list(nt.nodes):
+        if node.type == "TEX_IMAGE":
+            nt.nodes.remove(node)
+
+    tex_path = os.path.join(TEXTURES_DIR, tex_filename)
+    if not os.path.exists(tex_path):
+        alt_path = os.path.join(ASSETS_DIR, "textures", tex_filename)
+        if os.path.exists(alt_path):
+            tex_path = alt_path
+        else:
+            raise FileNotFoundError(f"Missing texture file: {tex_path}")
+
+    img = bpy.data.images.load(tex_path, check_existing=True)
+    try:
+        img.colorspace_settings.name = "sRGB"
+    except Exception:
+        pass
+    if img.packed_file is None:
+        img.pack()
+
+    tex_node = nt.nodes.new("ShaderNodeTexImage")
+    tex_node.image = img
+    tex_node.extension = "REPEAT"
+    tex_node.location = (-320, 260)
+
+    # Pure white multiplier on Base Color so packed texture displays at true saturation
+    bsdf.inputs["Base Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+    nt.links.new(tex_node.outputs["Color"], bsdf.inputs["Base Color"])
+
+    bsdf.inputs["Metallic"].default_value = float(metallic)
+    bsdf.inputs["Roughness"].default_value = float(roughness)
+
+    if len(emission) == 3:
+        em_rgba = (float(emission[0]), float(emission[1]), float(emission[2]), 1.0)
+    else:
+        em_rgba = tuple(float(c) for c in emission)
+    bsdf.inputs["Emission Color"].default_value = em_rgba
+    bsdf.inputs["Emission Strength"].default_value = float(emission_strength)
+    return mat
+
+
 def apply_box_uv(bm, scale=1.0):
     """Assign deterministic box-projected UVs directly in bmesh (headless-safe)."""
     uv_layer = bm.loops.layers.uv.verify()
@@ -121,9 +180,11 @@ def _finalize_bmesh_object(
     collection=None,
     uv_scale=1.0,
     smooth=True,
+    skip_box_uv=False,
 ):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    apply_box_uv(bm, scale=uv_scale)
+    if not skip_box_uv:
+        apply_box_uv(bm, scale=uv_scale)
 
     mesh = bpy.data.meshes.new(name + "_MeshData")
     bm.to_mesh(mesh)
@@ -141,7 +202,11 @@ def _finalize_bmesh_object(
     obj.rotation_euler = Euler(rotation, "XYZ")
 
     if material is not None:
-        obj.data.materials.append(material)
+        if isinstance(material, (list, tuple)):
+            for m in material:
+                obj.data.materials.append(m)
+        else:
+            obj.data.materials.append(material)
 
     return obj
 
@@ -192,6 +257,66 @@ def add_box(
         collection=collection,
         uv_scale=uv_scale,
         smooth=smooth,
+    )
+
+
+def add_head_box(
+    name,
+    size=(0.66, 0.60, 0.60),
+    location=(0.0, 0.0, 1.36),
+    rotation=(0.0, 0.0, 0.0),
+    bevel=0.06,
+    bevel_segments=2,
+    mat_face=None,
+    mat_sides=None,
+    collection=None,
+    uv_scale=1.6,
+    smooth=True,
+):
+    """Create a beveled chunky head box with mat_face mapped upright on the -Y front face."""
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    sx, sy, sz = float(size[0]), float(size[1]), float(size[2])
+    bmesh.ops.scale(bm, vec=(sx, sy, sz), verts=bm.verts)
+    _safe_bevel(bm, bevel, bevel_segments)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+
+    # First assign side UVs across entire mesh
+    apply_box_uv(bm, scale=uv_scale)
+    uv_layer = bm.loops.layers.uv.verify()
+
+    front_faces = [f for f in bm.faces if f.normal.y < -0.92]
+    if front_faces:
+        xs = [v.co.x for f in front_faces for v in f.verts]
+        zs = [v.co.z for f in front_faces for v in f.verts]
+        min_x, max_x = min(xs), max(xs)
+        min_z, max_z = min(zs), max(zs)
+        dx = max(max_x - min_x, 1e-5)
+        dz = max(max_z - min_z, 1e-5)
+    else:
+        min_x, dx, min_z, dz = -sx * 0.5, sx, -sz * 0.5, sz
+
+    for face in bm.faces:
+        if face.normal.y < -0.92:
+            face.material_index = 0
+            for loop in face.loops:
+                u = (loop.vert.co.x - min_x) / dx
+                v = (loop.vert.co.z - min_z) / dz
+                loop[uv_layer].uv = (0.01 + 0.98 * u, 0.01 + 0.98 * v)
+        else:
+            face.material_index = 1
+
+    mats = [mat_face, mat_sides if mat_sides is not None else mat_face]
+    return _finalize_bmesh_object(
+        name,
+        bm,
+        location=location,
+        rotation=rotation,
+        material=mats,
+        collection=collection,
+        uv_scale=uv_scale,
+        smooth=smooth,
+        skip_box_uv=True,
     )
 
 
@@ -359,7 +484,7 @@ def add_capsule(
 
 
 def build_humanoid_armature(name, scale=1.0, width_scale=1.0, height_scale=1.0):
-    """Build a 14-bone stylized humanoid/creature armature (<= 16 bones)."""
+    """Build a 14-bone chunky Minigore 2 chibi-action humanoid armature."""
     sx = float(scale) * float(width_scale)
     sy = float(scale) * float(width_scale)
     sz = float(scale) * float(height_scale)
@@ -374,20 +499,20 @@ def build_humanoid_armature(name, scale=1.0, width_scale=1.0, height_scale=1.0):
     bpy.ops.object.mode_set(mode="EDIT")
 
     bone_specs = [
-        ("Root", None, (0.0, 0.0, 0.0), (0.0, 0.0, 0.25)),
-        ("Pelvis", "Root", (0.0, 0.0, 0.72), (0.0, 0.0, 0.90)),
-        ("Spine", "Pelvis", (0.0, 0.0, 0.90), (0.0, 0.0, 1.12)),
-        ("Chest", "Spine", (0.0, 0.0, 1.12), (0.0, 0.0, 1.44)),
-        ("Head", "Chest", (0.0, 0.0, 1.48), (0.0, 0.0, 1.92)),
-        ("Arm_L", "Chest", (0.32, 0.0, 1.38), (0.50, 0.0, 1.15)),
-        ("Forearm_L", "Arm_L", (0.50, 0.0, 1.15), (0.60, -0.14, 0.92)),
-        ("Arm_R", "Chest", (-0.32, 0.0, 1.38), (-0.50, 0.0, 1.15)),
-        ("Forearm_R", "Arm_R", (-0.50, 0.0, 1.15), (-0.60, -0.14, 0.92)),
-        ("WeaponSocket", "Forearm_R", (-0.60, -0.14, 0.92), (-0.60, -0.40, 0.92)),
-        ("Thigh_L", "Pelvis", (0.16, 0.0, 0.72), (0.17, 0.0, 0.40)),
-        ("Shin_L", "Thigh_L", (0.17, 0.0, 0.40), (0.17, 0.0, 0.06)),
-        ("Thigh_R", "Pelvis", (-0.16, 0.0, 0.72), (-0.17, 0.0, 0.40)),
-        ("Shin_R", "Thigh_R", (-0.17, 0.0, 0.40), (-0.17, 0.0, 0.06)),
+        ("Root", None, (0.0, 0.0, 0.0), (0.0, 0.0, 0.20)),
+        ("Pelvis", "Root", (0.0, 0.0, 0.50), (0.0, 0.0, 0.68)),
+        ("Spine", "Pelvis", (0.0, 0.0, 0.68), (0.0, 0.0, 0.86)),
+        ("Chest", "Spine", (0.0, 0.0, 0.86), (0.0, 0.0, 1.10)),
+        ("Head", "Chest", (0.0, 0.0, 1.12), (0.0, 0.0, 1.66)),
+        ("Arm_L", "Chest", (0.35, 0.0, 1.04), (0.48, -0.10, 0.88)),
+        ("Forearm_L", "Arm_L", (0.48, -0.10, 0.88), (0.52, -0.28, 0.78)),
+        ("Arm_R", "Chest", (-0.35, 0.0, 1.04), (-0.48, -0.10, 0.88)),
+        ("Forearm_R", "Arm_R", (-0.48, -0.10, 0.88), (-0.52, -0.28, 0.78)),
+        ("WeaponSocket", "Forearm_R", (-0.52, -0.28, 0.78), (-0.52, -0.54, 0.78)),
+        ("Thigh_L", "Pelvis", (0.16, 0.0, 0.52), (0.17, 0.0, 0.28)),
+        ("Shin_L", "Thigh_L", (0.17, 0.0, 0.28), (0.17, 0.0, 0.05)),
+        ("Thigh_R", "Pelvis", (-0.16, 0.0, 0.52), (-0.17, 0.0, 0.28)),
+        ("Shin_R", "Thigh_R", (-0.17, 0.0, 0.28), (-0.17, 0.0, 0.05)),
     ]
 
     created = {}
@@ -443,7 +568,6 @@ def bake_and_merge_parts(name, parts_with_bones, arm_obj):
     base_obj.name = name + "_Mesh"
     base_obj.data.name = name + "_MeshData"
 
-    # Ensure every bone vertex group exists on the merged mesh for clean indexing
     existing_vgs = {vg.name for vg in base_obj.vertex_groups}
     for bname in HUMANOID_BONE_NAMES:
         if bname not in existing_vgs:
@@ -490,7 +614,7 @@ class RiggedBuilder:
         self._counter += 1
         return f"{self.name}_{prefix}_{self._counter}"
 
-    def box(self, bone, size, loc, rot=(0.0, 0.0, 0.0), bevel=0.025, mat=None):
+    def box(self, bone, size, loc, rot=(0.0, 0.0, 0.0), bevel=0.025, mat=None, uv_scale=2.2):
         obj = add_box(
             self._next_name("Box"),
             size=self._xform_size(size),
@@ -498,6 +622,31 @@ class RiggedBuilder:
             rotation=rot,
             bevel=bevel * self.scale,
             material=mat,
+            uv_scale=uv_scale / max(self.scale, 0.25),
+        )
+        self.parts.append((obj, bone))
+        return obj
+
+    def head_box(
+        self,
+        bone="Head",
+        size=(0.66, 0.60, 0.60),
+        loc=(0.0, 0.0, 1.36),
+        rot=(0.0, 0.0, 0.0),
+        bevel=0.06,
+        mat_face=None,
+        mat_sides=None,
+        uv_scale=1.8,
+    ):
+        obj = add_head_box(
+            self._next_name("HeadBox"),
+            size=self._xform_size(size),
+            location=self._xform_loc(loc),
+            rotation=rot,
+            bevel=bevel * self.scale,
+            mat_face=mat_face,
+            mat_sides=mat_sides,
+            uv_scale=uv_scale / max(self.scale, 0.25),
         )
         self.parts.append((obj, bone))
         return obj
@@ -512,6 +661,7 @@ class RiggedBuilder:
         segments=12,
         bevel=0.012,
         mat=None,
+        uv_scale=2.0,
     ):
         obj = add_cylinder(
             self._next_name("Cyl"),
@@ -522,6 +672,7 @@ class RiggedBuilder:
             rotation=rot,
             bevel=bevel * self.scale,
             material=mat,
+            uv_scale=uv_scale / max(self.scale, 0.25),
         )
         self.parts.append((obj, bone))
         return obj
@@ -537,6 +688,7 @@ class RiggedBuilder:
         segments=12,
         bevel=0.0,
         mat=None,
+        uv_scale=2.0,
     ):
         obj = add_cone(
             self._next_name("Cone"),
@@ -548,6 +700,7 @@ class RiggedBuilder:
             rotation=rot,
             bevel=bevel * self.scale,
             material=mat,
+            uv_scale=uv_scale / max(self.scale, 0.25),
         )
         self.parts.append((obj, bone))
         return obj
@@ -561,6 +714,7 @@ class RiggedBuilder:
         rot=(0.0, 0.0, 0.0),
         subdivisions=2,
         mat=None,
+        uv_scale=2.0,
     ):
         obj = add_sphere(
             self._next_name("Sph"),
@@ -570,6 +724,7 @@ class RiggedBuilder:
             rotation=rot,
             scale=(scale[0] * self.width_scale, scale[1] * self.width_scale, scale[2] * self.height_scale),
             material=mat,
+            uv_scale=uv_scale / max(self.scale, 0.25),
         )
         self.parts.append((obj, bone))
         return obj
@@ -583,6 +738,7 @@ class RiggedBuilder:
         rot=(0.0, 0.0, 0.0),
         segments=12,
         mat=None,
+        uv_scale=2.2,
     ):
         obj = add_capsule(
             self._next_name("Cap"),
@@ -592,6 +748,7 @@ class RiggedBuilder:
             location=self._xform_loc(loc),
             rotation=rot,
             material=mat,
+            uv_scale=uv_scale / max(self.scale, 0.25),
         )
         self.parts.append((obj, bone))
         return obj
@@ -626,52 +783,53 @@ def generate_character_animations(arm_obj, style="hero"):
     if arm_obj.animation_data is None:
         arm_obj.animation_data_create()
 
-    # Clear existing tracks if any
     for trk in list(arm_obj.animation_data.nla_tracks):
         arm_obj.animation_data.nla_tracks.remove(trk)
     arm_obj.animation_data.action = None
 
-    lean = 0.08 if style == "hero" else (0.22 if "zombie" in style else 0.14)
-    arm_reach = -0.85 if "zombie" in style else -0.25
-    stride = 0.65 if style == "zombie_runner" else (0.42 if style == "zombie_brute" else 0.55)
-    bob = 0.035 if style != "zombie_brute" else 0.05
+    is_zombie = "zombie" in style
+    lean = 0.06 if style == "hero" else (0.24 if is_zombie else 0.12)
+    arm_reach = -0.68 if is_zombie else -0.18
+    stride = 0.72 if style == "zombie_runner" else (0.44 if style == "zombie_brute" else 0.60)
+    bob = 0.045 if style != "zombie_brute" else 0.055
+    head_tilt = 0.14 if is_zombie else 0.0
 
     anims_spec = {
         "Idle": [
-            (1, {"Spine": (lean, 0.0, 0.0), "Arm_L": (arm_reach * 0.25, 0.15, 0.0), "Arm_R": (arm_reach * 0.25, -0.15, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
-            (24, {"Spine": (lean + 0.04, 0.0, 0.04), "Head": (-0.05, 0.0, 0.08), "Arm_L": (arm_reach * 0.3, 0.18, 0.0), "Arm_R": (arm_reach * 0.3, -0.18, 0.0)}, {"Pelvis": (0.0, 0.0, 0.025)}),
-            (48, {"Spine": (lean, 0.0, 0.0), "Arm_L": (arm_reach * 0.25, 0.15, 0.0), "Arm_R": (arm_reach * 0.25, -0.15, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (1, {"Spine": (lean, 0.0, 0.0), "Head": (0.0, head_tilt * 0.4, 0.0), "Arm_L": (arm_reach * 0.25, 0.14, 0.0), "Arm_R": (arm_reach * 0.25, -0.14, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (24, {"Spine": (lean + 0.04, 0.0, 0.04), "Head": (-0.06, -head_tilt * 0.4, 0.07), "Arm_L": (arm_reach * 0.32, 0.18, 0.0), "Arm_R": (arm_reach * 0.32, -0.18, 0.0)}, {"Pelvis": (0.0, 0.0, 0.03)}),
+            (48, {"Spine": (lean, 0.0, 0.0), "Head": (0.0, head_tilt * 0.4, 0.0), "Arm_L": (arm_reach * 0.25, 0.14, 0.0), "Arm_R": (arm_reach * 0.25, -0.14, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
         ],
         "Walk": [
-            (1, {"Spine": (lean, 0.0, 0.06), "Thigh_L": (stride, 0.0, 0.0), "Shin_L": (-0.25, 0.0, 0.0), "Thigh_R": (-stride, 0.0, 0.0), "Shin_R": (-0.1, 0.0, 0.0), "Arm_L": (arm_reach - 0.35, 0.12, 0.0), "Arm_R": (arm_reach + 0.35, -0.12, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
-            (9, {"Spine": (lean + 0.03, 0.0, 0.0), "Thigh_L": (0.0, 0.0, 0.0), "Shin_L": (-0.35, 0.0, 0.0), "Thigh_R": (0.0, 0.0, 0.0), "Shin_R": (-0.05, 0.0, 0.0), "Arm_L": (arm_reach, 0.12, 0.0), "Arm_R": (arm_reach, -0.12, 0.0)}, {"Pelvis": (0.0, 0.0, bob)}),
-            (17, {"Spine": (lean, 0.0, -0.06), "Thigh_L": (-stride, 0.0, 0.0), "Shin_L": (-0.1, 0.0, 0.0), "Thigh_R": (stride, 0.0, 0.0), "Shin_R": (-0.25, 0.0, 0.0), "Arm_L": (arm_reach + 0.35, 0.12, 0.0), "Arm_R": (arm_reach - 0.35, -0.12, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
-            (25, {"Spine": (lean + 0.03, 0.0, 0.0), "Thigh_L": (0.0, 0.0, 0.0), "Shin_L": (-0.05, 0.0, 0.0), "Thigh_R": (0.0, 0.0, 0.0), "Shin_R": (-0.35, 0.0, 0.0), "Arm_L": (arm_reach, 0.12, 0.0), "Arm_R": (arm_reach, -0.12, 0.0)}, {"Pelvis": (0.0, 0.0, bob)}),
-            (32, {"Spine": (lean, 0.0, 0.06), "Thigh_L": (stride, 0.0, 0.0), "Shin_L": (-0.25, 0.0, 0.0), "Thigh_R": (-stride, 0.0, 0.0), "Shin_R": (-0.1, 0.0, 0.0), "Arm_L": (arm_reach - 0.35, 0.12, 0.0), "Arm_R": (arm_reach + 0.35, -0.12, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (1, {"Spine": (lean, 0.0, 0.07), "Head": (0.0, head_tilt * 0.5, -0.05), "Thigh_L": (stride, 0.0, 0.0), "Shin_L": (-0.28, 0.0, 0.0), "Thigh_R": (-stride, 0.0, 0.0), "Shin_R": (-0.12, 0.0, 0.0), "Arm_L": (arm_reach - 0.35, 0.12, 0.0), "Arm_R": (arm_reach + 0.35, -0.12, 0.0)}, {"Pelvis": (0.0, 0.0, -0.01)}),
+            (9, {"Spine": (lean + 0.04, 0.0, 0.0), "Thigh_L": (0.0, 0.0, 0.0), "Shin_L": (-0.38, 0.0, 0.0), "Thigh_R": (0.0, 0.0, 0.0), "Shin_R": (-0.06, 0.0, 0.0), "Arm_L": (arm_reach, 0.12, 0.0), "Arm_R": (arm_reach, -0.12, 0.0)}, {"Pelvis": (0.0, 0.0, bob)}),
+            (17, {"Spine": (lean, 0.0, -0.07), "Head": (0.0, -head_tilt * 0.5, 0.05), "Thigh_L": (-stride, 0.0, 0.0), "Shin_L": (-0.12, 0.0, 0.0), "Thigh_R": (stride, 0.0, 0.0), "Shin_R": (-0.28, 0.0, 0.0), "Arm_L": (arm_reach + 0.35, 0.12, 0.0), "Arm_R": (arm_reach - 0.35, -0.12, 0.0)}, {"Pelvis": (0.0, 0.0, -0.01)}),
+            (25, {"Spine": (lean + 0.04, 0.0, 0.0), "Thigh_L": (0.0, 0.0, 0.0), "Shin_L": (-0.06, 0.0, 0.0), "Thigh_R": (0.0, 0.0, 0.0), "Shin_R": (-0.38, 0.0, 0.0), "Arm_L": (arm_reach, 0.12, 0.0), "Arm_R": (arm_reach, -0.12, 0.0)}, {"Pelvis": (0.0, 0.0, bob)}),
+            (32, {"Spine": (lean, 0.0, 0.07), "Head": (0.0, head_tilt * 0.5, -0.05), "Thigh_L": (stride, 0.0, 0.0), "Shin_L": (-0.28, 0.0, 0.0), "Thigh_R": (-stride, 0.0, 0.0), "Shin_R": (-0.12, 0.0, 0.0), "Arm_L": (arm_reach - 0.35, 0.12, 0.0), "Arm_R": (arm_reach + 0.35, -0.12, 0.0)}, {"Pelvis": (0.0, 0.0, -0.01)}),
         ],
         "Run": [
-            (1, {"Spine": (lean + 0.22, 0.0, 0.12), "Thigh_L": (0.85, 0.0, 0.0), "Shin_L": (-0.55, 0.0, 0.0), "Thigh_R": (-0.75, 0.0, 0.0), "Shin_R": (-0.25, 0.0, 0.0), "Arm_L": (-0.8, 0.15, 0.0), "Forearm_L": (-0.7, 0.0, 0.0), "Arm_R": (0.55, -0.15, 0.0), "Forearm_R": (-0.6, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.02)}),
-            (6, {"Spine": (lean + 0.25, 0.0, 0.0), "Thigh_L": (0.1, 0.0, 0.0), "Shin_L": (-0.75, 0.0, 0.0), "Thigh_R": (-0.1, 0.0, 0.0), "Shin_R": (-0.15, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.06)}),
-            (11, {"Spine": (lean + 0.22, 0.0, -0.12), "Thigh_L": (-0.75, 0.0, 0.0), "Shin_L": (-0.25, 0.0, 0.0), "Thigh_R": (0.85, 0.0, 0.0), "Shin_R": (-0.55, 0.0, 0.0), "Arm_L": (0.55, 0.15, 0.0), "Forearm_L": (-0.6, 0.0, 0.0), "Arm_R": (-0.8, -0.15, 0.0), "Forearm_R": (-0.7, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.02)}),
-            (16, {"Spine": (lean + 0.25, 0.0, 0.0), "Thigh_L": (-0.1, 0.0, 0.0), "Shin_L": (-0.15, 0.0, 0.0), "Thigh_R": (0.1, 0.0, 0.0), "Shin_R": (-0.75, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.06)}),
-            (20, {"Spine": (lean + 0.22, 0.0, 0.12), "Thigh_L": (0.85, 0.0, 0.0), "Shin_L": (-0.55, 0.0, 0.0), "Thigh_R": (-0.75, 0.0, 0.0), "Shin_R": (-0.25, 0.0, 0.0), "Arm_L": (-0.8, 0.15, 0.0), "Forearm_L": (-0.7, 0.0, 0.0), "Arm_R": (0.55, -0.15, 0.0), "Forearm_R": (-0.6, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.02)}),
+            (1, {"Spine": (lean + 0.22, 0.0, 0.14), "Head": (-0.12, 0.0, -0.08), "Thigh_L": (0.92, 0.0, 0.0), "Shin_L": (-0.60, 0.0, 0.0), "Thigh_R": (-0.82, 0.0, 0.0), "Shin_R": (-0.28, 0.0, 0.0), "Arm_L": (-0.75, 0.15, 0.0), "Forearm_L": (-0.65, 0.0, 0.0), "Arm_R": (0.55, -0.15, 0.0), "Forearm_R": (-0.55, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.03)}),
+            (6, {"Spine": (lean + 0.25, 0.0, 0.0), "Head": (-0.15, 0.0, 0.0), "Thigh_L": (0.12, 0.0, 0.0), "Shin_L": (-0.80, 0.0, 0.0), "Thigh_R": (-0.12, 0.0, 0.0), "Shin_R": (-0.15, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.075)}),
+            (11, {"Spine": (lean + 0.22, 0.0, -0.14), "Head": (-0.12, 0.0, 0.08), "Thigh_L": (-0.82, 0.0, 0.0), "Shin_L": (-0.28, 0.0, 0.0), "Thigh_R": (0.92, 0.0, 0.0), "Shin_R": (-0.60, 0.0, 0.0), "Arm_L": (0.55, 0.15, 0.0), "Forearm_L": (-0.55, 0.0, 0.0), "Arm_R": (-0.75, -0.15, 0.0), "Forearm_R": (-0.65, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.03)}),
+            (16, {"Spine": (lean + 0.25, 0.0, 0.0), "Head": (-0.15, 0.0, 0.0), "Thigh_L": (-0.12, 0.0, 0.0), "Shin_L": (-0.15, 0.0, 0.0), "Thigh_R": (0.12, 0.0, 0.0), "Shin_R": (-0.80, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.075)}),
+            (20, {"Spine": (lean + 0.22, 0.0, 0.14), "Head": (-0.12, 0.0, -0.08), "Thigh_L": (0.92, 0.0, 0.0), "Shin_L": (-0.60, 0.0, 0.0), "Thigh_R": (-0.82, 0.0, 0.0), "Shin_R": (-0.28, 0.0, 0.0), "Arm_L": (-0.75, 0.15, 0.0), "Forearm_L": (-0.65, 0.0, 0.0), "Arm_R": (0.55, -0.15, 0.0), "Forearm_R": (-0.55, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.03)}),
         ],
         "Shoot": [
-            (1, {"Chest": (0.05, 0.0, -0.12), "Arm_R": (-1.35, -0.1, 0.0), "Forearm_R": (-0.2, 0.0, 0.0), "WeaponSocket": (0.0, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
-            (5, {"Chest": (-0.12, 0.0, -0.18), "Arm_R": (-1.65, -0.1, 0.0), "Forearm_R": (-0.45, 0.0, 0.0), "WeaponSocket": (-0.15, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.03)}),
-            (16, {"Chest": (0.05, 0.0, -0.12), "Arm_R": (-1.35, -0.1, 0.0), "Forearm_R": (-0.2, 0.0, 0.0), "WeaponSocket": (0.0, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (1, {"Chest": (0.04, 0.0, -0.10), "Arm_R": (-1.15, -0.08, 0.0), "Forearm_R": (-0.15, 0.0, 0.0), "WeaponSocket": (0.0, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (4, {"Chest": (-0.16, 0.0, -0.18), "Head": (-0.08, 0.0, 0.06), "Arm_R": (-1.55, -0.08, 0.0), "Forearm_R": (-0.42, 0.0, 0.0), "WeaponSocket": (-0.20, 0.0, 0.0)}, {"Pelvis": (0.0, 0.02, -0.035)}),
+            (15, {"Chest": (0.04, 0.0, -0.10), "Arm_R": (-1.15, -0.08, 0.0), "Forearm_R": (-0.15, 0.0, 0.0), "WeaponSocket": (0.0, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
         ],
         "Reload": [
-            (1, {"Arm_R": (-1.1, -0.1, 0.0), "Arm_L": (-0.5, 0.2, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
-            (14, {"Head": (0.18, 0.0, 0.0), "Arm_R": (-0.75, 0.25, 0.2), "Forearm_R": (-0.65, 0.0, 0.0), "Arm_L": (-0.95, -0.45, -0.35), "Forearm_L": (-0.85, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.04)}),
-            (26, {"Head": (0.08, 0.0, 0.0), "Arm_R": (-1.05, 0.05, 0.05), "Forearm_R": (-0.45, 0.0, 0.0), "Arm_L": (-0.85, -0.25, -0.15), "Forearm_L": (-0.6, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.02)}),
-            (36, {"Arm_R": (-1.1, -0.1, 0.0), "Arm_L": (-0.5, 0.2, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (1, {"Arm_R": (-0.95, -0.1, 0.0), "Arm_L": (-0.45, 0.2, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (14, {"Head": (0.18, 0.0, 0.0), "Arm_R": (-0.70, 0.25, 0.2), "Forearm_R": (-0.60, 0.0, 0.0), "Arm_L": (-0.85, -0.45, -0.35), "Forearm_L": (-0.80, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.04)}),
+            (26, {"Head": (0.08, 0.0, 0.0), "Arm_R": (-0.95, 0.05, 0.05), "Forearm_R": (-0.42, 0.0, 0.0), "Arm_L": (-0.78, -0.25, -0.15), "Forearm_L": (-0.55, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.02)}),
+            (36, {"Arm_R": (-0.95, -0.1, 0.0), "Arm_L": (-0.45, 0.2, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
         ],
         "Attack": [
-            (1, {"Chest": (0.0, 0.0, 0.0), "Arm_R": (-0.4, -0.2, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
-            (7, {"Chest": (-0.15, 0.0, -0.55), "Arm_R": (-2.1, -0.35, -0.25), "Forearm_R": (-0.4, 0.0, 0.0), "Arm_L": (-0.6, 0.35, 0.2)}, {"Pelvis": (0.0, 0.0, 0.04)}),
-            (14, {"Chest": (0.35, 0.0, 0.55), "Arm_R": (-0.35, 0.25, 0.45), "Forearm_R": (-0.15, 0.0, 0.0), "Arm_L": (0.35, 0.25, -0.2)}, {"Pelvis": (0.0, 0.0, -0.08)}),
-            (24, {"Chest": (0.0, 0.0, 0.0), "Arm_R": (-0.4, -0.2, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (1, {"Chest": (0.0, 0.0, 0.0), "Arm_R": (-0.35, -0.2, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (7, {"Chest": (-0.15, 0.0, -0.55), "Arm_R": (-2.0, -0.35, -0.25), "Forearm_R": (-0.38, 0.0, 0.0), "Arm_L": (-0.55, 0.35, 0.2)}, {"Pelvis": (0.0, 0.0, 0.04)}),
+            (14, {"Chest": (0.35, 0.0, 0.55), "Arm_R": (-0.32, 0.25, 0.45), "Forearm_R": (-0.15, 0.0, 0.0), "Arm_L": (0.32, 0.25, -0.2)}, {"Pelvis": (0.0, 0.0, -0.07)}),
+            (24, {"Chest": (0.0, 0.0, 0.0), "Arm_R": (-0.35, -0.2, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
         ],
         "Hit": [
             (1, {"Spine": (0.0, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
@@ -680,13 +838,13 @@ def generate_character_animations(arm_obj, style="hero"):
         ],
         "Death": [
             (1, {"Spine": (0.0, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
-            (12, {"Spine": (-0.45, 0.0, 0.1), "Chest": (-0.35, 0.0, 0.0), "Head": (-0.3, 0.0, 0.0), "Thigh_L": (-0.35, 0.15, 0.0), "Thigh_R": (-0.35, -0.15, 0.0), "Arm_L": (-0.4, 0.65, 0.0), "Arm_R": (-0.4, -0.65, 0.0)}, {"Pelvis": (0.0, 0.15, -0.28)}),
-            (32, {"Pelvis": (-1.45, 0.0, 0.0), "Spine": (-0.1, 0.0, 0.0), "Head": (0.2, 0.0, 0.15), "Arm_L": (0.2, 0.9, 0.3), "Arm_R": (0.2, -0.9, -0.3), "Thigh_L": (0.15, 0.15, 0.0), "Thigh_R": (0.15, -0.15, 0.0)}, {"Pelvis": (0.0, 0.45, -0.62)}),
+            (12, {"Spine": (-0.45, 0.0, 0.1), "Chest": (-0.35, 0.0, 0.0), "Head": (-0.3, 0.0, 0.0), "Thigh_L": (-0.35, 0.15, 0.0), "Thigh_R": (-0.35, -0.15, 0.0), "Arm_L": (-0.4, 0.65, 0.0), "Arm_R": (-0.4, -0.65, 0.0)}, {"Pelvis": (0.0, 0.14, -0.20)}),
+            (32, {"Pelvis": (-1.45, 0.0, 0.0), "Spine": (-0.1, 0.0, 0.0), "Head": (0.2, 0.0, 0.15), "Arm_L": (0.2, 0.9, 0.3), "Arm_R": (0.2, -0.9, -0.3), "Thigh_L": (0.15, 0.15, 0.0), "Thigh_R": (0.15, -0.15, 0.0)}, {"Pelvis": (0.0, 0.35, -0.45)}),
         ],
         "Special": [
             (1, {"Spine": (0.0, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
-            (10, {"Spine": (0.25, 0.0, 0.0), "Arm_L": (-2.4, 0.4, 0.0), "Arm_R": (-2.4, -0.4, 0.0), "Head": (-0.35, 0.0, 0.0), "Thigh_L": (0.4, 0.1, 0.0), "Shin_L": (-0.75, 0.0, 0.0), "Thigh_R": (0.4, -0.1, 0.0), "Shin_R": (-0.75, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.15)}),
-            (22, {"Spine": (-0.25, 0.0, 0.0), "Chest": (-0.2, 0.0, 0.0), "Arm_L": (-0.35, 0.95, 0.0), "Arm_R": (-0.35, -0.95, 0.0), "Head": (-0.2, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.14)}),
+            (10, {"Spine": (0.25, 0.0, 0.0), "Arm_L": (-2.3, 0.4, 0.0), "Arm_R": (-2.3, -0.4, 0.0), "Head": (-0.35, 0.0, 0.0), "Thigh_L": (0.4, 0.1, 0.0), "Shin_L": (-0.75, 0.0, 0.0), "Thigh_R": (0.4, -0.1, 0.0), "Shin_R": (-0.75, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, -0.12)}),
+            (22, {"Spine": (-0.25, 0.0, 0.0), "Chest": (-0.2, 0.0, 0.0), "Arm_L": (-0.35, 0.95, 0.0), "Arm_R": (-0.35, -0.95, 0.0), "Head": (-0.2, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.12)}),
             (36, {"Spine": (0.0, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
         ],
     }
@@ -753,7 +911,6 @@ def export_character_lods(name, category, arm_obj, mesh_obj, animations, decimat
     poly_lod0 = count_tris(mesh_obj)
     export_glb([arm_obj, mesh_obj], lod0_path)
 
-    # Create temporary LOD1 mesh with Decimate applied before Armature skinning
     lod1_mesh_data = mesh_obj.data.copy()
     lod1_obj = bpy.data.objects.new(name + "_LOD1", lod1_mesh_data)
     bpy.context.scene.collection.objects.link(lod1_obj)
@@ -777,7 +934,6 @@ def export_character_lods(name, category, arm_obj, mesh_obj, animations, decimat
     poly_lod1 = count_tris(lod1_obj)
     export_glb([arm_obj, lod1_obj], lod1_path)
 
-    # Remove temporary LOD1 object so .blend stays clean with LOD0
     bpy.data.objects.remove(lod1_obj, do_unlink=True)
     bpy.data.meshes.remove(lod1_mesh_data, do_unlink=True)
 
@@ -802,7 +958,6 @@ def export_static_asset(name, asset_category, objects, blend_category=None):
     if not objects:
         raise ValueError(f"No objects to export for {name}")
 
-    # Apply transforms and ensure UVMap exists before joining
     for obj in objects:
         bpy.ops.object.select_all(action="DESELECT")
         obj.select_set(True)

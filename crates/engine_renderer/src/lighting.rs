@@ -91,6 +91,7 @@ impl GlobalLightingUniform {
         cascade_far: f32,
         shadow_map_size: u32,
         lights: &[PointLightGpu],
+        time_sec: f32,
     ) -> Self {
         let dir_to_sun = (-biome.sun_direction).normalize_or(Vec3::new(0.4, 0.85, 0.3).normalize());
         let active_count = lights.len().min(MAX_POINT_LIGHTS);
@@ -137,7 +138,7 @@ impl GlobalLightingUniform {
                 biome.sky_color[0],
                 biome.sky_color[1],
                 biome.sky_color[2],
-                0.0,
+                time_sec,
             ],
             counts: [active_count as u32, shadow_map_size, 0, 0],
             point_lights,

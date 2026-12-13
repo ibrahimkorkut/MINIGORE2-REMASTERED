@@ -275,12 +275,21 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let cam_dist = length(to_cam);
     let v = to_cam / max(cam_dist, 0.0001);
 
-    // Directional sun + 2-cascade 3x3 PCF shadow
+    // Directional sun + 2-cascade 3x3 PCF shadow + subtle drifting cloud shadows
     let sun_dir = normalize(global.sun_dir_intensity.xyz);
     let sun_radiance = global.sun_color_cascade_split.rgb * global.sun_dir_intensity.w;
     let sun_n_dot_l = max(dot(n, sun_dir), 0.0);
     let shadow_vis = sample_cascade_pcf(in.world_pos, sun_n_dot_l, cam_dist);
-    var lo = cook_torrance(n, v, sun_dir, sun_radiance, albedo, metallic, roughness, f0) * shadow_vis;
+
+    let time_s = global.sky_color_pad.w;
+    let c_uv = in.world_pos.xz * 0.045 + vec2<f32>(time_s * 0.025, time_s * 0.014);
+    let cloud_wave = 0.5 + 0.5 * (sin(c_uv.x) * cos(c_uv.y) * 0.65 + sin(c_uv.x * 2.3 + c_uv.y * 1.7) * 0.35);
+    let cloud_shadow = mix(0.86, 1.04, cloud_wave);
+
+    // Stylized wrap diffuse blend keeps chunky character faces & outfits vivid on shaded sides
+    let wrap_nl = clamp((dot(n, sun_dir) + 0.35) / 1.35, 0.0, 1.0);
+    let wrap_diffuse = albedo * sun_radiance * wrap_nl * 0.14 * (1.0 - metallic);
+    var lo = (cook_torrance(n, v, sun_dir, sun_radiance, albedo, metallic, roughness, f0) + wrap_diffuse) * shadow_vis * cloud_shadow;
 
     // Up to 8 dynamic point lights
     let light_count = min(global.counts.x, 8u);
@@ -299,15 +308,17 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
 
-    // Hemisphere ambient + material emissive
+    // Hemisphere ambient + stylized Fresnel silhouette rim + material emissive
     let hemi_mix = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
     let ambient_tint = mix(
-        global.ambient_color_shadow_bias.rgb * 0.75,
-        global.ambient_color_shadow_bias.rgb + global.sky_color_pad.rgb * 0.35,
+        global.ambient_color_shadow_bias.rgb * 0.85,
+        global.ambient_color_shadow_bias.rgb + global.sky_color_pad.rgb * 0.42,
         hemi_mix,
     );
-    let ambient = ambient_tint * albedo * (1.0 - metallic * 0.45);
-    var color = ambient + lo + material.emissive_metallic.rgb;
+    let ambient = ambient_tint * albedo * (1.0 - metallic * 0.40);
+    let rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * (1.0 - abs(n.y) * 0.65);
+    let rim_color = mix(global.sky_color_pad.rgb, global.sun_color_cascade_split.rgb, 0.55) * rim * 0.32;
+    var color = ambient + lo + rim_color + material.emissive_metallic.rgb;
 
     // Hit-flash white/crimson rim boost
     if (in.hit_flash > 0.001) {
@@ -455,8 +466,8 @@ fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
     let bloom = textureSample(bloom_tex, linear_sampler, in.uv).rgb;
     let combined = hdr + bloom * comp.tint_bloom.w;
 
-    // ACES filmic tone map
-    var ldr = aces_filmic(combined);
+    // ACES filmic tone map with crisp stylized exposure lift
+    var ldr = aces_filmic(combined * 1.15);
 
     // Biome color grading: contrast, saturation, tint
     let contrast = comp.grade_params.x;

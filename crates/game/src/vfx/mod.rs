@@ -24,6 +24,10 @@ pub const MESH_VFX_CUBE: &str = "vfx_cube";
 pub const MESH_VFX_DECAL: &str = "vfx_decal";
 /// Mesh ID for procedural elongated diamond projectiles/tracers.
 pub const MESH_VFX_PROJECTILE: &str = "vfx_projectile";
+/// Mesh ID for grounded contact shadow disc beneath characters, zombies, and barrels.
+pub const MESH_VFX_SHADOW: &str = "vfx_shadow";
+/// Mesh ID for twin-stick aiming reticle ring on the ground plane.
+pub const MESH_VFX_RETICLE: &str = "vfx_reticle";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ParticleKind {
@@ -910,6 +914,134 @@ pub fn build_vfx_projectile_model() -> LoadedModel {
             indices,
             material: MaterialData {
                 name: Some("vfx_projectile_mat".to_string()),
+                roughness_factor: 0.2,
+                ..Default::default()
+            },
+            aabb,
+            bounding_sphere,
+        }],
+        skeleton: None,
+        aabb,
+        bounding_sphere,
+    }
+}
+
+/// Builds a subtle grounded contact-shadow disc `LoadedModel` for `"vfx_shadow"`.
+pub fn build_vfx_shadow_model() -> LoadedModel {
+    const SEGMENTS: usize = 16;
+    let mut vertices = Vec::with_capacity(SEGMENTS + 1);
+    let mut indices = Vec::with_capacity(SEGMENTS * 3);
+
+    vertices.push(Vertex {
+        position: [0.0, 0.0, 0.0],
+        normal: [0.0, 1.0, 0.0],
+        uv: [0.5, 0.5],
+        joints: [0; 4],
+        weights: [1.0, 0.0, 0.0, 0.0],
+    });
+
+    for i in 0..SEGMENTS {
+        let angle = (i as f32 / SEGMENTS as f32) * std::f32::consts::TAU;
+        let (s, c) = angle.sin_cos();
+        let x = c * 0.55;
+        let z = s * 0.55;
+        vertices.push(Vertex {
+            position: [x, 0.0, z],
+            normal: [0.0, 1.0, 0.0],
+            uv: [0.5 + x, 0.5 + z],
+            joints: [0; 4],
+            weights: [1.0, 0.0, 0.0, 0.0],
+        });
+    }
+
+    for i in 0..SEGMENTS {
+        let next = (i + 1) % SEGMENTS;
+        indices.extend_from_slice(&[0, (next + 1) as u32, (i + 1) as u32]);
+    }
+
+    let aabb = Aabb {
+        min: Vec3::new(-0.55, 0.0, -0.55),
+        max: Vec3::new(0.55, 0.0, 0.55),
+    };
+    let bounding_sphere = ModelBoundingSphere {
+        center: Vec3::ZERO,
+        radius: 0.55,
+    };
+
+    LoadedModel {
+        name: MESH_VFX_SHADOW.to_string(),
+        primitives: vec![MeshPrimitive {
+            vertices,
+            indices,
+            material: MaterialData {
+                name: Some("vfx_shadow_mat".to_string()),
+                base_color_factor: [0.06, 0.08, 0.07, 1.0],
+                roughness_factor: 1.0,
+                ..Default::default()
+            },
+            aabb,
+            bounding_sphere,
+        }],
+        skeleton: None,
+        aabb,
+        bounding_sphere,
+    }
+}
+
+/// Builds a crisp glowing twin-stick ground aim reticle ring `LoadedModel` for `"vfx_reticle"`.
+pub fn build_vfx_reticle_model() -> LoadedModel {
+    const SEGMENTS: usize = 20;
+    let inner_r = 0.44f32;
+    let outer_r = 0.58f32;
+    let mut vertices = Vec::with_capacity(SEGMENTS * 2);
+    let mut indices = Vec::with_capacity(SEGMENTS * 6);
+
+    for i in 0..SEGMENTS {
+        let angle = (i as f32 / SEGMENTS as f32) * std::f32::consts::TAU;
+        let (s, c) = angle.sin_cos();
+        vertices.push(Vertex {
+            position: [c * inner_r, 0.0, s * inner_r],
+            normal: [0.0, 1.0, 0.0],
+            uv: [0.0, i as f32 / SEGMENTS as f32],
+            joints: [0; 4],
+            weights: [1.0, 0.0, 0.0, 0.0],
+        });
+        vertices.push(Vertex {
+            position: [c * outer_r, 0.0, s * outer_r],
+            normal: [0.0, 1.0, 0.0],
+            uv: [1.0, i as f32 / SEGMENTS as f32],
+            joints: [0; 4],
+            weights: [1.0, 0.0, 0.0, 0.0],
+        });
+    }
+
+    for i in 0..SEGMENTS {
+        let next = (i + 1) % SEGMENTS;
+        let i0 = (i * 2) as u32;
+        let o0 = i0 + 1;
+        let i1 = (next * 2) as u32;
+        let o1 = i1 + 1;
+        indices.extend_from_slice(&[i0, i1, o0, o0, i1, o1]);
+    }
+
+    let aabb = Aabb {
+        min: Vec3::new(-outer_r, 0.0, -outer_r),
+        max: Vec3::new(outer_r, 0.0, outer_r),
+    };
+    let bounding_sphere = ModelBoundingSphere {
+        center: Vec3::ZERO,
+        radius: outer_r,
+    };
+
+    LoadedModel {
+        name: MESH_VFX_RETICLE.to_string(),
+        primitives: vec![MeshPrimitive {
+            vertices,
+            indices,
+            material: MaterialData {
+                name: Some("vfx_reticle_mat".to_string()),
+                base_color_factor: [1.0, 0.85, 0.25, 1.0],
+                emissive_factor: [1.4, 0.9, 0.2],
                 roughness_factor: 0.2,
                 ..Default::default()
             },

@@ -12,152 +12,150 @@ import common_lib as cl
 
 def build_prop_pine_tree():
     cl.reset_scene()
-    m_trunk = cl.make_material("Prop_Bark", (0.30, 0.18, 0.10), roughness=0.85)
-    m_leaf1 = cl.make_material("Prop_PineDark", (0.10, 0.34, 0.14), roughness=0.72)
-    m_leaf2 = cl.make_material("Prop_PineMid", (0.14, 0.44, 0.18), roughness=0.68)
+    m_trunk = cl.make_textured_material("Prop_Bark", "bark_pine.png", roughness=0.84)
+    m_leaf1 = cl.make_textured_material("Prop_PineFoliage1", "foliage_pine.png", roughness=0.66)
+    m_leaf2 = cl.make_textured_material("Prop_PineFoliage2", "foliage_pine.png", roughness=0.62)
 
     objs = [
-        cl.add_cylinder("Trunk", 0.24, 1.50, 8, (0.0, 0.0, 0.75), bevel=0.02, material=m_trunk),
-        cl.add_cone("Tier1", 1.15, 0.18, 1.35, 9, (0.0, 0.0, 1.65), material=m_leaf1),
-        cl.add_cone("Tier2", 0.90, 0.14, 1.25, 9, (0.0, 0.0, 2.45), material=m_leaf2),
-        cl.add_cone("Tier3", 0.62, 0.04, 1.15, 9, (0.0, 0.0, 3.25), material=m_leaf1),
+        cl.add_cylinder("Trunk", 0.26, 1.55, 10, (0.0, 0.0, 0.775), bevel=0.02, material=m_trunk, uv_scale=1.2),
+        cl.add_cone("Tier1", 1.32, 0.24, 1.25, 10, (0.0, 0.0, 1.48), material=m_leaf1, uv_scale=0.85),
+        cl.add_cone("Tier2", 1.08, 0.20, 1.18, 10, (0.0, 0.0, 2.22), material=m_leaf2, uv_scale=0.95),
+        cl.add_cone("Tier3", 0.82, 0.14, 1.08, 10, (0.0, 0.0, 2.92), material=m_leaf1, uv_scale=1.05),
+        cl.add_cone("Tier4", 0.54, 0.03, 0.96, 10, (0.0, 0.0, 3.58), material=m_leaf2, uv_scale=1.15),
     ]
     return cl.export_static_asset("prop_pine_tree", "environments", objs, blend_category="props")
 
 
 def build_prop_dead_tree():
     cl.reset_scene()
-    m_dead = cl.make_material("Prop_DeadBark", (0.20, 0.16, 0.13), roughness=0.90)
+    m_dead = cl.make_textured_material("Prop_DeadBark", "bark_pine.png", roughness=0.90)
     objs = [
-        cl.add_cone("Trunk", 0.28, 0.14, 1.90, 8, (0.0, 0.0, 0.95), rot=(0.04, -0.05, 0.0), material=m_dead),
-        cl.add_cone("BranchL", 0.12, 0.03, 1.15, 7, (0.38, 0.05, 1.95), rot=(0.15, 0.72, 0.2), material=m_dead),
-        cl.add_cone("BranchR", 0.11, 0.03, 1.05, 7, (-0.36, -0.08, 1.75), rot=(-0.2, -0.68, 0.0), material=m_dead),
-        cl.add_cone("BranchTop", 0.10, 0.02, 0.95, 7, (-0.05, 0.28, 2.25), rot=(-0.65, 0.1, 0.0), material=m_dead),
+        cl.add_cone("Trunk", 0.30, 0.15, 1.95, 8, (0.0, 0.0, 0.975), rot=(0.04, -0.05, 0.0), material=m_dead, uv_scale=1.1),
+        cl.add_cone("BranchL", 0.13, 0.03, 1.20, 7, (0.38, 0.05, 1.98), rot=(0.15, 0.72, 0.2), material=m_dead, uv_scale=1.2),
+        cl.add_cone("BranchR", 0.12, 0.03, 1.08, 7, (-0.36, -0.08, 1.78), rot=(-0.2, -0.68, 0.0), material=m_dead, uv_scale=1.2),
+        cl.add_cone("BranchTop", 0.10, 0.02, 0.98, 7, (-0.05, 0.28, 2.28), rot=(-0.65, 0.1, 0.0), material=m_dead, uv_scale=1.2),
     ]
     return cl.export_static_asset("prop_dead_tree", "environments", objs, blend_category="props")
 
 
 def build_prop_rock_cluster():
     cl.reset_scene()
-    m_rock = cl.make_material("Prop_Rock", (0.34, 0.36, 0.38), roughness=0.88)
-    m_moss = cl.make_material("Prop_MossRock", (0.24, 0.34, 0.24), roughness=0.84)
+    m_rock = cl.make_textured_material("Prop_Rock", "stone_cliff.png", roughness=0.84)
     objs = [
-        cl.add_sphere("RockMain", 0.62, 1, (0.0, 0.0, 0.42), scale=(1.2, 0.95, 0.85), material=m_rock, smooth=False),
-        cl.add_sphere("RockSide1", 0.44, 1, (0.58, 0.22, 0.28), scale=(1.0, 1.1, 0.75), material=m_moss, smooth=False),
-        cl.add_sphere("RockSide2", 0.36, 1, (-0.52, -0.25, 0.22), scale=(1.1, 0.9, 0.7), material=m_rock, smooth=False),
-        cl.add_sphere("RockSmall", 0.24, 1, (0.18, -0.52, 0.15), scale=(1.0, 1.0, 0.7), material=m_moss, smooth=False),
+        cl.add_sphere("RockMain", 0.66, 1, (0.0, 0.0, 0.44), scale=(1.2, 0.95, 0.85), material=m_rock, uv_scale=1.2, smooth=False),
+        cl.add_sphere("RockSide1", 0.46, 1, (0.60, 0.22, 0.30), scale=(1.0, 1.1, 0.75), material=m_rock, uv_scale=1.2, smooth=False),
+        cl.add_sphere("RockSide2", 0.38, 1, (-0.54, -0.25, 0.24), scale=(1.1, 0.9, 0.7), material=m_rock, uv_scale=1.2, smooth=False),
+        cl.add_sphere("RockSmall", 0.26, 1, (0.18, -0.54, 0.16), scale=(1.0, 1.0, 0.7), material=m_rock, uv_scale=1.4, smooth=False),
     ]
     return cl.export_static_asset("prop_rock_cluster", "environments", objs, blend_category="props")
 
 
 def build_prop_gravestone():
     cl.reset_scene()
-    m_stone = cl.make_material("Prop_GraveStone", (0.36, 0.38, 0.42), roughness=0.85)
-    m_dark = cl.make_material("Prop_GraveDark", (0.20, 0.22, 0.25), roughness=0.88)
+    m_stone = cl.make_textured_material("Prop_GraveStone", "cobble_stone.png", roughness=0.82)
+    m_dark = cl.make_textured_material("Prop_GraveDark", "stone_cliff.png", roughness=0.86)
     objs = [
-        cl.add_box("Plinth", (0.86, 0.48, 0.18), (0.0, 0.0, 0.09), bevel=0.025, material=m_dark),
-        cl.add_box("Slab", (0.64, 0.22, 0.95), (0.0, 0.0, 0.64), rot=(0.06, 0.0, 0.0), bevel=0.035, material=m_stone),
-        cl.add_cylinder("Arch", 0.32, 0.22, 12, (0.0, 0.03, 1.10), rot=(1.5708 + 0.06, 0.0, 0.0), bevel=0.015, material=m_stone),
-        cl.add_box("CrossV", (0.10, 0.06, 0.44), (0.0, -0.10, 0.78), rot=(0.06, 0.0, 0.0), bevel=0.01, material=m_dark),
-        cl.add_box("CrossH", (0.28, 0.06, 0.10), (0.0, -0.09, 0.86), rot=(0.06, 0.0, 0.0), bevel=0.01, material=m_dark),
+        cl.add_box("Plinth", (0.90, 0.50, 0.20), (0.0, 0.0, 0.10), bevel=0.025, material=m_dark, uv_scale=1.4),
+        cl.add_box("Slab", (0.68, 0.24, 0.98), (0.0, 0.0, 0.66), rot=(0.06, 0.0, 0.0), bevel=0.035, material=m_stone, uv_scale=1.4),
+        cl.add_cylinder("Arch", 0.34, 0.24, 12, (0.0, 0.03, 1.13), rot=(1.5708 + 0.06, 0.0, 0.0), bevel=0.015, material=m_stone, uv_scale=1.4),
+        cl.add_box("CrossV", (0.11, 0.06, 0.46), (0.0, -0.11, 0.80), rot=(0.06, 0.0, 0.0), bevel=0.01, material=m_dark, uv_scale=1.8),
+        cl.add_box("CrossH", (0.30, 0.06, 0.11), (0.0, -0.10, 0.88), rot=(0.06, 0.0, 0.0), bevel=0.01, material=m_dark, uv_scale=1.8),
     ]
     return cl.export_static_asset("prop_gravestone", "environments", objs, blend_category="props")
 
 
 def build_prop_wooden_fence():
     cl.reset_scene()
-    m_wood = cl.make_material("Prop_FenceWood", (0.38, 0.23, 0.12), roughness=0.78)
-    m_iron = cl.make_material("Prop_FenceIron", (0.22, 0.23, 0.25), metallic=0.75, roughness=0.45)
+    m_wood = cl.make_textured_material("Prop_FenceWood", "wood_plank.png", roughness=0.74)
+    m_iron = cl.make_textured_material("Prop_FenceIron", "metal_gunmetal.png", metallic=0.78, roughness=0.40)
     objs = [
-        cl.add_box("PostL", (0.16, 0.16, 1.05), (-0.75, 0.0, 0.525), bevel=0.02, material=m_wood),
-        cl.add_box("PostR", (0.16, 0.16, 1.05), (0.75, 0.0, 0.525), bevel=0.02, material=m_wood),
-        cl.add_box("RailTop", (1.80, 0.08, 0.14), (0.0, -0.08, 0.82), bevel=0.015, material=m_wood),
-        cl.add_box("RailBot", (1.80, 0.08, 0.14), (0.0, -0.08, 0.40), bevel=0.015, material=m_wood),
-        cl.add_box("PlateL", (0.10, 0.04, 0.16), (-0.75, -0.12, 0.82), bevel=0.005, material=m_iron),
-        cl.add_box("PlateR", (0.10, 0.04, 0.16), (0.75, -0.12, 0.82), bevel=0.005, material=m_iron),
+        cl.add_box("PostL", (0.18, 0.18, 1.08), (-0.75, 0.0, 0.54), bevel=0.02, material=m_wood, uv_scale=1.6),
+        cl.add_box("PostR", (0.18, 0.18, 1.08), (0.75, 0.0, 0.54), bevel=0.02, material=m_wood, uv_scale=1.6),
+        cl.add_box("RailTop", (1.84, 0.09, 0.15), (0.0, -0.08, 0.84), bevel=0.015, material=m_wood, uv_scale=1.4),
+        cl.add_box("RailBot", (1.84, 0.09, 0.15), (0.0, -0.08, 0.42), bevel=0.015, material=m_wood, uv_scale=1.4),
+        cl.add_box("PlateL", (0.11, 0.04, 0.17), (-0.75, -0.13, 0.84), bevel=0.005, material=m_iron, uv_scale=2.2),
+        cl.add_box("PlateR", (0.11, 0.04, 0.17), (0.75, -0.13, 0.84), bevel=0.005, material=m_iron, uv_scale=2.2),
     ]
     return cl.export_static_asset("prop_wooden_fence", "environments", objs, blend_category="props")
 
 
 def build_prop_explosive_barrel():
     cl.reset_scene()
-    m_red = cl.make_material("Prop_BarrelRed", (0.82, 0.12, 0.10), metallic=0.35, roughness=0.45)
-    m_band = cl.make_material("Prop_BarrelYellow", (0.95, 0.72, 0.08), roughness=0.42)
-    m_dark = cl.make_material("Prop_BarrelCap", (0.15, 0.15, 0.17), metallic=0.75, roughness=0.4)
+    m_barrel = cl.make_textured_material("Prop_HazardBarrel", "hazard_barrel.png", metallic=0.32, roughness=0.42)
+    m_dark = cl.make_textured_material("Prop_BarrelCap", "metal_gunmetal.png", metallic=0.75, roughness=0.38)
     objs = [
-        cl.add_cylinder("Drum", 0.36, 1.02, 14, (0.0, 0.0, 0.51), bevel=0.02, material=m_red),
-        cl.add_cylinder("RimTop", 0.38, 0.06, 14, (0.0, 0.0, 0.99), bevel=0.01, material=m_dark),
-        cl.add_cylinder("RimBot", 0.38, 0.06, 14, (0.0, 0.0, 0.03), bevel=0.01, material=m_dark),
-        cl.add_cylinder("HazardBand", 0.375, 0.20, 14, (0.0, 0.0, 0.52), bevel=0.005, material=m_band),
-        cl.add_cylinder("Plug", 0.05, 0.05, 8, (0.16, 0.0, 1.03), bevel=0.005, material=m_dark),
+        cl.add_cylinder("Drum", 0.38, 1.04, 16, (0.0, 0.0, 0.52), bevel=0.02, material=m_barrel, uv_scale=1.85),
+        cl.add_cylinder("RimTop", 0.40, 0.06, 16, (0.0, 0.0, 1.01), bevel=0.01, material=m_dark, uv_scale=1.8),
+        cl.add_cylinder("RimBot", 0.40, 0.06, 16, (0.0, 0.0, 0.03), bevel=0.01, material=m_dark, uv_scale=1.8),
+        cl.add_cylinder("Plug", 0.055, 0.05, 8, (0.17, 0.0, 1.05), bevel=0.005, material=m_dark, uv_scale=2.0),
     ]
     return cl.export_static_asset("prop_explosive_barrel", "environments", objs, blend_category="props")
 
 
 def build_prop_crate():
     cl.reset_scene()
-    m_plank = cl.make_material("Prop_CratePlank", (0.48, 0.30, 0.16), roughness=0.75)
-    m_frame = cl.make_material("Prop_CrateFrame", (0.30, 0.18, 0.09), roughness=0.78)
+    m_plank = cl.make_textured_material("Prop_CratePlank", "wood_plank.png", roughness=0.70)
+    m_frame = cl.make_textured_material("Prop_CrateFrame", "wood_stock.png", roughness=0.72)
     objs = [
-        cl.add_box("Core", (0.86, 0.86, 0.86), (0.0, 0.0, 0.45), bevel=0.02, material=m_plank),
-        cl.add_box("FrameTop", (0.94, 0.94, 0.10), (0.0, 0.0, 0.86), bevel=0.015, material=m_frame),
-        cl.add_box("FrameBot", (0.94, 0.94, 0.10), (0.0, 0.0, 0.05), bevel=0.015, material=m_frame),
-        cl.add_box("DiagF", (0.10, 0.92, 0.96), (0.0, 0.0, 0.45), rot=(0.0, 0.785, 0.0), bevel=0.01, material=m_frame),
-        cl.add_box("DiagS", (0.92, 0.10, 0.96), (0.0, 0.0, 0.45), rot=(0.785, 0.0, 0.0), bevel=0.01, material=m_frame),
+        cl.add_box("Core", (0.88, 0.88, 0.88), (0.0, 0.0, 0.46), bevel=0.02, material=m_plank, uv_scale=1.6),
+        cl.add_box("FrameTop", (0.96, 0.96, 0.11), (0.0, 0.0, 0.88), bevel=0.015, material=m_frame, uv_scale=1.6),
+        cl.add_box("FrameBot", (0.96, 0.96, 0.11), (0.0, 0.0, 0.055), bevel=0.015, material=m_frame, uv_scale=1.6),
+        cl.add_box("DiagF", (0.11, 0.94, 0.98), (0.0, 0.0, 0.46), rot=(0.0, 0.785, 0.0), bevel=0.01, material=m_frame, uv_scale=1.6),
+        cl.add_box("DiagS", (0.94, 0.11, 0.98), (0.0, 0.0, 0.46), rot=(0.785, 0.0, 0.0), bevel=0.01, material=m_frame, uv_scale=1.6),
     ]
     return cl.export_static_asset("prop_crate", "environments", objs, blend_category="props")
 
 
 def build_prop_cabin():
     cl.reset_scene()
-    m_wood = cl.make_material("Prop_CabinLog", (0.36, 0.21, 0.11), roughness=0.78)
-    m_roof = cl.make_material("Prop_CabinRoof", (0.20, 0.14, 0.12), roughness=0.82)
-    m_stone = cl.make_material("Prop_CabinStone", (0.32, 0.33, 0.35), roughness=0.88)
-    m_door = cl.make_material("Prop_CabinDoor", (0.22, 0.12, 0.07), roughness=0.75)
-    m_win = cl.make_material("Prop_CabinWindow", (1.0, 0.72, 0.24), emission=(1.0, 0.65, 0.18), emission_strength=2.2, roughness=0.2)
+    m_wood = cl.make_textured_material("Prop_CabinLog", "wood_plank.png", roughness=0.74)
+    m_roof = cl.make_textured_material("Prop_CabinRoof", "cobble_stone.png", roughness=0.80)
+    m_stone = cl.make_textured_material("Prop_CabinStone", "stone_cliff.png", roughness=0.86)
+    m_door = cl.make_textured_material("Prop_CabinDoor", "wood_stock.png", roughness=0.72)
+    m_win = cl.make_material("Prop_CabinWindow", (1.0, 0.76, 0.26), emission=(1.0, 0.68, 0.18), emission_strength=2.4, roughness=0.2)
 
     objs = [
-        cl.add_box("Foundation", (3.2, 2.8, 0.30), (0.0, 0.0, 0.15), bevel=0.03, material=m_stone),
-        cl.add_box("Walls", (2.9, 2.5, 1.80), (0.0, 0.0, 1.20), bevel=0.04, material=m_wood),
-        cl.add_box("RoofL", (1.95, 2.85, 0.18), (-0.82, 0.0, 2.48), rot=(0.0, -0.52, 0.0), bevel=0.03, material=m_roof),
-        cl.add_box("RoofR", (1.95, 2.85, 0.18), (0.82, 0.0, 2.48), rot=(0.0, 0.52, 0.0), bevel=0.03, material=m_roof),
-        cl.add_box("Ridge", (0.26, 2.90, 0.20), (0.0, 0.0, 2.94), bevel=0.03, material=m_roof),
-        cl.add_box("Chimney", (0.45, 0.45, 1.50), (0.95, 0.65, 2.75), bevel=0.03, material=m_stone),
-        cl.add_box("Door", (0.65, 0.12, 1.25), (0.0, -1.24, 0.92), bevel=0.02, material=m_door),
-        cl.add_box("WinFrontL", (0.44, 0.10, 0.44), (-0.85, -1.24, 1.32), bevel=0.015, material=m_win),
-        cl.add_box("WinFrontR", (0.44, 0.10, 0.44), (0.85, -1.24, 1.32), bevel=0.015, material=m_win),
-        cl.add_box("WinSideL", (0.10, 0.50, 0.44), (-1.44, 0.0, 1.32), bevel=0.015, material=m_win),
-        cl.add_box("WinSideR", (0.10, 0.50, 0.44), (1.44, 0.0, 1.32), bevel=0.015, material=m_win),
+        cl.add_box("Foundation", (3.25, 2.85, 0.32), (0.0, 0.0, 0.16), bevel=0.03, material=m_stone, uv_scale=0.9),
+        cl.add_box("Walls", (2.95, 2.55, 1.82), (0.0, 0.0, 1.22), bevel=0.04, material=m_wood, uv_scale=0.95),
+        cl.add_box("RoofL", (2.00, 2.90, 0.18), (-0.83, 0.0, 2.50), rot=(0.0, -0.52, 0.0), bevel=0.03, material=m_roof, uv_scale=1.1),
+        cl.add_box("RoofR", (2.00, 2.90, 0.18), (0.83, 0.0, 2.50), rot=(0.0, 0.52, 0.0), bevel=0.03, material=m_roof, uv_scale=1.1),
+        cl.add_box("Ridge", (0.28, 2.95, 0.20), (0.0, 0.0, 2.96), bevel=0.03, material=m_roof, uv_scale=1.2),
+        cl.add_box("Chimney", (0.46, 0.46, 1.54), (0.95, 0.65, 2.78), bevel=0.03, material=m_stone, uv_scale=1.2),
+        cl.add_box("Door", (0.68, 0.12, 1.28), (0.0, -1.26, 0.94), bevel=0.02, material=m_door, uv_scale=1.4),
+        cl.add_box("WinFrontL", (0.46, 0.10, 0.46), (-0.86, -1.26, 1.34), bevel=0.015, material=m_win),
+        cl.add_box("WinFrontR", (0.46, 0.10, 0.46), (0.86, -1.26, 1.34), bevel=0.015, material=m_win),
+        cl.add_box("WinSideL", (0.10, 0.52, 0.46), (-1.46, 0.0, 1.34), bevel=0.015, material=m_win),
+        cl.add_box("WinSideR", (0.10, 0.52, 0.46), (1.46, 0.0, 1.34), bevel=0.015, material=m_win),
     ]
     return cl.export_static_asset("prop_cabin", "environments", objs, blend_category="props")
 
 
 def build_prop_cactus():
     cl.reset_scene()
-    m_cactus = cl.make_material("Prop_CactusGreen", (0.18, 0.52, 0.22), roughness=0.68)
-    m_flower = cl.make_material("Prop_CactusFlower", (0.95, 0.28, 0.42), emission=(0.4, 0.08, 0.12), emission_strength=0.6, roughness=0.4)
+    m_cactus = cl.make_textured_material("Prop_CactusGreen", "foliage_pine.png", roughness=0.64)
+    m_flower = cl.make_material("Prop_CactusFlower", (0.98, 0.30, 0.44), emission=(0.45, 0.08, 0.14), emission_strength=0.7, roughness=0.38)
     objs = [
-        cl.add_capsule("Trunk", 0.22, 1.70, 10, (0.0, 0.0, 0.85), material=m_cactus),
-        cl.add_capsule("ArmL", 0.14, 0.65, 8, (0.36, 0.0, 1.05), rot=(0.0, 1.35, 0.0), material=m_cactus),
-        cl.add_capsule("ArmLUp", 0.14, 0.65, 8, (0.56, 0.0, 1.32), material=m_cactus),
-        cl.add_capsule("ArmR", 0.13, 0.55, 8, (-0.34, 0.0, 0.82), rot=(0.0, -1.35, 0.0), material=m_cactus),
-        cl.add_capsule("ArmRUp", 0.13, 0.55, 8, (-0.52, 0.0, 1.05), material=m_cactus),
-        cl.add_sphere("Flower", 0.11, 1, (0.0, 0.0, 1.74), material=m_flower),
+        cl.add_capsule("Trunk", 0.23, 1.72, 10, (0.0, 0.0, 0.86), material=m_cactus, uv_scale=1.6),
+        cl.add_capsule("ArmL", 0.15, 0.66, 8, (0.36, 0.0, 1.06), rot=(0.0, 1.35, 0.0), material=m_cactus, uv_scale=1.6),
+        cl.add_capsule("ArmLUp", 0.15, 0.66, 8, (0.56, 0.0, 1.34), material=m_cactus, uv_scale=1.6),
+        cl.add_capsule("ArmR", 0.14, 0.56, 8, (-0.34, 0.0, 0.84), rot=(0.0, -1.35, 0.0), material=m_cactus, uv_scale=1.6),
+        cl.add_capsule("ArmRUp", 0.14, 0.56, 8, (-0.52, 0.0, 1.06), material=m_cactus, uv_scale=1.6),
+        cl.add_sphere("Flower", 0.12, 1, (0.0, 0.0, 1.76), material=m_flower),
     ]
     return cl.export_static_asset("prop_cactus", "environments", objs, blend_category="props")
 
 
 def build_prop_lantern_post():
     cl.reset_scene()
-    m_iron = cl.make_material("Prop_PostIron", (0.14, 0.15, 0.18), metallic=0.82, roughness=0.38)
-    m_glow = cl.make_material("Prop_LanternGlow", (1.0, 0.72, 0.24), emission=(1.0, 0.68, 0.18), emission_strength=3.2, roughness=0.2)
+    m_iron = cl.make_textured_material("Prop_PostIron", "metal_gunmetal.png", metallic=0.82, roughness=0.36)
+    m_glow = cl.make_material("Prop_LanternGlow", (1.0, 0.74, 0.24), emission=(1.0, 0.68, 0.18), emission_strength=3.2, roughness=0.2)
     objs = [
-        cl.add_cylinder("Base", 0.24, 0.28, 8, (0.0, 0.0, 0.14), bevel=0.02, material=m_iron),
-        cl.add_cylinder("Pole", 0.075, 2.50, 8, (0.0, 0.0, 1.40), bevel=0.01, material=m_iron),
-        cl.add_box("Arm", (0.55, 0.08, 0.08), (0.24, 0.0, 2.58), bevel=0.01, material=m_iron),
-        cl.add_box("LanternCap", (0.26, 0.26, 0.08), (0.48, 0.0, 2.45), bevel=0.015, material=m_iron),
-        cl.add_box("LanternGlass", (0.18, 0.18, 0.24), (0.48, 0.0, 2.29), bevel=0.01, material=m_glow),
-        cl.add_box("LanternBot", (0.22, 0.22, 0.06), (0.48, 0.0, 2.15), bevel=0.01, material=m_iron),
+        cl.add_cylinder("Base", 0.25, 0.28, 8, (0.0, 0.0, 0.14), bevel=0.02, material=m_iron, uv_scale=1.8),
+        cl.add_cylinder("Pole", 0.08, 2.52, 8, (0.0, 0.0, 1.40), bevel=0.01, material=m_iron, uv_scale=1.8),
+        cl.add_box("Arm", (0.58, 0.085, 0.085), (0.25, 0.0, 2.58), bevel=0.01, material=m_iron, uv_scale=1.8),
+        cl.add_box("LanternCap", (0.28, 0.28, 0.085), (0.50, 0.0, 2.45), bevel=0.015, material=m_iron, uv_scale=2.0),
+        cl.add_box("LanternGlass", (0.20, 0.20, 0.26), (0.50, 0.0, 2.28), bevel=0.01, material=m_glow),
+        cl.add_box("LanternBot", (0.24, 0.24, 0.065), (0.50, 0.0, 2.13), bevel=0.01, material=m_iron, uv_scale=2.0),
     ]
     return cl.export_static_asset("prop_lantern_post", "environments", objs, blend_category="props")
 
