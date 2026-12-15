@@ -21,8 +21,8 @@ pub fn biome_config(id: BiomeId) -> BiomeConfig {
                 contrast: 1.14,
                 saturation: 1.24,
             },
-            arena_half_extents: Vec2::new(38.0, 38.0),
-            arena_radius: 38.0,
+            arena_half_extents: Vec2::new(28.0, 28.0),
+            arena_radius: 28.0,
             ground_mesh_id: "env_forest".to_string(),
             prop_scatter: vec![
                 PropScatterRule {
@@ -50,7 +50,7 @@ pub fn biome_config(id: BiomeId) -> BiomeConfig {
                     collider_radius: Some(0.75),
                 },
             ],
-            spawn_portal_positions: cardinal_portals(33.0),
+            spawn_portal_positions: cardinal_portals(24.5),
             mission_target_kills: 60,
             mission_waves: 3,
         },
@@ -69,8 +69,8 @@ pub fn biome_config(id: BiomeId) -> BiomeConfig {
                 contrast: 1.16,
                 saturation: 1.20,
             },
-            arena_half_extents: Vec2::new(36.0, 36.0),
-            arena_radius: 36.0,
+            arena_half_extents: Vec2::new(27.0, 27.0),
+            arena_radius: 27.0,
             ground_mesh_id: "env_graveyard".to_string(),
             prop_scatter: vec![
                 PropScatterRule {
@@ -98,7 +98,7 @@ pub fn biome_config(id: BiomeId) -> BiomeConfig {
                     collider_radius: Some(0.45),
                 },
             ],
-            spawn_portal_positions: cardinal_portals(31.0),
+            spawn_portal_positions: cardinal_portals(23.5),
             mission_target_kills: 85,
             mission_waves: 4,
         },
@@ -117,8 +117,8 @@ pub fn biome_config(id: BiomeId) -> BiomeConfig {
                 contrast: 1.05,
                 saturation: 1.08,
             },
-            arena_half_extents: Vec2::new(40.0, 40.0),
-            arena_radius: 40.0,
+            arena_half_extents: Vec2::new(29.0, 29.0),
+            arena_radius: 29.0,
             ground_mesh_id: "env_snowy_wilderness".to_string(),
             prop_scatter: vec![
                 PropScatterRule {
@@ -138,7 +138,7 @@ pub fn biome_config(id: BiomeId) -> BiomeConfig {
                     collider_radius: Some(1.0),
                 },
             ],
-            spawn_portal_positions: cardinal_portals(35.0),
+            spawn_portal_positions: cardinal_portals(25.5),
             mission_target_kills: 100,
             mission_waves: 4,
         },
@@ -157,8 +157,8 @@ pub fn biome_config(id: BiomeId) -> BiomeConfig {
                 contrast: 1.08,
                 saturation: 1.18,
             },
-            arena_half_extents: Vec2::new(42.0, 42.0),
-            arena_radius: 42.0,
+            arena_half_extents: Vec2::new(30.0, 30.0),
+            arena_radius: 30.0,
             ground_mesh_id: "env_desert".to_string(),
             prop_scatter: vec![
                 PropScatterRule {
@@ -186,7 +186,7 @@ pub fn biome_config(id: BiomeId) -> BiomeConfig {
                     collider_radius: Some(0.55),
                 },
             ],
-            spawn_portal_positions: cardinal_portals(37.0),
+            spawn_portal_positions: cardinal_portals(26.5),
             mission_target_kills: 120,
             mission_waves: 5,
         },
@@ -205,8 +205,8 @@ pub fn biome_config(id: BiomeId) -> BiomeConfig {
                 contrast: 1.08,
                 saturation: 1.08,
             },
-            arena_half_extents: Vec2::new(38.0, 38.0),
-            arena_radius: 38.0,
+            arena_half_extents: Vec2::new(28.0, 28.0),
+            arena_radius: 28.0,
             ground_mesh_id: "env_abandoned_village".to_string(),
             prop_scatter: vec![
                 PropScatterRule {
@@ -234,7 +234,7 @@ pub fn biome_config(id: BiomeId) -> BiomeConfig {
                     collider_radius: Some(0.55),
                 },
             ],
-            spawn_portal_positions: cardinal_portals(33.0),
+            spawn_portal_positions: cardinal_portals(24.5),
             mission_target_kills: 140,
             mission_waves: 5,
         },
@@ -253,8 +253,8 @@ pub fn biome_config(id: BiomeId) -> BiomeConfig {
                 contrast: 1.15,
                 saturation: 1.24,
             },
-            arena_half_extents: Vec2::new(38.0, 38.0),
-            arena_radius: 38.0,
+            arena_half_extents: Vec2::new(28.0, 28.0),
+            arena_radius: 28.0,
             ground_mesh_id: "env_dark_forest".to_string(),
             prop_scatter: vec![
                 PropScatterRule {
@@ -274,7 +274,7 @@ pub fn biome_config(id: BiomeId) -> BiomeConfig {
                     collider_radius: Some(0.45),
                 },
             ],
-            spawn_portal_positions: cardinal_portals(33.0),
+            spawn_portal_positions: cardinal_portals(24.5),
             mission_target_kills: 165,
             mission_waves: 5,
         },
@@ -293,8 +293,8 @@ pub fn biome_config(id: BiomeId) -> BiomeConfig {
                 contrast: 1.10,
                 saturation: 1.14,
             },
-            arena_half_extents: Vec2::new(34.0, 34.0),
-            arena_radius: 34.0,
+            arena_half_extents: Vec2::new(26.0, 26.0),
+            arena_radius: 26.0,
             ground_mesh_id: "env_boss_arena".to_string(),
             prop_scatter: vec![
                 PropScatterRule {
@@ -314,7 +314,7 @@ pub fn biome_config(id: BiomeId) -> BiomeConfig {
                     collider_radius: Some(0.6),
                 },
             ],
-            spawn_portal_positions: cardinal_portals(28.0),
+            spawn_portal_positions: cardinal_portals(22.0),
             mission_target_kills: 1,
             mission_waves: 1,
         },

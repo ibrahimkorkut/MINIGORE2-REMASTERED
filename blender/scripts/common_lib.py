@@ -542,6 +542,32 @@ def _merge_bmesh(dst_bm, src_bm):
     bpy.data.meshes.remove(tmp_mesh)
 
 
+def sample_outer_ground_height(
+    x,
+    y,
+    flat_half_x,
+    flat_half_y,
+    size=160.0,
+    hill_height=3.0,
+    seed=11,
+):
+    """Deterministic rolling clay hill height beyond the rectangular fenced arena."""
+    dx = max(0.0, abs(x) - (flat_half_x + 1.4))
+    dy = max(0.0, abs(y) - (flat_half_y + 1.4))
+    dist_out = math.hypot(dx, dy)
+    if dist_out <= 0.0:
+        return 0.0
+    max_out = max(14.0, size * 0.5 - max(flat_half_x, flat_half_y) - 4.0)
+    t = min(1.0, dist_out / max_out)
+    smooth_t = t * t * (3.0 - 2.0 * t)
+    wave = (
+        0.74
+        + 0.32 * math.sin(x * 0.13 + seed * 0.7) * math.cos(y * 0.12 - seed * 0.5)
+        + 0.16 * math.sin((x + y) * 0.21 + seed * 1.1)
+    )
+    return smooth_t * hill_height * max(0.22, wave)
+
+
 def build_sculpted_arena_ground(
     name,
     material,
@@ -551,13 +577,16 @@ def build_sculpted_arena_ground(
     outer_hill_radius=25.5,
     hill_height=2.2,
     seed=11,
+    flat_half_x=None,
+    flat_half_y=None,
 ):
-    """Build a subdivided ground mesh flat (z=0) inside playable radius with sculpted outer clay embankments."""
+    """Build a subdivided ground mesh flat (z=0) inside playable bounds with sculpted outer clay hills."""
     import random
     rng = random.Random(seed)
     bm = bmesh.new()
     half = size * 0.5
     step = size / float(grid)
+    use_rect = flat_half_x is not None and flat_half_y is not None
 
     verts_grid = []
     for iy in range(grid + 1):
@@ -565,14 +594,19 @@ def build_sculpted_arena_ground(
         y = -half + iy * step
         for ix in range(grid + 1):
             x = -half + ix * step
-            r = math.hypot(x, y)
-            if r <= outer_hill_radius:
-                z = 0.0
+            if use_rect:
+                z = sample_outer_ground_height(
+                    x, y, flat_half_x, flat_half_y, size=size, hill_height=hill_height, seed=seed
+                )
             else:
-                t = min(1.0, (r - outer_hill_radius) / max(size * 0.5 - outer_hill_radius, 1.0))
-                smooth_t = t * t * (3.0 - 2.0 * t)
-                undulate = 0.78 + 0.35 * math.sin(x * 0.31 + seed) * math.cos(y * 0.27 - seed)
-                z = smooth_t * hill_height * undulate + rng.uniform(-0.08, 0.08) * smooth_t
+                r = math.hypot(x, y)
+                if r <= outer_hill_radius:
+                    z = 0.0
+                else:
+                    t = min(1.0, (r - outer_hill_radius) / max(size * 0.5 - outer_hill_radius, 1.0))
+                    smooth_t = t * t * (3.0 - 2.0 * t)
+                    undulate = 0.78 + 0.35 * math.sin(x * 0.31 + seed) * math.cos(y * 0.27 - seed)
+                    z = smooth_t * hill_height * undulate + rng.uniform(-0.08, 0.08) * smooth_t
             v = bm.verts.new((x, y, z))
             row.append(v)
         verts_grid.append(row)
@@ -610,6 +644,125 @@ def build_sculpted_arena_ground(
     )
 
 
+def _add_prism_hex(bm, corners_bot, corners_top):
+    """Create a 6-face closed prism between 4 bottom (CCW) and 4 top (CCW) 3D vertices."""
+    vb = [bm.verts.new(c) for c in corners_bot]
+    vt = [bm.verts.new(c) for c in corners_top]
+    bm.faces.new((vb[3], vb[2], vb[1], vb[0]))
+    bm.faces.new((vt[0], vt[1], vt[2], vt[3]))
+    for i in range(4):
+        ni = (i + 1) % 4
+        bm.faces.new((vb[i], vb[ni], vt[ni], vt[i]))
+
+
+def add_minigore_fence_perimeter(
+    name,
+    half_x,
+    half_y,
+    material,
+    panel_len=3.45,
+    post_height=1.22,
+    seed=10,
+):
+    """Build continuous Minigore 2 tapered double-rail wooden perimeter fence flush around playable bounds."""
+    import random
+    rng = random.Random(seed)
+    bm = bmesh.new()
+
+    fx = float(half_x) + 0.14
+    fy = float(half_y) + 0.14
+
+    def _add_panel(cx, cy, tangent, inward_normal, p_len, h_scale, yaw_jitter):
+        ca, sa = math.cos(yaw_jitter), math.sin(yaw_jitter)
+        tx = tangent[0] * ca - tangent[1] * sa
+        ty = tangent[0] * sa + tangent[1] * ca
+        nx = inward_normal[0] * ca - inward_normal[1] * sa
+        ny = inward_normal[0] * sa + inward_normal[1] * ca
+
+        def _pt(u, v_in, z):
+            return (cx + tx * u + nx * v_in, cy + ty * u + ny * v_in, z)
+
+        # Two upward-flaring trapezoidal posts per panel matching reference image
+        post_offsets = (-p_len * 0.34, p_len * 0.34)
+        for idx, pu in enumerate(post_offsets):
+            lean = -0.07 if idx == 0 else 0.07
+            w_bot = 0.075
+            w_top = 0.175
+            d = 0.055
+            z0 = -0.08
+            z1 = post_height * h_scale
+            u_top = pu + lean
+            bot = [
+                _pt(pu - w_bot, -d, z0),
+                _pt(pu + w_bot, -d, z0),
+                _pt(pu + w_bot, d, z0),
+                _pt(pu - w_bot, d, z0),
+            ]
+            top = [
+                _pt(u_top - w_top, -d, z1),
+                _pt(u_top + w_top, -d, z1),
+                _pt(u_top + w_top, d, z1),
+                _pt(u_top - w_top, d, z1),
+            ]
+            _add_prism_hex(bm, bot, top)
+
+        # Two horizontal chunky beveled/slanted-end rails crossing in front (inward side) of posts
+        rail_specs = [
+            (0.80 * h_scale, 0.068, 0.050, 0.060, 0.10),
+            (0.38 * h_scale, 0.076, 0.056, 0.062, 0.07),
+        ]
+        half_span = p_len * 0.48
+        for rz, rh, rd, r_inward, slant in rail_specs:
+            z_b = rz - rh
+            z_t = rz + rh
+            v0 = r_inward - rd
+            v1 = r_inward + rd
+            # Diagonal slanted tips (top edge juts slightly outward beyond bottom edge)
+            bot = [
+                _pt(-half_span, v0, z_b),
+                _pt(half_span, v0, z_b),
+                _pt(half_span, v1, z_b),
+                _pt(-half_span, v1, z_b),
+            ]
+            top = [
+                _pt(-half_span - slant, v0, z_t),
+                _pt(half_span + slant, v0, z_t),
+                _pt(half_span + slant, v1, z_t),
+                _pt(-half_span - slant, v1, z_t),
+            ]
+            _add_prism_hex(bm, bot, top)
+
+    # 4 sides: tangent along wall, inward_normal pointing toward arena center (0,0)
+    sides = [
+        ((0.0, fy), (1.0, 0.0), (0.0, -1.0), 2.0 * fx),
+        ((0.0, -fy), (-1.0, 0.0), (0.0, 1.0), 2.0 * fx),
+        ((fx, 0.0), (0.0, -1.0), (-1.0, 0.0), 2.0 * fy),
+        ((-fx, 0.0), (0.0, 1.0), (1.0, 0.0), 2.0 * fy),
+    ]
+    for base_c, tang, in_n, span in sides:
+        count = max(6, int(round(span / panel_len)))
+        step = span / float(count)
+        for i in range(count):
+            u = -span * 0.5 + (i + 0.5) * step
+            jit_n = rng.uniform(-0.025, 0.025)
+            px = base_c[0] + tang[0] * u + in_n[0] * jit_n
+            py = base_c[1] + tang[1] * u + in_n[1] * jit_n
+            h_sc = rng.uniform(0.95, 1.06)
+            y_jit = rng.uniform(-0.024, 0.024)
+            _add_panel(px, py, tang, in_n, step * 0.985, h_sc, y_jit)
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return _finalize_bmesh_object(
+        name,
+        bm,
+        location=(0.0, 0.0, 0.0),
+        material=material,
+        uv_scale=0.85,
+        smooth=False,
+        skip_recalc_normals=True,
+    )
+
+
 def add_clay_bush_cluster(
     name,
     center_xy,
@@ -617,6 +770,8 @@ def add_clay_bush_cluster(
     material=None,
     seed=0,
     z_offset=-0.06,
+    z_base=0.0,
+    subdivisions=2,
 ):
     """Sculpt a puffy layered play-doh clay bush cluster from 5 squashed overlapping icospheres."""
     import random
@@ -634,7 +789,7 @@ def add_clay_bush_cluster(
 
     for ox, oy, oz, rad, sx, sz in lobe_specs:
         sub = bmesh.new()
-        bmesh.ops.create_icosphere(sub, subdivisions=2, radius=rad * scale)
+        bmesh.ops.create_icosphere(sub, subdivisions=max(1, int(subdivisions)), radius=rad * scale)
         bmesh.ops.scale(
             sub,
             vec=(sx * rng.uniform(0.92, 1.08), rng.uniform(0.92, 1.08), sz * rng.uniform(0.88, 1.12)),
@@ -648,7 +803,7 @@ def add_clay_bush_cluster(
     return _finalize_bmesh_object(
         name,
         bm,
-        location=(center_xy[0], center_xy[1], 0.0),
+        location=(center_xy[0], center_xy[1], float(z_base)),
         material=material,
         uv_scale=0.85,
         smooth=True,
@@ -710,6 +865,8 @@ def add_clay_boulder_cluster(
     material=None,
     cap_material=None,
     seed=0,
+    z_base=0.0,
+    subdivisions=2,
 ):
     """Build a sculpted rounded clay boulder cluster for perimeter framing."""
     import random
@@ -723,7 +880,7 @@ def add_clay_boulder_cluster(
     bm = bmesh.new()
     for ox, oy, oz, rad, sx, sz in rocks:
         sub = bmesh.new()
-        bmesh.ops.create_icosphere(sub, subdivisions=2, radius=rad * scale)
+        bmesh.ops.create_icosphere(sub, subdivisions=max(1, int(subdivisions)), radius=rad * scale)
         for v in sub.verts:
             v.co.x *= sx * rng.uniform(0.90, 1.12)
             v.co.y *= rng.uniform(0.90, 1.12)
@@ -737,7 +894,7 @@ def add_clay_boulder_cluster(
         _finalize_bmesh_object(
             name,
             bm,
-            location=(center_xy[0], center_xy[1], 0.0),
+            location=(center_xy[0], center_xy[1], float(z_base)),
             rotation=(0.0, 0.0, rot_z),
             material=material,
             uv_scale=0.45,
@@ -749,14 +906,81 @@ def add_clay_boulder_cluster(
             add_sphere(
                 f"{name}_Cap",
                 radius=0.82 * scale,
-                subdivisions=2,
-                location=(center_xy[0], center_xy[1], 1.48 * scale),
+                subdivisions=max(1, int(subdivisions)),
+                location=(center_xy[0], center_xy[1], float(z_base) + 1.48 * scale),
                 scale=(1.05, 0.92, 0.34),
                 material=cap_material,
                 uv_scale=0.5,
                 smooth=True,
             )
         )
+    return objs
+
+
+def add_outer_clay_pine_tree(
+    name,
+    center_xy,
+    z_base=0.0,
+    scale=1.0,
+    rot_z=0.0,
+    mat_foliage=None,
+    mat_trunk=None,
+    seed=0,
+):
+    """Build a compact stylized clay pine tree (~85 tris) for outer diorama horizon forests."""
+    objs = []
+    # Trunk cylinder
+    objs.append(
+        add_cone(
+            f"{name}_Trunk",
+            radius1=0.34 * scale,
+            radius2=0.20 * scale,
+            depth=1.55 * scale,
+            segments=6,
+            location=(center_xy[0], center_xy[1], float(z_base) + 0.70 * scale),
+            rotation=(0.0, 0.0, rot_z),
+            material=mat_trunk if mat_trunk is not None else mat_foliage,
+            uv_scale=0.7,
+            smooth=True,
+        )
+    )
+    # 3 stacked puffy clay canopy cones
+    bm = bmesh.new()
+    tiers = [
+        (1.65, 1.38, 0.25, 1.65),
+        (2.60, 1.08, 0.16, 1.42),
+        (3.45, 0.78, 0.05, 1.18),
+    ]
+    for idx, (tz, r1, r2, h) in enumerate(tiers):
+        sub = bmesh.new()
+        bmesh.ops.create_cone(
+            sub,
+            cap_ends=True,
+            cap_tris=False,
+            segments=7,
+            radius1=r1 * scale,
+            radius2=r2 * scale,
+            depth=h * scale,
+        )
+        bmesh.ops.rotate(
+            sub,
+            verts=sub.verts,
+            cent=(0.0, 0.0, 0.0),
+            matrix=Euler((0.03 * ((idx % 2) * 2 - 1), -0.02, 0.25 * idx + seed * 0.1), "XYZ").to_matrix(),
+        )
+        bmesh.ops.translate(sub, verts=sub.verts, vec=(0.0, 0.0, tz * scale))
+        _merge_bmesh(bm, sub)
+    objs.append(
+        _finalize_bmesh_object(
+            f"{name}_Canopy",
+            bm,
+            location=(center_xy[0], center_xy[1], float(z_base)),
+            rotation=(0.0, 0.0, rot_z),
+            material=mat_foliage,
+            uv_scale=0.65,
+            smooth=True,
+        )
+    )
     return objs
 
 
@@ -865,6 +1089,7 @@ def add_silhouette_dead_tree(
     scale=1.0,
     rot_z=0.0,
     material=None,
+    z_base=0.0,
 ):
     """Build a gnarled dark silhouette foreground/perimeter dead tree with twisted branches."""
     bm = bmesh.new()
@@ -894,7 +1119,7 @@ def add_silhouette_dead_tree(
     return _finalize_bmesh_object(
         name,
         bm,
-        location=(center_xy[0], center_xy[1], 0.0),
+        location=(center_xy[0], center_xy[1], float(z_base)),
         rotation=(0.0, 0.0, rot_z),
         material=material,
         uv_scale=0.6,

@@ -94,6 +94,7 @@ pub struct MinigoreApp {
     initial_screen: Option<GameScreen>,
     smoke_biome: Option<BiomeId>,
     smoke_hero: Option<CharacterId>,
+    smoke_near_fence: bool,
     smoke_test_frames: Option<u32>,
     screenshot_path: Option<std::path::PathBuf>,
     last_aim_world: Vec3,
@@ -183,6 +184,7 @@ impl MinigoreApp {
             initial_screen,
             smoke_biome,
             smoke_hero: None,
+            smoke_near_fence: false,
             smoke_test_frames,
             screenshot_path,
             last_aim_world: Vec3::new(0.0, 0.0, 5.0),
@@ -201,6 +203,11 @@ impl MinigoreApp {
 
     pub fn with_smoke_hero(mut self, hero: Option<CharacterId>) -> Self {
         self.smoke_hero = hero;
+        self
+    }
+
+    pub fn with_smoke_near_fence(mut self, near_fence: bool) -> Self {
+        self.smoke_near_fence = near_fence;
         self
     }
 
@@ -772,6 +779,14 @@ impl GameApp for MinigoreApp {
             self.start_run_and_reset_visuals(biome);
             self.sim.spawn_benchmark_swarm(12);
             self.sim.spawn_visual_showcase_fx();
+            if self.smoke_near_fence {
+                self.sim.place_player_near_fence_for_showcase();
+                let target = self.sim.player().position + Vec3::new(0.0, 0.0, -3.5);
+                self.camera.target = target;
+                self.camera.desired_target = target;
+                self.camera.distance = 13.5;
+                self.camera.pitch_deg = 36.0;
+            }
             if self.initial_screen == Some(GameScreen::LevelUp) {
                 self.sim.setup_levelup_showcase();
             }

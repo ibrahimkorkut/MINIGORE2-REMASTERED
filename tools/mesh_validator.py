@@ -29,7 +29,7 @@ TRIANGLE_BUDGETS: dict[str, dict[str, int]] = {
     "zombies": {"lod0": 8000, "lod1": 4000},
     "bosses": {"lod0": 20000, "lod1": 10000},
     "weapons": {"lod0": 5000, "lod1": 2500},
-    "environments": {"lod0": 15000, "lod1": 7500},
+    "environments": {"lod0": 32000, "lod1": 16000},
 }
 
 

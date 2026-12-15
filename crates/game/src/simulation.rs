@@ -493,6 +493,8 @@ impl GameSimulation {
                     None,
                 );
                 self.player.position = Vec3::new(moved.x, 0.0, moved.z);
+                let arena_ext = self.scene_manager.active_scene.biome.arena_half_extents;
+                Self::clamp_player_to_fence(&mut self.player, arena_ext);
                 self.player.anim_time += dt;
             }
             for peer in &mut self.coop_peers {
@@ -544,6 +546,8 @@ impl GameSimulation {
             rage_pressed,
             &self.physics,
         );
+        let arena_ext_bounds = self.scene_manager.active_scene.biome.arena_half_extents;
+        Self::clamp_player_to_fence(&mut self.player, arena_ext_bounds);
         self.pending_audio.extend(player_events.audio);
         if player_events.triggered_rage {
             self.screen_shake_trauma = (self.screen_shake_trauma + 0.4).min(1.0);
@@ -591,6 +595,7 @@ impl GameSimulation {
                 inp.rage_pressed,
                 &self.physics,
             );
+            Self::clamp_player_to_fence(&mut self.coop_peers[pi].player, arena_ext_bounds);
             self.pending_audio.extend(ev.audio);
             self.coop_peers[pi].last_input.dash_pressed = false;
             self.coop_peers[pi].last_input.rage_pressed = false;
@@ -1111,6 +1116,34 @@ impl GameSimulation {
                 pos: Vec3::new(x, 0.0, z),
                 scale: s,
             });
+        }
+    }
+
+    /// Hard containment safety clamp keeping players strictly inside the visual perimeter fence.
+    #[inline]
+    fn clamp_player_to_fence(player: &mut PlayerState, arena_ext: Vec2) {
+        let pad = player.radius + 0.02;
+        let max_x = (arena_ext.x - pad).max(1.0);
+        let max_z = (arena_ext.y - pad).max(1.0);
+        player.position.x = player.position.x.clamp(-max_x, max_x);
+        player.position.z = player.position.z.clamp(-max_z, max_z);
+    }
+
+    /// Positions player and showcase zombies near the northern perimeter fence for edge screenshots.
+    pub fn place_player_near_fence_for_showcase(&mut self) {
+        let arena_ext = self.scene_manager.active_scene.biome.arena_half_extents;
+        let north_z = -(arena_ext.y - 2.6);
+        self.player.position = Vec3::new(0.0, 0.0, north_z);
+        self.player.yaw = std::f32::consts::PI;
+        for (idx, z) in self.zombies.iter_mut().enumerate() {
+            let side = if idx % 2 == 0 { -1.0 } else { 1.0 };
+            let px = (side * (3.2 + (idx / 2) as f32 * 1.15)).clamp(-(arena_ext.x - 1.5), arena_ext.x - 1.5);
+            let pz = (north_z + 1.4 + (idx % 3) as f32 * 1.3).clamp(-(arena_ext.y - 1.2), arena_ext.y - 1.5);
+            z.pos = Vec3::new(px, 0.0, pz);
+        }
+        for (idx, b) in self.bosses.iter_mut().enumerate() {
+            let px = (5.8 + idx as f32 * 2.0).clamp(-(arena_ext.x - 2.0), arena_ext.x - 2.0);
+            b.pos = Vec3::new(px, 0.0, (north_z + 2.5).min(arena_ext.y - 2.0));
         }
     }
 
@@ -2210,5 +2243,48 @@ mod tests {
         assert_eq!(sim.screen, GameScreen::Playing);
         assert!(sim.run_build.is_evolved(WeaponId::Shotgun));
         assert_eq!(sim.challenge_tracker.evolved_count, 1);
+    }
+
+    #[test]
+    fn player_cannot_escape_fence_bounds_in_any_biome() {
+        for biome in BiomeId::all() {
+            let mut sim = GameSimulation::default();
+            sim.start_new_run(biome, CharacterId::JohnHero, WeaponId::Shotgun);
+            let ext = sim.active_scene().biome.arena_half_extents;
+            let r = sim.player().radius;
+
+            // Check scatter props and spawn portals are strictly inside fence bounds
+            for portal in &sim.active_scene().spawn_portals {
+                assert!(
+                    portal.x.abs() < ext.x && portal.z.abs() < ext.y,
+                    "Portal {portal:?} escaped fence {ext:?} in {biome:?}"
+                );
+            }
+            for prop in &sim.active_scene().props {
+                assert!(
+                    prop.position.x.abs() < ext.x && prop.position.z.abs() < ext.y,
+                    "Prop escaped fence in {biome:?}"
+                );
+            }
+
+            // Walk and dash aggressively against all 4 perimeter fence edges
+            let dirs = [
+                Vec2::new(0.0, -1.0),
+                Vec2::new(0.0, 1.0),
+                Vec2::new(1.0, 0.0),
+                Vec2::new(-1.0, 0.0),
+            ];
+            for dir in dirs {
+                sim.player_mut().position = Vec3::ZERO;
+                for i in 0..140 {
+                    sim.step(0.05, dir, Vec3::ZERO, false, false, i % 30 == 0, false, None);
+                    let pos = sim.player().position;
+                    assert!(
+                        pos.x.abs() <= ext.x - r + 1e-3 && pos.z.abs() <= ext.y - r + 1e-3,
+                        "Player escaped fence in {biome:?}: pos={pos:?}, ext={ext:?}"
+                    );
+                }
+            }
+        }
     }
 }

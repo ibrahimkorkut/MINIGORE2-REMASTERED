@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-12-15T18:44:30.976701+00:00",
+  "timestamp_utc": "2026-12-15T19:09:29.171238+00:00",
   "total_glb_files": 74,
   "passed": 74,
   "failed": 0,
@@ -23,8 +23,8 @@
       "lod1": 2500
     },
     "environments": {
-      "lod0": 15000,
-      "lod1": 7500
+      "lod0": 32000,
+      "lod1": 16000
     }
   },
   "files": [
@@ -891,12 +891,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 13684,
-      "triangle_budget": 15000,
+      "triangles": 23188,
+      "triangle_budget": 32000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 6276368
+      "bin_bytes": 6914064
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\env_boss_arena.glb",
@@ -906,12 +906,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 6948,
-      "triangle_budget": 15000,
+      "triangles": 12812,
+      "triangle_budget": 32000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 3536436
+      "bin_bytes": 4819300
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\env_dark_forest.glb",
@@ -921,12 +921,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 11924,
-      "triangle_budget": 15000,
+      "triangles": 25060,
+      "triangle_budget": 32000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 4820736
+      "bin_bytes": 6489472
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\env_desert.glb",
@@ -936,12 +936,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 8192,
-      "triangle_budget": 15000,
+      "triangles": 12664,
+      "triangle_budget": 32000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 4824304
+      "bin_bytes": 4931884
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\env_forest.glb",
@@ -951,12 +951,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 13504,
-      "triangle_budget": 15000,
+      "triangles": 23728,
+      "triangle_budget": 32000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 6268380
+      "bin_bytes": 6956284
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\env_graveyard.glb",
@@ -966,12 +966,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 12952,
-      "triangle_budget": 15000,
+      "triangles": 24088,
+      "triangle_budget": 32000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 5140968
+      "bin_bytes": 6722664
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\env_snowy_wilderness.glb",
@@ -981,12 +981,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 11428,
-      "triangle_budget": 15000,
+      "triangles": 22252,
+      "triangle_budget": 32000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 6084588
+      "bin_bytes": 8052788
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\prop_cabin.glb",
@@ -997,7 +997,7 @@
       "errors": [],
       "warnings": [],
       "triangles": 660,
-      "triangle_budget": 15000,
+      "triangle_budget": 32000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
@@ -1012,7 +1012,7 @@
       "errors": [],
       "warnings": [],
       "triangles": 1280,
-      "triangle_budget": 15000,
+      "triangle_budget": 32000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
@@ -1027,7 +1027,7 @@
       "errors": [],
       "warnings": [],
       "triangles": 300,
-      "triangle_budget": 15000,
+      "triangle_budget": 32000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
@@ -1042,7 +1042,7 @@
       "errors": [],
       "warnings": [],
       "triangles": 100,
-      "triangle_budget": 15000,
+      "triangle_budget": 32000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
@@ -1057,7 +1057,7 @@
       "errors": [],
       "warnings": [],
       "triangles": 656,
-      "triangle_budget": 15000,
+      "triangle_budget": 32000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
@@ -1072,7 +1072,7 @@
       "errors": [],
       "warnings": [],
       "triangles": 60,
-      "triangle_budget": 15000,
+      "triangle_budget": 32000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
@@ -1087,7 +1087,7 @@
       "errors": [],
       "warnings": [],
       "triangles": 18,
-      "triangle_budget": 15000,
+      "triangle_budget": 32000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
@@ -1102,7 +1102,7 @@
       "errors": [],
       "warnings": [],
       "triangles": 518,
-      "triangle_budget": 15000,
+      "triangle_budget": 32000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
@@ -1117,7 +1117,7 @@
       "errors": [],
       "warnings": [],
       "triangles": 80,
-      "triangle_budget": 15000,
+      "triangle_budget": 32000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
@@ -1132,7 +1132,7 @@
       "errors": [],
       "warnings": [],
       "triangles": 1000,
-      "triangle_budget": 15000,
+      "triangle_budget": 32000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,

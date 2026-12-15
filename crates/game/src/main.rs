@@ -40,6 +40,7 @@ fn main() -> anyhow::Result<()> {
                 let mut smoke_biome: Option<BiomeId> = None;
                 let mut smoke_hero: Option<CharacterId> = None;
                 let mut smoke_preset: Option<GraphicsPreset> = None;
+                let mut smoke_near_fence = false;
                 let mut i = 2;
                 while i < args.len() {
                     match args[i].as_str() {
@@ -143,6 +144,10 @@ fn main() -> anyhow::Result<()> {
                             }
                             i += 2;
                         }
+                        "--smoke-near-fence" => {
+                            smoke_near_fence = true;
+                            i += 1;
+                        }
                         _ => i += 1,
                     }
                 }
@@ -153,6 +158,7 @@ fn main() -> anyhow::Result<()> {
                     smoke_biome,
                     smoke_hero,
                     smoke_preset,
+                    smoke_near_fence,
                     screenshot_path,
                 );
             }
@@ -166,7 +172,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    run_windowed_game(None, false, None, None, None, None, None)
+    run_windowed_game(None, false, None, None, None, None, false, None)
 }
 
 fn print_usage() {
@@ -175,7 +181,7 @@ fn print_usage() {
     println!("  minigore2_remastered                    Launch full playable game");
     println!("  minigore2_remastered --validate-assets  Validate all GLBs, LODs, clips, textures, WAVs");
     println!("  minigore2_remastered --benchmark-swarm N  Run 300-tick N-zombie simulation benchmark");
-    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--biome NAME] [--hero NAME] [--graphics-preset NAME] [--screenshot PATH]  Render N live wgpu frames and exit");
+    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--biome NAME] [--hero NAME] [--graphics-preset NAME] [--smoke-near-fence] [--screenshot PATH]  Render N live wgpu frames and exit");
 }
 
 fn run_windowed_game(
@@ -185,6 +191,7 @@ fn run_windowed_game(
     smoke_biome: Option<BiomeId>,
     smoke_hero: Option<CharacterId>,
     smoke_preset: Option<GraphicsPreset>,
+    smoke_near_fence: bool,
     screenshot_path: Option<std::path::PathBuf>,
 ) -> anyhow::Result<()> {
     let mut config = EngineConfig::load_or_default(CONFIG_PATH).sanitized();
@@ -202,7 +209,8 @@ fn run_windowed_game(
         smoke_test_frames,
         screenshot_path,
     )
-    .with_smoke_hero(smoke_hero);
+    .with_smoke_hero(smoke_hero)
+    .with_smoke_near_fence(smoke_near_fence);
     run_app(app, config, runner_cfg)
 }
 

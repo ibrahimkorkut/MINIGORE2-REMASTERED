@@ -14,6 +14,9 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 
 ## Key Features
 
+- **Minigore Perimeter Fences & Continuing Clay Horizons (`V1.3`)**:
+  - Continuous tapered double-rail wooden perimeter fences flush with `Rapier3D` arena boundaries and post-move dash safety clamps across all 7 biomes.
+  - Expanded `160m × 160m` sculpted terrain and 360-degree exterior diorama forests, bushes, boulders, and hills continuing seamlessly past every fence into fog.
 - **Sculpted 3D Clay Diorama Maps & Hybrid RTX Graphics (`V1.2`)**:
   - All 7 arenas rebuilt in Blender 5.2 with sculpted clay embankments, puffy 3D clay bushes, beveled organic river-stone flagstones, silhouette trees, glowing runes, and seamless GPU-forged **Albedo + Normal + ORM** (`AO/Roughness/Metallic`) PBR textures.
   - Real-time **Planar Mirror Reflections** (lakes, ice, rain puddles), **Ray-Marched SSR**, **Ray-Marched SSGI** colored bounce lighting, **Clay Crevice SSAO**, **4K 16-tap Vogel-disk soft shadows**, **Tilt-Shift Diorama DoF**, mipmaps + up to `16×` anisotropic filtering, and a live tabbed **`GRAPHICS & RTX`** Settings menu (`LOW`..`RTX ULTRA`).
@@ -40,6 +43,15 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 ---
 
 ## Screenshots
+
+### V1.3 Perimeter Fences & Extended Clay Horizons
+| Whispering Forest — Tapered Fence & Outer Pines | Dark Forest — Fenced Puddle Reflections & Mist |
+|---|---|
+| ![Forest Fence V1.3](documentation/v13_fence_forest.png) | ![Dark Forest Fence V1.3](documentation/v13_fence_dark_forest.png) |
+
+| Snowy Wilderness — Warm Timber Fence & Frost Hills |
+|---|
+| ![Snow Fence V1.3](documentation/v13_fence_snow.png) |
 
 ### V1.2 Clay Diorama & Hybrid RTX Showcase
 | Dark Forest — Planar Reflections, Rain & Fireflies | Whispering Forest — Sculpted Clay & Flagstones |
