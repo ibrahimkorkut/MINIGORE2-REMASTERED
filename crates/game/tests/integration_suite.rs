@@ -23,7 +23,7 @@ fn loads_every_asset_in_manifest_with_rigs_clips_and_lods() {
     let root = repo_root();
     let manifest_path = root.join("assets/asset_manifest.json");
     let manifest = AssetManifest::from_file(&manifest_path).expect("parse asset_manifest.json");
-    assert_eq!(manifest.models.len(), 149, "expected 149 logical models in manifest");
+    assert_eq!(manifest.models.len(), 155, "expected 155 logical models in manifest");
 
     let registry = load_manifest_assets(&root, &manifest_path).expect("load_manifest_assets");
     for entry in &manifest.models {
@@ -152,4 +152,13 @@ fn full_campaign_simulation_all_biomes_weapons_enemies_and_save_roundtrip() {
     let chest = LootEntity::new(30_000, LootKind::VictoryChest, Vec3::ZERO, 100);
     assert_eq!(chest.kind, LootKind::VictoryChest);
     assert_ne!(sim.mission().status, MissionStatus::Failed);
+
+    // 7-Chapter Story Mode flow + Cutscene intro/advance/skip verification
+    for ch_idx in 0..7 {
+        sim.start_story_chapter(ch_idx);
+        assert_eq!(sim.screen, GameScreen::Cutscene);
+        assert!(sim.active_cutscene.is_some());
+        sim.skip_cutscene();
+        assert_eq!(sim.screen, GameScreen::Playing);
+    }
 }

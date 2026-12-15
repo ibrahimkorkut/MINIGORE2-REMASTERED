@@ -6,6 +6,7 @@ use crate::challenges::ChallengeId;
 use crate::progression::UpgradeKind;
 use crate::roguelike::{evolution_spec, RunPassiveKind, RunUpgradeChoice};
 use crate::simulation::{biome_from_idx, character_from_idx, weapon_from_idx, GameSimulation};
+use crate::story::STORY_CHAPTERS;
 use crate::types::{CharacterId, GameMode, GameScreen, LootKind, WeaponId};
 use egui::{
     Align2, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Pos2, Rect,
@@ -19,6 +20,7 @@ use std::sync::Arc;
 struct UiThumbnails {
     heroes: std::collections::HashMap<CharacterId, egui::TextureHandle>,
     hero_fallback: egui::TextureHandle,
+    portraits: std::collections::HashMap<&'static str, egui::TextureHandle>,
     weapons: std::collections::HashMap<WeaponId, egui::TextureHandle>,
     weapon_fallback: egui::TextureHandle,
     passive_max_hp: egui::TextureHandle,
@@ -96,9 +98,32 @@ impl UiThumbnails {
             );
             weapons.insert(w, tex);
         }
+        let mut portraits = std::collections::HashMap::new();
+        for pfile in [
+            "hero_john.png",
+            "hero_jenny.png",
+            "hero_santa.png",
+            "hero_jerry.png",
+            "portrait_metusalem.png",
+            "portrait_merchant.png",
+            "portrait_wormwolf.png",
+            "portrait_lumberjack.png",
+            "portrait_frankenstein.png",
+            "portrait_winter.png",
+            "portrait_cossack.png",
+        ] {
+            let tex = load_thumb_from_disk_or_fallback(
+                ctx,
+                &format!("thumb_port_{}", pfile),
+                pfile,
+                fallback_bytes,
+            );
+            portraits.insert(pfile, tex);
+        }
         let thumbs = Arc::new(Self {
             heroes,
             hero_fallback,
+            portraits,
             weapons,
             weapon_fallback,
             passive_max_hp: load_thumb(ctx, "thumb_pass_hp", include_bytes!("../../../../assets/ui/thumbs/passive_max_hp.png")),
@@ -119,6 +144,10 @@ impl UiThumbnails {
 
     fn hero(&self, ch: CharacterId) -> &egui::TextureHandle {
         self.heroes.get(&ch).unwrap_or(&self.hero_fallback)
+    }
+
+    fn portrait(&self, file: &str) -> &egui::TextureHandle {
+        self.portraits.get(file).unwrap_or(&self.hero_fallback)
     }
 
     fn weapon(&self, w: WeaponId) -> &egui::TextureHandle {
@@ -333,6 +362,9 @@ pub enum UiCommand {
     UpdateOnlineLobbyConfig,
     ReturnToOnlineLobby,
     PickLevelUp(usize),
+    StartStoryChapter(usize),
+    CutsceneNext,
+    CutsceneSkip,
 }
 
 /// Persistent UI state for the Online Co-op P2P lobby.
@@ -606,6 +638,12 @@ pub fn draw_ui(
         GameScreen::MainMenu => {
             draw_main_menu(ctx, sim, &mut action);
         }
+        GameScreen::StorySelect => {
+            draw_story_select(ctx, sim, &mut action);
+        }
+        GameScreen::Cutscene => {
+            draw_cutscene_overlay(ctx, sim, &mut action);
+        }
         GameScreen::OnlineLobby => {
             draw_online_lobby(ctx, sim, online_ui, net_status, &mut action);
         }
@@ -813,23 +851,27 @@ fn draw_main_menu(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut Ui
         .anchor(Align2::CENTER_BOTTOM, EguiVec2::new(0.0, -22.0))
         .show(ctx, |ui| {
             ui.vertical_centered(|ui| {
-                // Primary Play row: Campaign, Endless, Online Co-op (+ Continue if saved progress)
+                // Primary Play row: Story Mode, Campaign, Endless, Online Co-op (+ Continue if saved progress)
                 ui.horizontal(|ui| {
                     let has_progress =
                         sim.progression().total_kills > 0 || !sim.progression().completed_biomes.is_empty();
-                    let row_w: f32 = if has_progress { 668.0 } else { 548.0 };
-                    let pad = ((680.0_f32 - row_w) * 0.5).max(0.0);
+                    let row_w: f32 = if has_progress { 820.0 } else { 700.0 };
+                    let pad = ((832.0_f32 - row_w) * 0.5).max(0.0);
                     ui.add_space(pad);
 
-                    if arcade_button(ui, "CAMPAIGN", ArcadeBtnStyle::PlayGreen, 176.0, 56.0) {
+                    if arcade_button(ui, "STORY MODE", ArcadeBtnStyle::AmberGold, 160.0, 56.0) {
+                        sim.screen = GameScreen::StorySelect;
+                        action.play_click = true;
+                    }
+                    if arcade_button(ui, "CAMPAIGN", ArcadeBtnStyle::PlayGreen, 162.0, 56.0) {
                         action.command = UiCommand::StartNewRun;
                         action.play_click = true;
                     }
-                    if arcade_button(ui, "ENDLESS", ArcadeBtnStyle::Crimson, 160.0, 56.0) {
+                    if arcade_button(ui, "ENDLESS", ArcadeBtnStyle::Crimson, 146.0, 56.0) {
                         action.command = UiCommand::StartEndlessRun;
                         action.play_click = true;
                     }
-                    if arcade_button(ui, "ONLINE CO-OP", ArcadeBtnStyle::AmberGold, 192.0, 56.0) {
+                    if arcade_button(ui, "ONLINE CO-OP", ArcadeBtnStyle::Plaque, 178.0, 56.0) {
                         sim.screen = GameScreen::OnlineLobby;
                         action.play_click = true;
                     }
@@ -3622,6 +3664,277 @@ fn draw_challenges_screen(ctx: &egui::Context, sim: &mut GameSimulation, action:
                     action.play_click = true;
                 }
                 draw_plaque_inner_trim(ui, COLOR_BRASS);
+            });
+        });
+}
+
+
+fn draw_story_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAction) {
+    let thumbs = UiThumbnails::get(ctx);
+    let next_idx = sim.progression().next_story_chapter_idx();
+    egui::Area::new(egui::Id::new("story_select_area"))
+        .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
+        .show(ctx, |ui| {
+            plaque_frame().show(ui, |ui| {
+                ui.set_min_width(820.0);
+                ui.set_max_width(860.0);
+                draw_screen_header(ui, "STORY MODE  ·  7 CHAPTERS", sim.progression().gold);
+
+                ui.label(
+                    RichText::new("Rescue Jenny from Metusalem across 7 voiced 3D chapters!")
+                        .size(14.0)
+                        .color(COLOR_IVORY),
+                );
+                ui.add_space(6.0);
+
+                egui::ScrollArea::vertical()
+                    .id_salt("story_chapters_scroll")
+                    .max_height(430.0)
+                    .show(ui, |ui| {
+                        for ch in STORY_CHAPTERS.iter() {
+                            let cleared = sim
+                                .progression()
+                                .story_completed_chapters
+                                .contains(&ch.biome);
+                            let unlocked = sim.progression().is_story_chapter_unlocked(ch.index)
+                                || sim.progression().is_biome_unlocked(ch.biome);
+                            let is_next = ch.index == next_idx;
+                            let bg = if is_next {
+                                Color32::from_rgb(56, 36, 26)
+                            } else {
+                                COLOR_PLAQUE_ALT
+                            };
+                            let stroke = Stroke::new(
+                                2.0_f32,
+                                if is_next { COLOR_GOLD } else { COLOR_BORDER },
+                            );
+
+                            Frame::none()
+                                .fill(bg)
+                                .stroke(stroke)
+                                .rounding(Rounding::same(8.0))
+                                .inner_margin(Margin::symmetric(12.0, 9.0))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        draw_thumb_box(
+                                            ui,
+                                            thumbs.stage(ch.biome),
+                                            EguiVec2::new(104.0, 60.0),
+                                            is_next,
+                                            !unlocked,
+                                        );
+                                        ui.add_space(8.0);
+                                        ui.vertical(|ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.label(
+                                                    RichText::new(ch.title)
+                                                        .font(display_font(17.5))
+                                                        .color(COLOR_GOLD),
+                                                );
+                                                if cleared {
+                                                    ui.label(
+                                                        RichText::new("[CLEARED]")
+                                                            .font(hud_font(13.5))
+                                                            .color(COLOR_CLOVER_GREEN),
+                                                    );
+                                                } else if !unlocked {
+                                                    ui.label(
+                                                        RichText::new("[LOCKED]")
+                                                            .font(hud_font(13.5))
+                                                            .color(COLOR_CRIMSON),
+                                                    );
+                                                }
+                                            });
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "{}  ·  BOSS: {}",
+                                                    ch.subtitle.to_uppercase(),
+                                                    ch.boss.display_name().to_uppercase()
+                                                ))
+                                                .size(12.5)
+                                                .color(COLOR_XP_CYAN),
+                                            );
+                                            ui.label(
+                                                RichText::new(ch.summary)
+                                                    .size(12.5)
+                                                    .color(COLOR_TEXT_MUTED),
+                                            );
+                                        });
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if unlocked {
+                                                    if arcade_button(
+                                                        ui,
+                                                        "PLAY CHAPTER",
+                                                        ArcadeBtnStyle::PlayGreen,
+                                                        148.0,
+                                                        38.0,
+                                                    ) {
+                                                        action.command =
+                                                            UiCommand::StartStoryChapter(ch.index);
+                                                        action.play_click = true;
+                                                    }
+                                                } else {
+                                                    ui.add_enabled_ui(false, |ui| {
+                                                        arcade_button(
+                                                            ui,
+                                                            "LOCKED",
+                                                            ArcadeBtnStyle::MutedLocked,
+                                                            130.0,
+                                                            38.0,
+                                                        );
+                                                    });
+                                                }
+                                            },
+                                        );
+                                    });
+                                });
+                            ui.add_space(5.0);
+                        }
+                    });
+
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 160.0, 40.0) {
+                        sim.screen = GameScreen::MainMenu;
+                        action.play_click = true;
+                    }
+                    if arcade_button(
+                        ui,
+                        "CONTINUE STORY",
+                        ArcadeBtnStyle::AmberGold,
+                        210.0,
+                        40.0,
+                    ) {
+                        action.command = UiCommand::StartStoryChapter(next_idx);
+                        action.play_click = true;
+                    }
+                });
+                draw_plaque_inner_trim(ui, COLOR_BRASS);
+            });
+        });
+}
+
+fn draw_cutscene_overlay(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAction) {
+    let Some(ref cs) = sim.active_cutscene else {
+        return;
+    };
+    let thumbs = UiThumbnails::get(ctx);
+    let ch = cs.current_chapter();
+    let lines = cs.current_lines();
+    let line = cs.current_line();
+    let revealed = cs.revealed_text();
+    let screen_rect = ctx.screen_rect();
+    let bar_col = Color32::from_rgba_unmultiplied(8, 6, 6, 245);
+
+    // Top Cinema Letterbox Black Bar
+    egui::Area::new(egui::Id::new("cutscene_top_letterbox"))
+        .fixed_pos(Pos2::ZERO)
+        .show(ctx, |ui| {
+            let (rect, _) =
+                ui.allocate_exact_size(EguiVec2::new(screen_rect.width(), 72.0), Sense::hover());
+            let p = ui.painter();
+            p.rect_filled(rect, Rounding::ZERO, bar_col);
+            draw_outlined_text(
+                p,
+                Pos2::new(rect.left() + 26.0, rect.center().y),
+                Align2::LEFT_CENTER,
+                &format!("{}  ·  {}", ch.title, ch.subtitle.to_uppercase()),
+                display_font(20.0),
+                COLOR_GOLD,
+                COLOR_INK,
+                1.8,
+            );
+            draw_outlined_text(
+                p,
+                Pos2::new(rect.right() - 26.0, rect.center().y),
+                Align2::RIGHT_CENTER,
+                &format!(
+                    "{}  ({}/{})",
+                    cs.beat.badge_label(),
+                    cs.line_index + 1,
+                    lines.len()
+                ),
+                hud_font(16.0),
+                COLOR_XP_CYAN,
+                COLOR_INK,
+                1.5,
+            );
+        });
+
+    // Bottom Cinema Letterbox Bar + Framed Portrait Dialogue Box
+    egui::Area::new(egui::Id::new("cutscene_bottom_letterbox"))
+        .anchor(Align2::CENTER_BOTTOM, EguiVec2::ZERO)
+        .show(ctx, |ui| {
+            let (bar_rect, _) =
+                ui.allocate_exact_size(EguiVec2::new(screen_rect.width(), 168.0), Sense::hover());
+            ui.painter().rect_filled(bar_rect, Rounding::ZERO, bar_col);
+
+            let box_rect = Rect::from_center_size(
+                bar_rect.center(),
+                EguiVec2::new((screen_rect.width() - 80.0).min(980.0), 144.0),
+            );
+            ui.allocate_new_ui(egui::UiBuilder::new().max_rect(box_rect), |ui| {
+                Frame::none()
+                    .fill(COLOR_PLAQUE_BG)
+                    .stroke(Stroke::new(2.2_f32, COLOR_BRASS))
+                    .rounding(Rounding::same(10.0))
+                    .inner_margin(Margin::same(12.0))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            draw_thumb_box(
+                                ui,
+                                thumbs.portrait(line.portrait_file),
+                                EguiVec2::splat(112.0),
+                                true,
+                                false,
+                            );
+                            ui.add_space(12.0);
+                            ui.vertical(|ui| {
+                                ui.set_min_width((box_rect.width() - 330.0).max(260.0));
+                                ui.label(
+                                    RichText::new(line.speaker_name)
+                                        .font(display_font(21.0))
+                                        .color(COLOR_GOLD),
+                                );
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(&revealed)
+                                        .size(18.0)
+                                        .color(COLOR_TEXT_PRIMARY),
+                                );
+                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Max),
+                                |ui| {
+                                    ui.vertical(|ui| {
+                                        if arcade_button(
+                                            ui,
+                                            "[SPACE] NEXT",
+                                            ArcadeBtnStyle::PlayGreen,
+                                            158.0,
+                                            44.0,
+                                        ) {
+                                            action.command = UiCommand::CutsceneNext;
+                                            action.play_click = true;
+                                        }
+                                        ui.add_space(8.0);
+                                        if arcade_button(
+                                            ui,
+                                            "[ESC] ATLA / SKIP",
+                                            ArcadeBtnStyle::Plaque,
+                                            158.0,
+                                            38.0,
+                                        ) {
+                                            action.command = UiCommand::CutsceneSkip;
+                                            action.play_click = true;
+                                        }
+                                    });
+                                },
+                            );
+                        });
+                    });
             });
         });
 }

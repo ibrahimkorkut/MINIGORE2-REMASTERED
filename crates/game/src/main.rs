@@ -44,6 +44,8 @@ fn main() -> anyhow::Result<()> {
                 let mut smoke_trigger_ability = false;
                 let mut smoke_rage = false;
                 let mut smoke_showcase_v16 = false;
+                let mut smoke_story_chapter: Option<usize> = None;
+                let mut smoke_story_finale = false;
                 let mut i = 2;
                 while i < args.len() {
                     match args[i].as_str() {
@@ -100,6 +102,14 @@ fn main() -> anyhow::Result<()> {
                                     "challenges" => {
                                         start_playing = false;
                                         initial_screen = Some(GameScreen::Challenges);
+                                    }
+                                    "story" => {
+                                        start_playing = false;
+                                        initial_screen = Some(GameScreen::StorySelect);
+                                    }
+                                    "cutscene" => {
+                                        start_playing = false;
+                                        initial_screen = Some(GameScreen::Cutscene);
                                     }
                                     other => {
                                         bail!("Unknown --screen value: {other}");
@@ -186,6 +196,17 @@ fn main() -> anyhow::Result<()> {
                             smoke_showcase_v16 = true;
                             i += 1;
                         }
+                        "--story-chapter" => {
+                            if let Some(ch_s) = args.get(i + 1) {
+                                let one_based: usize = ch_s.parse().unwrap_or(1);
+                                smoke_story_chapter = Some(one_based.saturating_sub(1));
+                            }
+                            i += 2;
+                        }
+                        "--story-finale" => {
+                            smoke_story_finale = true;
+                            i += 1;
+                        }
                         _ => i += 1,
                     }
                 }
@@ -200,6 +221,8 @@ fn main() -> anyhow::Result<()> {
                     smoke_trigger_ability,
                     smoke_rage,
                     smoke_showcase_v16,
+                    smoke_story_chapter,
+                    smoke_story_finale,
                     screenshot_path,
                 );
             }
@@ -213,7 +236,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    run_windowed_game(None, false, None, None, None, None, false, false, false, false, None)
+    run_windowed_game(None, false, None, None, None, None, false, false, false, false, None, false, None)
 }
 
 fn print_usage() {
@@ -222,9 +245,10 @@ fn print_usage() {
     println!("  minigore2_remastered                    Launch full playable game");
     println!("  minigore2_remastered --validate-assets  Validate all GLBs, LODs, clips, textures, WAVs");
     println!("  minigore2_remastered --benchmark-swarm N  Run 300-tick N-zombie simulation benchmark");
-    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--biome NAME] [--hero NAME] [--graphics-preset NAME] [--smoke-near-fence] [--smoke-trigger-ability] [--smoke-rage] [--smoke-showcase-v16] [--screenshot PATH]  Render N live wgpu frames and exit");
+    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--biome NAME] [--hero NAME] [--graphics-preset NAME] [--smoke-near-fence] [--smoke-trigger-ability] [--smoke-rage] [--smoke-showcase-v16] [--story-chapter N] [--story-finale] [--screenshot PATH]  Render N live wgpu frames and exit");
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_windowed_game(
     smoke_test_frames: Option<u32>,
     start_playing: bool,
@@ -236,6 +260,8 @@ fn run_windowed_game(
     smoke_trigger_ability: bool,
     smoke_rage: bool,
     smoke_showcase_v16: bool,
+    smoke_story_chapter: Option<usize>,
+    smoke_story_finale: bool,
     screenshot_path: Option<std::path::PathBuf>,
 ) -> anyhow::Result<()> {
     let mut config = EngineConfig::load_or_default(CONFIG_PATH).sanitized();
@@ -257,7 +283,9 @@ fn run_windowed_game(
     .with_smoke_near_fence(smoke_near_fence)
     .with_smoke_trigger_ability(smoke_trigger_ability)
     .with_smoke_rage(smoke_rage)
-    .with_smoke_showcase_v16(smoke_showcase_v16);
+    .with_smoke_showcase_v16(smoke_showcase_v16)
+    .with_smoke_story_chapter(smoke_story_chapter)
+    .with_smoke_story_finale(smoke_story_finale);
     run_app(app, config, runner_cfg)
 }
 

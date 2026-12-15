@@ -3,6 +3,7 @@
 
 use crate::save::{load_profile, save_profile};
 use crate::simulation::{biome_from_idx, biome_to_idx, character_to_idx, GameSimulation};
+use crate::story::StoryBeat;
 use crate::types::{
     AudioTrigger, BossKind, CharacterId, GameMode, GameScreen, VoiceEvent, VoicePack, WeaponId,
 };
@@ -112,6 +113,8 @@ pub struct MinigoreApp {
     smoke_trigger_ability: bool,
     smoke_rage: bool,
     smoke_showcase_v16: bool,
+    smoke_story_chapter: Option<usize>,
+    smoke_story_finale: bool,
     smoke_test_frames: Option<u32>,
     screenshot_path: Option<std::path::PathBuf>,
     last_aim_world: Vec3,
@@ -207,6 +210,8 @@ impl MinigoreApp {
             smoke_trigger_ability: false,
             smoke_rage: false,
             smoke_showcase_v16: false,
+            smoke_story_chapter: None,
+            smoke_story_finale: false,
             smoke_test_frames,
             screenshot_path,
             last_aim_world: Vec3::new(0.0, 0.0, 5.0),
@@ -247,6 +252,16 @@ impl MinigoreApp {
 
     pub fn with_smoke_showcase_v16(mut self, enabled: bool) -> Self {
         self.smoke_showcase_v16 = enabled;
+        self
+    }
+
+    pub fn with_smoke_story_chapter(mut self, chapter: Option<usize>) -> Self {
+        self.smoke_story_chapter = chapter;
+        self
+    }
+
+    pub fn with_smoke_story_finale(mut self, finale: bool) -> Self {
+        self.smoke_story_finale = finale;
         self
     }
 
@@ -308,16 +323,17 @@ impl MinigoreApp {
 
     fn sync_music(&mut self) {
         let desired = match self.sim.screen {
-            GameScreen::Playing | GameScreen::Paused | GameScreen::LevelUp => {
-                match self.sim.active_scene().biome.id {
-                    BiomeId::SnowyWilderness => MusicTrack::FrozenPlains,
-                    BiomeId::Graveyard | BiomeId::BossArena => MusicTrack::Graveyard,
-                    BiomeId::DarkForest => MusicTrack::NightForest,
-                    BiomeId::Forest | BiomeId::Desert | BiomeId::AbandonedVillage => {
-                        MusicTrack::SunnyLake
-                    }
+            GameScreen::Playing
+            | GameScreen::Paused
+            | GameScreen::LevelUp
+            | GameScreen::Cutscene => match self.sim.active_scene().biome.id {
+                BiomeId::SnowyWilderness => MusicTrack::FrozenPlains,
+                BiomeId::Graveyard | BiomeId::BossArena => MusicTrack::Graveyard,
+                BiomeId::DarkForest => MusicTrack::NightForest,
+                BiomeId::Forest | BiomeId::Desert | BiomeId::AbandonedVillage => {
+                    MusicTrack::SunnyLake
                 }
-            }
+            },
             _ => MusicTrack::Menu,
         };
         if self.active_music != Some(desired) {
@@ -510,7 +526,7 @@ impl MinigoreApp {
 
     fn to_net_mode(mode: GameMode) -> NetMode {
         match mode {
-            GameMode::Campaign => NetMode::Campaign,
+            GameMode::Campaign | GameMode::Story => NetMode::Campaign,
             GameMode::Endless => NetMode::Endless,
         }
     }
@@ -712,6 +728,23 @@ impl MinigoreApp {
                 if self.sim.choose_level_up(idx) {
                     self.audio.play_sfx("ui_click", 0.75);
                 }
+            }
+            UiCommand::StartStoryChapter(idx) => {
+                self.shutdown_net_session();
+                self.sim.start_story_chapter(idx);
+                self.reset_run_visuals();
+                let audio = self.sim.drain_audio();
+                self.dispatch_audio_triggers(audio);
+            }
+            UiCommand::CutsceneNext => {
+                self.sim.advance_cutscene();
+                let audio = self.sim.drain_audio();
+                self.dispatch_audio_triggers(audio);
+            }
+            UiCommand::CutsceneSkip => {
+                self.sim.skip_cutscene();
+                let audio = self.sim.drain_audio();
+                self.dispatch_audio_triggers(audio);
             }
         }
     }
@@ -988,7 +1021,23 @@ impl GameApp for MinigoreApp {
             let vfx_ev = self.sim.drain_vfx();
             self.vfx.consume_events(&vfx_ev);
         } else if let Some(screen) = self.initial_screen {
-            self.sim.screen = screen;
+            if screen == GameScreen::Cutscene {
+                let ch = self.smoke_story_chapter.unwrap_or(0);
+                let beat = if self.smoke_story_finale {
+                    StoryBeat::Victory
+                } else {
+                    StoryBeat::Intro
+                };
+                self.sim.open_story_cutscene(ch, beat);
+                if let Some(ref mut cs) = self.sim.active_cutscene {
+                    cs.char_progress = 999.0;
+                    cs.camera_time = 1.6;
+                }
+                let audio = self.sim.drain_audio();
+                self.dispatch_audio_triggers(audio);
+            } else {
+                self.sim.screen = screen;
+            }
         }
 
         self.sync_music();
@@ -1148,12 +1197,40 @@ impl GameApp for MinigoreApp {
                 self.latch_gameplay_inputs(&ctx.input);
             }
             self.update_animations(ctx.time.dt);
+        } else if self.sim.screen == GameScreen::Cutscene {
+            self.pending_fixed_input = PendingFixedInput::default();
+            if ctx.input.is_key_just_pressed(KeyCode::Space)
+                || ctx.input.is_key_just_pressed(KeyCode::Enter)
+            {
+                self.sim.advance_cutscene();
+            } else if ctx.input.is_key_just_pressed(KeyCode::Escape) {
+                self.sim.skip_cutscene();
+            }
+            if let Some(ref mut cs) = self.sim.active_cutscene {
+                cs.tick(ctx.time.dt);
+                let line = cs.current_line();
+                self.camera.target = line.camera_target;
+                self.camera.desired_target = line.camera_target;
+                self.camera.distance = line.camera_distance;
+                self.camera.pitch_deg = line.camera_pitch_deg;
+                self.camera.yaw_deg = 12.0 + (cs.camera_time * 0.45).sin() * 14.0;
+            }
+            let audio = self.sim.drain_audio();
+            self.dispatch_audio_triggers(audio);
+            self.player_anim.play("Idle", 0.1);
+            self.player_anim.update(ctx.time.dt);
+            self.vfx.update(
+                ctx.time.dt,
+                self.sim.active_scene().biome.id,
+                Vec3::ZERO,
+            );
         } else {
             self.pending_fixed_input = PendingFixedInput::default();
         }
         if matches!(
             self.sim.screen,
             GameScreen::MainMenu
+                | GameScreen::StorySelect
                 | GameScreen::OnlineLobby
                 | GameScreen::CharacterSelect
                 | GameScreen::WeaponSelect
@@ -1352,6 +1429,23 @@ impl GameApp for MinigoreApp {
         // VFX decals, particles, weather motes
         self.vfx.collect_instances(&mut static_instances);
 
+        // 7. Cutscene stage actors OR standard gameplay Hero + Zombies + Bosses
+        if self.sim.screen == GameScreen::Cutscene {
+            if let Some(cs) = &self.sim.active_cutscene {
+                for actor in cs.stage_actors(self.sim.selected_character) {
+                    let mat = Mat4::from_translation(actor.pos)
+                        * Mat4::from_rotation_y(actor.yaw)
+                        * Mat4::from_scale(Vec3::splat(actor.scale));
+                    let inst = InstanceRaw::from_matrix(mat);
+                    if actor.is_skinned {
+                        let pal = self.evaluate_skin_palette(actor.mesh_id, &self.player_anim);
+                        skinned_entries.push((actor.mesh_id, inst, pal));
+                    } else {
+                        static_instances.push((actor.mesh_id, inst));
+                    }
+                }
+            }
+        } else {
         // 7. Hero character (skinned) + equipped weapon mesh + aim reticle + co-op teammates
         {
             let player = self.sim.player();
@@ -1686,6 +1780,7 @@ impl GameApp for MinigoreApp {
                 static_instances.push((MESH_VFX_GLOW, InstanceRaw::new(ring_mat, ring_tint, 0.95)));
             }
         }
+        }
 
         let skinned_draws: Vec<(&str, InstanceRaw, &[[f32; 16]; MAX_JOINTS])> = skinned_entries
             .iter()
@@ -1806,6 +1901,12 @@ fn static_mesh_id(id: &str) -> Option<&'static str> {
         "prop_merchant_store" => Some("prop_merchant_store"),
         "prop_merchant_wagon" => Some("prop_merchant_wagon"),
         "prop_merchant_idle" => Some("prop_merchant_idle"),
+        "story_metusalem_jenny" => Some("story_metusalem_jenny"),
+        "story_merchant_capture" => Some("story_merchant_capture"),
+        "story_merchant_landing" => Some("story_merchant_landing"),
+        "story_merchant_takeoff" => Some("story_merchant_takeoff"),
+        "story_helicopter" => Some("story_helicopter"),
+        "story_pit_monster" => Some("story_pit_monster"),
         "env_forest" => Some("env_forest"),
         "env_graveyard" => Some("env_graveyard"),
         "env_snowy_wilderness" => Some("env_snowy_wilderness"),

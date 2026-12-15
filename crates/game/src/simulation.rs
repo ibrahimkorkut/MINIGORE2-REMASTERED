@@ -14,6 +14,7 @@ use crate::missions::{MissionState, MissionStatus};
 use crate::player::{PlayerState, REVIVE_DURATION_SECS, REVIVE_RADIUS};
 use crate::progression::ProgressionState;
 use crate::roguelike::{RunBuildState, RunPassiveKind, RunUpgradeChoice};
+use crate::story::{CutsceneStepResult, StoryBeat, StoryCutsceneState, STORY_CHAPTERS};
 use crate::types::{
     AudioTrigger, BossKind, CharacterId, CompanionKind, GameMode, GameScreen, LootKind, VfxEvent,
     VoiceEvent, WeaponId, ZombieKind,
@@ -73,6 +74,8 @@ pub struct GameSimulation {
     pub net_vfx_outbox: Vec<NetVfxHint>,
     pub run_build: RunBuildState,
     pub challenge_tracker: RunChallengeTracker,
+    pub active_cutscene: Option<StoryCutsceneState>,
+    pub story_chapter_idx: usize,
 
     physics: PhysicsWorld,
     spatial_grid: SpatialGrid,
@@ -142,6 +145,8 @@ impl GameSimulation {
             net_vfx_outbox: Vec::new(),
             run_build: RunBuildState::new_for_run(),
             challenge_tracker: RunChallengeTracker::default(),
+            active_cutscene: None,
+            story_chapter_idx: 0,
             physics: PhysicsWorld::default(),
             spatial_grid: SpatialGrid::new(2.5),
             swarm_scratch: SwarmScratch::default(),
@@ -199,6 +204,7 @@ impl GameSimulation {
         self.net_vfx_outbox.clear();
         self.run_build = RunBuildState::new_for_run();
         self.challenge_tracker = RunChallengeTracker::default();
+        self.active_cutscene = None;
 
         self.scene_manager.load_biome(biome);
         self.player = PlayerState::new(
@@ -1134,10 +1140,17 @@ impl GameSimulation {
                 color: [1.0, 0.84, 0.22],
             });
         }
-        if loot_out.victory_chest_collected && self.game_mode == GameMode::Campaign {
-            self.mission.on_victory_chest_collected();
-            self.progression.mark_biome_completed(self.mission.biome);
-            self.screen = GameScreen::MissionVictory;
+        if loot_out.victory_chest_collected {
+            if self.game_mode == GameMode::Story {
+                self.mission.on_victory_chest_collected();
+                self.progression.mark_biome_completed(self.mission.biome);
+                self.progression.mark_story_chapter_completed(self.mission.biome);
+                self.open_story_cutscene(self.story_chapter_idx, StoryBeat::Victory);
+            } else if self.game_mode == GameMode::Campaign {
+                self.mission.on_victory_chest_collected();
+                self.progression.mark_biome_completed(self.mission.biome);
+                self.screen = GameScreen::MissionVictory;
+            }
         }
 
         let challenge_bonus = self
@@ -1191,6 +1204,9 @@ impl GameSimulation {
                     self.player.character.voice_pack(),
                     VoiceEvent::Boss,
                 ));
+                if self.game_mode == GameMode::Story {
+                    self.open_story_cutscene(self.story_chapter_idx, StoryBeat::BossIntro);
+                }
             }
         }
 
@@ -1660,9 +1676,84 @@ impl GameSimulation {
         self.loots.clear();
         self.companions.clear();
         self.merchant_nearby = false;
+        self.active_cutscene = None;
         self.pending_audio.clear();
         self.pending_vfx.clear();
         self.screen_shake_trauma = 0.0;
+    }
+
+    /// Launches Story Mode on chapter `chapter_idx` (`0..7`), starting with its 3D Intro cutscene.
+    pub fn start_story_chapter(&mut self, chapter_idx: usize) {
+        let idx = chapter_idx.min(STORY_CHAPTERS.len() - 1);
+        let ch = &STORY_CHAPTERS[idx];
+        let hero = self.selected_character;
+        let weapon = self.selected_weapon;
+        self.start_new_run_with_mode(ch.biome, hero, weapon, GameMode::Story);
+        self.story_chapter_idx = idx;
+        self.open_story_cutscene(idx, StoryBeat::Intro);
+    }
+
+    /// Opens an interactive 3D letterbox cutscene beat (`Intro`, `BossIntro`, or `Victory`) on the chapter biome.
+    pub fn open_story_cutscene(&mut self, chapter_idx: usize, beat: StoryBeat) {
+        let idx = chapter_idx.min(STORY_CHAPTERS.len() - 1);
+        let ch = &STORY_CHAPTERS[idx];
+        self.selected_biome = ch.biome;
+        self.story_chapter_idx = idx;
+        self.preview_biome(ch.biome);
+        let cs = StoryCutsceneState::new(idx, beat);
+        if let Some(vox) = cs.current_line().vox_id {
+            self.pending_audio.push(AudioTrigger::ExtraSfx(vox));
+        }
+        self.active_cutscene = Some(cs);
+        self.screen = GameScreen::Cutscene;
+    }
+
+    /// Reveals full text or advances to the next dialogue line; finishes the cutscene when complete.
+    pub fn advance_cutscene(&mut self) {
+        let Some(ref mut cs) = self.active_cutscene else {
+            self.screen = GameScreen::Playing;
+            return;
+        };
+        match cs.advance_or_finish() {
+            CutsceneStepResult::RevealedCurrent => {}
+            CutsceneStepResult::AdvancedLine(vox_opt) => {
+                if let Some(vox) = vox_opt {
+                    self.pending_audio.push(AudioTrigger::ExtraSfx(vox));
+                }
+            }
+            CutsceneStepResult::CompletedBeat(idx, beat) => {
+                self.finish_cutscene_beat(idx, beat);
+            }
+        }
+    }
+
+    /// Immediately skips the active cutscene beat and transitions to gameplay or next Story chapter.
+    pub fn skip_cutscene(&mut self) {
+        if let Some(cs) = self.active_cutscene.take() {
+            self.finish_cutscene_beat(cs.chapter_idx, cs.beat);
+        } else {
+            self.screen = GameScreen::Playing;
+        }
+    }
+
+    fn finish_cutscene_beat(&mut self, chapter_idx: usize, beat: StoryBeat) {
+        self.active_cutscene = None;
+        match beat {
+            StoryBeat::Intro | StoryBeat::BossIntro => {
+                self.screen = GameScreen::Playing;
+            }
+            StoryBeat::Victory => {
+                if let Some(ch) = STORY_CHAPTERS.get(chapter_idx) {
+                    self.progression.mark_biome_completed(ch.biome);
+                    self.progression.mark_story_chapter_completed(ch.biome);
+                }
+                if chapter_idx + 1 < STORY_CHAPTERS.len() {
+                    self.start_story_chapter(chapter_idx + 1);
+                } else {
+                    self.screen = GameScreen::MissionVictory;
+                }
+            }
+        }
     }
 
     /// Switches the preview diorama biome while on menu screens.
@@ -2499,7 +2590,7 @@ impl GameSimulation {
         NetWorldSnapshot {
             tick: self.tick_index,
             mode: match self.game_mode {
-                GameMode::Campaign => NetMode::Campaign,
+                GameMode::Campaign | GameMode::Story => NetMode::Campaign,
                 GameMode::Endless => NetMode::Endless,
             },
             biome_idx: biome_to_idx(self.mission.biome),

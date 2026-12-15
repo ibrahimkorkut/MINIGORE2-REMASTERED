@@ -12,6 +12,7 @@ pub mod progression;
 pub mod roguelike;
 pub mod save;
 pub mod simulation;
+pub mod story;
 pub mod types;
 pub mod ui;
 pub mod vfx;

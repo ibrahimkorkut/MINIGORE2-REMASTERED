@@ -14,6 +14,9 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 
 ## Key Features
 
+- **7-Stage 3D In-Engine Story Mode & Letterbox Cinematics (`V1.7`)**:
+  - Added a complete **7-Chapter Story Campaign** (*Ch.1 Whispering Forest* → *Ch.7 Necro Boss Arena*) following John Gore, Battle Santa, Uncle Jerry, and the Merchant on a mission to rescue Jenny from Metusalem.
+  - **Low-Angle 3D Cinema Cutscenes**: Automatic `Intro`, `Boss Encounter`, and `Chapter Cleared` cutscenes featuring top/bottom cinema letterbox bars, sweeping camera angles, authentic staged 3D set-pieces (`MetusalemCarryingJenny`, `MerchantJennyCapture`, `MerchantLanding`, `MerchantTakeOff`, `ChallengeHelicopter`, `ChallengePitMonster`), 3D speaker portraits, typewriter subtitles, voiced `Vox`/SFX playback, `[Space]` advance, and `[Esc]` skip.
 - **15 Weapons, Dual-Wield Overdrive, 31 Enemies, 10 Bosses, Companions & Arena Merchant (`V1.6`)**:
   - Expanded the arsenal to **15 weapons** (*Dual Pistol*, *Pump Shotgun*, *Super Shotgun*, *Assault Rifle*, *Vulcan Minigun*, *Grenade Launcher*, *Sheep Launcher* with homing hopping sheep, *Penguin Pistol*, *Cossack Bomb*, *Ripper Chainsaw*, *Woodsman Axe*, *Silver Axe*, *War Hammer*, *Pirate Sabre*, *Broad Sword*), complete with **7 real 3D Dual-Wield weapon models** and a scrollable weapon selector + 2-row hotbar.
   - Unleashed **15 new themed enemies** (`31` total) and **6 new giant bosses** (`10` total, including *Metusalem* and multi-segment *Wormwolf* with articulated `WormwolfBody` trail segments).
@@ -38,7 +41,7 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 - **6 Run Challenges & Boss Telegraph Rings (`V1.1`)**:
   - Dedicated **Challenges** screen tracking 6 milestone objectives (*Horde Slayer*, *Untouchable Footwork*, *Apex Engineer*, *Buckshot Virtuoso*, *Giant Killer*, *Relic Scavenger*) with persistent completion flags, gold bonuses, and live HUD completion toasts.
   - Clear pulsing ground telegraph rings on bosses (`BossState::Telegraphing`) before *Leap Shockwave* and cleave/volley attacks.
-- **Campaign & Endless Modes**: Fight through **7 handcrafted biomes** (*Whispering Forest*, *Cursed Graveyard*, *Snowy Wilderness*, *Scorched Desert*, *Abandoned Village*, *Dark Forest*, *Necro Boss Arena*) with sequential **Stage 1 → Stage 7** campaign unlocking, or survive infinitely scaling **Endless** waves with bosses every 3rd wave.
+- **Story, Campaign & Endless Modes**: Rescue Jenny across **7 voiced 3D Story Chapters**, replay unlocked stages sequentially in **Campaign**, or survive infinitely scaling **Endless** waves with bosses every 3rd wave.
 - **2–4 Player Portless P2P Online Co-op (`iroh 1.7`)**:
   - Instant peer-to-peer rooms using copy-pasteable **`MG2-...` Room Codes** — zero port forwarding or VPN setup required.
   - Host-authoritative simulation (`30 Hz` coalescing snapshots) + smooth local movement prediction + live RTT ping readout.
@@ -54,6 +57,15 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 ---
 
 ## Screenshots
+
+### V1.7 7-Stage 3D In-Engine Story Mode & Cinematics
+| 7-Chapter Story Selector | Ch.1 Intro — Metusalem Kidnaps Jenny (`92 FPS`) |
+|---|---|
+| ![Story Mode Chapters V1.7](documentation/v17_story_menu.png) | ![Story Intro Cutscene V1.7](documentation/v17_cutscene_intro.png) |
+
+| Ch.7 Finale — Helicopter Rescue Over Necro Pentagram (`93 FPS`) |
+|---|
+| ![Story Finale Cutscene V1.7](documentation/v17_cutscene_finale.png) |
 
 ### V1.6 15-Weapon Arsenal, Dual-Wield Overdrive, 10 Bosses & Companions
 | 15-Weapon Scrollable Arsenal & 3D Icons | Metusalem, Wormwolf, Companions & 15-Slot HUD |

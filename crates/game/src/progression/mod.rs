@@ -62,6 +62,8 @@ pub struct ProgressionState {
     pub player_upgrade_levels: PlayerUpgradeLevels,
     pub completed_biomes: Vec<BiomeId>,
     #[serde(default)]
+    pub story_completed_chapters: Vec<BiomeId>,
+    #[serde(default)]
     pub completed_challenges: Vec<ChallengeId>,
 }
 
@@ -80,6 +82,7 @@ impl Default for ProgressionState {
             weapon_levels: default_weapon_levels(),
             player_upgrade_levels: PlayerUpgradeLevels::default(),
             completed_biomes: Vec::new(),
+            story_completed_chapters: Vec::new(),
             completed_challenges: Vec::new(),
         }
     }
@@ -232,6 +235,30 @@ impl ProgressionState {
             self.completed_biomes.push(biome);
         }
     }
+
+    pub fn mark_story_chapter_completed(&mut self, biome: BiomeId) {
+        if !self.story_completed_chapters.contains(&biome) {
+            self.story_completed_chapters.push(biome);
+        }
+    }
+
+    pub fn is_story_chapter_unlocked(&self, chapter_idx: usize) -> bool {
+        let all = BiomeId::all();
+        chapter_idx == 0
+            || all
+                .get(chapter_idx.saturating_sub(1))
+                .is_some_and(|prev| self.story_completed_chapters.contains(prev))
+    }
+
+    pub fn next_story_chapter_idx(&self) -> usize {
+        let all = BiomeId::all();
+        for (i, b) in all.iter().enumerate() {
+            if !self.story_completed_chapters.contains(b) {
+                return i;
+            }
+        }
+        all.len().saturating_sub(1)
+    }
 }
 
 #[cfg(test)]
@@ -295,5 +322,17 @@ mod tests {
         assert!(parsed.unlock_weapon(WeaponId::SheepLauncher));
         assert!(parsed.upgrade_weapon(WeaponId::SheepLauncher));
         assert_eq!(parsed.weapon_level(WeaponId::SheepLauncher), 2);
+    }
+
+    #[test]
+    fn legacy_save_without_story_chapters_loads_cleanly() {
+        let old_json = r#"{"gold":150,"total_kills":10,"completed_biomes":["Forest"]}"#;
+        let mut parsed: ProgressionState = serde_json::from_str(old_json).expect("legacy story save loads");
+        assert!(parsed.story_completed_chapters.is_empty());
+        assert!(parsed.is_story_chapter_unlocked(0));
+        assert!(!parsed.is_story_chapter_unlocked(1));
+        parsed.mark_story_chapter_completed(BiomeId::Forest);
+        assert!(parsed.is_story_chapter_unlocked(1));
+        assert_eq!(parsed.next_story_chapter_idx(), 1);
     }
 }

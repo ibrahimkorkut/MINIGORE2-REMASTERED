@@ -1758,18 +1758,21 @@ impl CompanionKind {
     }
 }
 
-/// High-level gameplay ruleset: standard biome Campaign or infinite Endless survival.
+/// High-level gameplay ruleset: standard biome Campaign, Story Mode, or infinite Endless survival.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum GameMode {
     #[default]
     Campaign,
     Endless,
+    Story,
 }
 
 /// Top-level UI / game flow screens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum GameScreen {
     MainMenu,
+    StorySelect,
+    Cutscene,
     CharacterSelect,
     WeaponSelect,
     BiomeSelect,

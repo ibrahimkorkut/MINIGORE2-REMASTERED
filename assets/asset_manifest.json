@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "blender_version": "5.2",
-  "total_assets": 149,
+  "total_assets": 155,
   "assets": [
     {
       "id": "john_hero",
@@ -2571,6 +2571,72 @@
         "Death",
         "Special"
       ]
+    },
+    {
+      "id": "story_metusalem_jenny",
+      "category": "props",
+      "lod0": "assets/environments/story_metusalem_jenny.glb",
+      "lod1": null,
+      "poly_count": 2370,
+      "poly_count_lod0": 2370,
+      "poly_count_lod1": null,
+      "bones": 0,
+      "animations": []
+    },
+    {
+      "id": "story_merchant_capture",
+      "category": "props",
+      "lod0": "assets/environments/story_merchant_capture.glb",
+      "lod1": null,
+      "poly_count": 2644,
+      "poly_count_lod0": 2644,
+      "poly_count_lod1": null,
+      "bones": 0,
+      "animations": []
+    },
+    {
+      "id": "story_merchant_landing",
+      "category": "props",
+      "lod0": "assets/environments/story_merchant_landing.glb",
+      "lod1": null,
+      "poly_count": 1460,
+      "poly_count_lod0": 1460,
+      "poly_count_lod1": null,
+      "bones": 0,
+      "animations": []
+    },
+    {
+      "id": "story_merchant_takeoff",
+      "category": "props",
+      "lod0": "assets/environments/story_merchant_takeoff.glb",
+      "lod1": null,
+      "poly_count": 1460,
+      "poly_count_lod0": 1460,
+      "poly_count_lod1": null,
+      "bones": 0,
+      "animations": []
+    },
+    {
+      "id": "story_helicopter",
+      "category": "props",
+      "lod0": "assets/environments/story_helicopter.glb",
+      "lod1": null,
+      "poly_count": 3510,
+      "poly_count_lod0": 3510,
+      "poly_count_lod1": null,
+      "bones": 0,
+      "animations": []
+    },
+    {
+      "id": "story_pit_monster",
+      "category": "props",
+      "lod0": "assets/environments/story_pit_monster.glb",
+      "lod1": null,
+      "poly_count": 168,
+      "poly_count_lod0": 168,
+      "poly_count_lod1": null,
+      "bones": 0,
+      "animations": []
     }
   ]
 }
