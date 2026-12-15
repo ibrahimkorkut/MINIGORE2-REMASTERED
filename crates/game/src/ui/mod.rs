@@ -19,12 +19,8 @@ use std::sync::Arc;
 struct UiThumbnails {
     heroes: std::collections::HashMap<CharacterId, egui::TextureHandle>,
     hero_fallback: egui::TextureHandle,
-    weapon_pistol: egui::TextureHandle,
-    weapon_shotgun: egui::TextureHandle,
-    weapon_assault_rifle: egui::TextureHandle,
-    weapon_minigun: egui::TextureHandle,
-    weapon_grenade_launcher: egui::TextureHandle,
-    weapon_chainsaw: egui::TextureHandle,
+    weapons: std::collections::HashMap<WeaponId, egui::TextureHandle>,
+    weapon_fallback: egui::TextureHandle,
     passive_max_hp: egui::TextureHandle,
     passive_move_speed: egui::TextureHandle,
     passive_armor: egui::TextureHandle,
@@ -88,15 +84,23 @@ impl UiThumbnails {
             );
             heroes.insert(ch, tex);
         }
+        let weapon_fallback_bytes = include_bytes!("../../../../assets/ui/thumbs/weapon_pistol.png");
+        let weapon_fallback = load_thumb(ctx, "thumb_wpn_fallback", weapon_fallback_bytes);
+        let mut weapons = std::collections::HashMap::new();
+        for w in WeaponId::all() {
+            let tex = load_thumb_from_disk_or_fallback(
+                ctx,
+                &format!("thumb_wpn_{:?}", w),
+                w.thumb_file(),
+                weapon_fallback_bytes,
+            );
+            weapons.insert(w, tex);
+        }
         let thumbs = Arc::new(Self {
             heroes,
             hero_fallback,
-            weapon_pistol: load_thumb(ctx, "thumb_wpn_pistol", include_bytes!("../../../../assets/ui/thumbs/weapon_pistol.png")),
-            weapon_shotgun: load_thumb(ctx, "thumb_wpn_shotgun", include_bytes!("../../../../assets/ui/thumbs/weapon_shotgun.png")),
-            weapon_assault_rifle: load_thumb(ctx, "thumb_wpn_rifle", include_bytes!("../../../../assets/ui/thumbs/weapon_assault_rifle.png")),
-            weapon_minigun: load_thumb(ctx, "thumb_wpn_minigun", include_bytes!("../../../../assets/ui/thumbs/weapon_minigun.png")),
-            weapon_grenade_launcher: load_thumb(ctx, "thumb_wpn_grenade", include_bytes!("../../../../assets/ui/thumbs/weapon_grenade_launcher.png")),
-            weapon_chainsaw: load_thumb(ctx, "thumb_wpn_chainsaw", include_bytes!("../../../../assets/ui/thumbs/weapon_chainsaw.png")),
+            weapons,
+            weapon_fallback,
             passive_max_hp: load_thumb(ctx, "thumb_pass_hp", include_bytes!("../../../../assets/ui/thumbs/passive_max_hp.png")),
             passive_move_speed: load_thumb(ctx, "thumb_pass_spd", include_bytes!("../../../../assets/ui/thumbs/passive_move_speed.png")),
             passive_armor: load_thumb(ctx, "thumb_pass_arm", include_bytes!("../../../../assets/ui/thumbs/passive_armor.png")),
@@ -118,14 +122,7 @@ impl UiThumbnails {
     }
 
     fn weapon(&self, w: WeaponId) -> &egui::TextureHandle {
-        match w {
-            WeaponId::Pistol => &self.weapon_pistol,
-            WeaponId::Shotgun => &self.weapon_shotgun,
-            WeaponId::AssaultRifle => &self.weapon_assault_rifle,
-            WeaponId::Minigun => &self.weapon_minigun,
-            WeaponId::GrenadeLauncher => &self.weapon_grenade_launcher,
-            WeaponId::Chainsaw => &self.weapon_chainsaw,
-        }
+        self.weapons.get(&w).unwrap_or(&self.weapon_fallback)
     }
 
     fn passive(&self, kind: UpgradeKind) -> &egui::TextureHandle {
@@ -1582,102 +1579,107 @@ fn draw_weapon_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mu
                 draw_screen_header(ui, "STARTING WEAPON", sim.progression().gold);
 
                 let weapons = WeaponId::all();
-                for (row_idx, chunk) in weapons.chunks(3).enumerate() {
-                    if row_idx > 0 {
-                        ui.add_space(10.0);
-                    }
-                    ui.columns(3, |cols| {
-                        for (col_idx, &w) in chunk.iter().enumerate() {
-                            let ui = &mut cols[col_idx];
-                            let unlocked = sim.progression().is_weapon_unlocked(w);
-                            let selected = sim.selected_weapon == w;
-                            let lvl = sim.progression().weapon_level(w);
-                            let base = w.base_stats();
+                egui::ScrollArea::vertical()
+                    .id_salt("weapon_select_scroll")
+                    .max_height(430.0)
+                    .show(ui, |ui| {
+                        for (row_idx, chunk) in weapons.chunks(3).enumerate() {
+                            if row_idx > 0 {
+                                ui.add_space(10.0);
+                            }
+                            ui.columns(3, |cols| {
+                                for (col_idx, &w) in chunk.iter().enumerate() {
+                                    let ui = &mut cols[col_idx];
+                                    let unlocked = sim.progression().is_weapon_unlocked(w);
+                                    let selected = sim.selected_weapon == w;
+                                    let lvl = sim.progression().weapon_level(w);
+                                    let base = w.base_stats();
 
-                            let bg = if selected {
-                                Color32::from_rgb(56, 36, 26)
-                            } else {
-                                COLOR_PLAQUE_ALT
-                            };
-                            let stroke = Stroke::new(
-                                2.0_f32,
-                                if selected { COLOR_GOLD } else { COLOR_BORDER },
-                            );
+                                    let bg = if selected {
+                                        Color32::from_rgb(56, 36, 26)
+                                    } else {
+                                        COLOR_PLAQUE_ALT
+                                    };
+                                    let stroke = Stroke::new(
+                                        2.0_f32,
+                                        if selected { COLOR_GOLD } else { COLOR_BORDER },
+                                    );
 
-                            Frame::none()
-                                .fill(bg)
-                                .stroke(stroke)
-                                .rounding(Rounding::same(8.0))
-                                .inner_margin(Margin::same(10.0))
-                                .show(ui, |ui| {
-                                    ui.vertical(|ui| {
-                                        ui.set_min_height(142.0);
-                                        ui.horizontal(|ui| {
-                                            draw_thumb_box(
-                                                ui,
-                                                thumbs.weapon(w),
-                                                EguiVec2::splat(66.0),
-                                                selected,
-                                                !unlocked,
-                                            );
-                                            ui.add_space(4.0);
+                                    Frame::none()
+                                        .fill(bg)
+                                        .stroke(stroke)
+                                        .rounding(Rounding::same(8.0))
+                                        .inner_margin(Margin::same(10.0))
+                                        .show(ui, |ui| {
                                             ui.vertical(|ui| {
-                                                ui.label(
-                                                    RichText::new(w.display_name().to_uppercase())
-                                                        .font(display_font(16.0))
-                                                        .color(COLOR_GOLD),
-                                                );
-                                                ui.label(
-                                                    RichText::new(format!("LV.{lvl} · DMG {:.0}x{}", base.damage, base.pellets))
-                                                        .size(12.5)
-                                                        .color(COLOR_IVORY),
-                                                );
-                                                ui.label(
-                                                    RichText::new(format!(
-                                                        "MAG {} · {:.2}s · {:.0}m",
-                                                        base.mag_size, base.fire_interval, base.range
-                                                    ))
-                                                    .size(12.0)
-                                                    .color(COLOR_TEXT_MUTED),
-                                                );
-                                            });
-                                        });
-                                        ui.add_space(10.0);
-                                        let btn_w = ui.available_width().clamp(120.0, 224.0);
-                                        if unlocked {
-                                            let label = if selected { "EQUIPPED" } else { "SELECT" };
-                                            let style = if selected {
-                                                ArcadeBtnStyle::PlayGreen
-                                            } else {
-                                                ArcadeBtnStyle::Plaque
-                                            };
-                                            if arcade_button(ui, label, style, btn_w, 36.0) {
-                                                sim.selected_weapon = w;
-                                                action.play_click = true;
-                                            }
-                                        } else {
-                                            let cost = w.unlock_cost();
-                                            let can_afford = sim.progression().gold >= cost;
-                                            ui.add_enabled_ui(can_afford, |ui| {
-                                                if arcade_button(
-                                                    ui,
-                                                    &format!("UNLOCK {cost}G"),
-                                                    ArcadeBtnStyle::AmberGold,
-                                                    btn_w,
-                                                    36.0,
-                                                ) && sim.progression_mut().unlock_weapon(w)
-                                                {
-                                                    sim.selected_weapon = w;
-                                                    action.play_click = true;
-                                                    action.save_profile = true;
+                                                ui.set_min_height(142.0);
+                                                ui.horizontal(|ui| {
+                                                    draw_thumb_box(
+                                                        ui,
+                                                        thumbs.weapon(w),
+                                                        EguiVec2::splat(66.0),
+                                                        selected,
+                                                        !unlocked,
+                                                    );
+                                                    ui.add_space(4.0);
+                                                    ui.vertical(|ui| {
+                                                        ui.label(
+                                                            RichText::new(w.display_name().to_uppercase())
+                                                                .font(display_font(15.0))
+                                                                .color(COLOR_GOLD),
+                                                        );
+                                                        ui.label(
+                                                            RichText::new(format!("LV.{lvl} · DMG {:.0}x{}", base.damage, base.pellets))
+                                                                .size(12.5)
+                                                                .color(COLOR_IVORY),
+                                                        );
+                                                        ui.label(
+                                                            RichText::new(format!(
+                                                                "MAG {} · {:.2}s · {:.0}m",
+                                                                base.mag_size, base.fire_interval, base.range
+                                                            ))
+                                                            .size(12.0)
+                                                            .color(COLOR_TEXT_MUTED),
+                                                        );
+                                                    });
+                                                });
+                                                ui.add_space(10.0);
+                                                let btn_w = ui.available_width().clamp(120.0, 224.0);
+                                                if unlocked {
+                                                    let label = if selected { "EQUIPPED" } else { "SELECT" };
+                                                    let style = if selected {
+                                                        ArcadeBtnStyle::PlayGreen
+                                                    } else {
+                                                        ArcadeBtnStyle::Plaque
+                                                    };
+                                                    if arcade_button(ui, label, style, btn_w, 36.0) {
+                                                        sim.selected_weapon = w;
+                                                        action.play_click = true;
+                                                    }
+                                                } else {
+                                                    let cost = w.unlock_cost();
+                                                    let can_afford = sim.progression().gold >= cost;
+                                                    ui.add_enabled_ui(can_afford, |ui| {
+                                                        if arcade_button(
+                                                            ui,
+                                                            &format!("UNLOCK {cost}G"),
+                                                            ArcadeBtnStyle::AmberGold,
+                                                            btn_w,
+                                                            36.0,
+                                                        ) && sim.progression_mut().unlock_weapon(w)
+                                                        {
+                                                            sim.selected_weapon = w;
+                                                            action.play_click = true;
+                                                            action.save_profile = true;
+                                                        }
+                                                    });
                                                 }
                                             });
-                                        }
-                                    });
-                                });
+                                        });
+                                }
+                            });
                         }
                     });
-                }
 
                 ui.add_space(12.0);
                 if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 160.0, 40.0) {
@@ -2856,6 +2858,48 @@ fn draw_playing_hud(
                     ui.add_space(4.0);
                 }
 
+                if sim.merchant_nearby() {
+                    let (m_rect, _) =
+                        ui.allocate_exact_size(EguiVec2::new(540.0, 24.0), Sense::hover());
+                    draw_outlined_text(
+                        ui.painter(),
+                        m_rect.center(),
+                        Align2::CENTER_CENTER,
+                        "[E] MERCHANT SUPPLY (100G)  ·  +45 HP · +50% AMMO · GUARDIAN DEMON",
+                        display_font(15.5),
+                        COLOR_GOLD,
+                        COLOR_INK,
+                        1.6,
+                    );
+                }
+
+                if sim.player().dual_wield_timer > 0.0 || !sim.companions().is_empty() {
+                    let mut badges = Vec::new();
+                    if sim.player().dual_wield_timer > 0.0 {
+                        badges.push(format!("DUAL-WIELD OVERDRIVE {:.1}s", sim.player().dual_wield_timer));
+                    }
+                    if let Some(first_comp) = sim.companions().first() {
+                        badges.push(format!(
+                            "{} x{} ({:.0}s)",
+                            first_comp.kind.display_name().to_uppercase(),
+                            sim.companions().len(),
+                            first_comp.ttl
+                        ));
+                    }
+                    let (b_rect, _) =
+                        ui.allocate_exact_size(EguiVec2::new(480.0, 20.0), Sense::hover());
+                    draw_outlined_text(
+                        ui.painter(),
+                        b_rect.center(),
+                        Align2::CENTER_CENTER,
+                        &badges.join("   ·   "),
+                        hud_font(13.5),
+                        COLOR_XP_CYAN,
+                        COLOR_INK,
+                        1.4,
+                    );
+                }
+
                 let active = sim.weapons().active_slot().clone();
                 let stats = active.effective_stats();
 
@@ -2911,34 +2955,37 @@ fn draw_playing_hud(
                 }
 
                 ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    for (idx, w) in WeaponId::all().into_iter().enumerate() {
-                        let slot = &sim.weapons().slots[idx];
-                        let is_active = sim.weapons().active_index == idx;
-                        let short_name = match w {
-                            WeaponId::Pistol => "1 PISTOL",
-                            WeaponId::Shotgun => "2 SHOT",
-                            WeaponId::AssaultRifle => "3 RIFLE",
-                            WeaponId::Minigun => "4 MINI",
-                            WeaponId::GrenadeLauncher => "5 GREN",
-                            WeaponId::Chainsaw => "6 SAW",
-                        };
-                        let btn_style = if !slot.unlocked {
-                            ArcadeBtnStyle::MutedLocked
-                        } else if is_active {
-                            ArcadeBtnStyle::Crimson
-                        } else {
-                            ArcadeBtnStyle::Plaque
-                        };
-                        ui.add_enabled_ui(slot.unlocked, |ui| {
-                            if arcade_button(ui, short_name, btn_style, 76.0, 32.0)
-                                && sim.weapons_mut().switch_to(idx)
-                            {
-                                action.play_click = true;
-                            }
-                        });
-                    }
-                });
+                let all_weapons = WeaponId::all();
+                for row in all_weapons.chunks(8) {
+                    ui.horizontal(|ui| {
+                        for &w in row {
+                            let idx = w.index();
+                            let slot = &sim.weapons().slots[idx];
+                            let is_active = sim.weapons().active_index == idx;
+                            let btn_label = if idx < 9 {
+                                format!("{} {}", idx + 1, w.short_label())
+                            } else if idx == 9 {
+                                format!("0 {}", w.short_label())
+                            } else {
+                                w.short_label().to_string()
+                            };
+                            let btn_style = if !slot.unlocked {
+                                ArcadeBtnStyle::MutedLocked
+                            } else if is_active {
+                                ArcadeBtnStyle::Crimson
+                            } else {
+                                ArcadeBtnStyle::Plaque
+                            };
+                            ui.add_enabled_ui(slot.unlocked, |ui| {
+                                if arcade_button(ui, &btn_label, btn_style, 72.0, 26.0)
+                                    && sim.weapons_mut().switch_to(idx)
+                                {
+                                    action.play_click = true;
+                                }
+                            });
+                        }
+                    });
+                }
             });
         });
 }
@@ -3023,12 +3070,18 @@ fn draw_tactical_radar(ui: &mut Ui, sim: &GameSimulation) {
 
     for loot in sim.loots() {
         let col = match loot.kind {
-            LootKind::Coin | LootKind::VictoryChest => COLOR_GOLD,
+            LootKind::Coin | LootKind::VictoryChest | LootKind::MegaLoot => COLOR_GOLD,
             LootKind::Medkit | LootKind::Clover => COLOR_CLOVER_GREEN,
             LootKind::AmmoCrate => COLOR_ARMOR_BLUE,
             LootKind::XpGem => COLOR_XP_CYAN,
+            LootKind::SoulBox => Color32::from_rgb(190, 95, 255),
         };
-        let r = if loot.kind == LootKind::VictoryChest { 4.0 } else { 2.2 };
+        let r = match loot.kind {
+            LootKind::VictoryChest => 4.0,
+            LootKind::MegaLoot => 3.5,
+            LootKind::SoulBox => 3.2,
+            _ => 2.2,
+        };
         painter.circle_filled(to_radar(loot.pos), r, col);
     }
 

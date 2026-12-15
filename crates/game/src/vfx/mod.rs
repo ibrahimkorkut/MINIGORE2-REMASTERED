@@ -33,12 +33,14 @@ pub const MESH_VFX_GLOW: &str = "vfx_glow";
 pub const MESH_VFX_SHADOW: &str = "vfx_shadow";
 /// Mesh ID for twin-stick aiming reticle ring on the ground plane.
 pub const MESH_VFX_RETICLE: &str = "vfx_reticle";
+pub const MESH_VFX_MEAT_CHUNKS: &str = "vfx_meat_chunks";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ParticleKind {
     MuzzleSpark,
     Tracer,
     Blood,
+    MeatChunk,
     Fireball,
     Smoke,
     HitSpark,
@@ -156,6 +158,9 @@ impl VfxSystem {
                 }
                 VfxEvent::HeroAbility { pos, radius, color } => {
                     self.spawn_hero_ability_burst(pos, radius, color);
+                }
+                VfxEvent::MeatChunks { pos, count } => {
+                    self.spawn_meat_chunks(pos, count);
                 }
             }
         }
@@ -523,6 +528,41 @@ impl VfxSystem {
         });
     }
 
+    fn spawn_meat_chunks(&mut self, pos: Vec3, count: u32) {
+        let capped = count.clamp(1, 8);
+        for _ in 0..capped {
+            let angle = self.rng.gen_range(0.0..std::f32::consts::TAU);
+            let speed = self.rng.gen_range(3.0..7.5);
+            let vel = Vec3::new(
+                angle.cos() * speed,
+                self.rng.gen_range(3.8..7.2),
+                angle.sin() * speed,
+            );
+            let s = self.rng.gen_range(0.32..0.52);
+            let pitch = self.rng.gen_range(-1.2..1.2);
+            let ttl = self.rng.gen_range(1.1..1.8);
+            Self::push_particle_vec(
+                &mut self.particles,
+                Particle {
+                    kind: ParticleKind::MeatChunk,
+                    mesh_id: MESH_VFX_MEAT_CHUNKS,
+                    pos,
+                    vel,
+                    gravity: -16.0,
+                    drag: 0.7,
+                    yaw: angle,
+                    pitch,
+                    scale_start: Vec3::splat(s),
+                    scale_end: Vec3::splat(s * 0.82),
+                    color: [1.0, 0.96, 0.96, 1.0],
+                    hit_flash: 0.0,
+                    age: 0.0,
+                    ttl,
+                },
+            );
+        }
+    }
+
     /// Advances particles, decals, transient lights, and biome weather motes around `player_pos`.
     pub fn update(&mut self, dt: f32, biome: BiomeId, player_pos: Vec3) {
         let dt = dt.clamp(0.0, 0.1);
@@ -547,6 +587,15 @@ impl VfxSystem {
                 p.vel.x *= 0.4;
                 p.vel.z *= 0.4;
                 p.vel.y = 0.0;
+            } else if p.kind == ParticleKind::MeatChunk {
+                p.yaw += dt * 5.2;
+                p.pitch += dt * 4.1;
+                if p.pos.y < 0.08 {
+                    p.pos.y = 0.08;
+                    p.vel.y = (-p.vel.y * 0.35).max(0.0);
+                    p.vel.x *= 0.55;
+                    p.vel.z *= 0.55;
+                }
             }
         }
         self.particles.retain(|p| p.age < p.ttl);
@@ -858,8 +907,9 @@ impl VfxSystem {
                 }
                 let col = match l.kind {
                     LootKind::Medkit | LootKind::Clover => [0.18, 1.0, 0.35],
-                    LootKind::Coin | LootKind::VictoryChest => [1.0, 0.82, 0.22],
+                    LootKind::Coin | LootKind::VictoryChest | LootKind::MegaLoot => [1.0, 0.82, 0.22],
                     LootKind::AmmoCrate | LootKind::XpGem => [0.25, 0.85, 1.0],
+                    LootKind::SoulBox => [0.72, 0.28, 1.0],
                 };
                 out.push(PointLightGpu::new(l.pos + Vec3::Y * 0.55, 6.8, col, 4.8));
             }

@@ -76,15 +76,17 @@ pub struct BossEntity {
     pub cycle_index: u32,
     pub slow_timer: f32,
     pub slow_mult: f32,
+    pub trail: Vec<Vec3>,
 }
 
 impl BossEntity {
     pub fn new(id: u32, kind: BossKind, pos: Vec3, wave_scale: f32) -> Self {
         let max_hp = kind.base_hp() * wave_scale.max(0.6);
+        let start_pos = Vec3::new(pos.x, 0.0, pos.z);
         Self {
             id,
             kind,
-            pos: Vec3::new(pos.x, 0.0, pos.z),
+            pos: start_pos,
             yaw: 0.0,
             vel: Vec3::ZERO,
             hp: max_hp,
@@ -103,6 +105,7 @@ impl BossEntity {
             cycle_index: 0,
             slow_timer: 0.0,
             slow_mult: 1.0,
+            trail: vec![start_pos],
         }
     }
 
@@ -221,10 +224,13 @@ impl BossEntity {
         let max_z = (arena_half_extents.y - 1.5).max(5.0);
 
         match self.kind {
-            BossKind::LumberjackTitan => {
+            BossKind::LumberjackTitan | BossKind::PorkGiant | BossKind::FurryGiant => {
                 self.update_lumberjack(dt, dist, dir, player_pos, max_x, max_z, false, rage_speed, rage_cd, &mut out);
             }
-            BossKind::FrankensteinMonstrosity => {
+            BossKind::FrankensteinMonstrosity
+            | BossKind::Wormwolf
+            | BossKind::CossackGeneral
+            | BossKind::CossackGiant => {
                 self.update_lumberjack(dt, dist, dir, player_pos, max_x, max_z, true, rage_speed, rage_cd, &mut out);
             }
             BossKind::NecromancerLord => {
@@ -257,10 +263,29 @@ impl BossEntity {
                     &mut out,
                 );
             }
+            BossKind::Metusalem => {
+                self.update_necromancer(
+                    dt,
+                    dist,
+                    dir,
+                    player_pos,
+                    max_x,
+                    max_z,
+                    false,
+                    rage_speed * 1.08,
+                    rage_cd * 0.85,
+                    rng,
+                    &mut out,
+                );
+            }
         }
 
         self.pos.x = self.pos.x.clamp(-max_x, max_x);
         self.pos.z = self.pos.z.clamp(-max_z, max_z);
+        if self.trail.first().map_or(true, |p| p.distance_squared(self.pos) >= 0.75 * 0.75) {
+            self.trail.insert(0, self.pos);
+            self.trail.truncate(16);
+        }
         out
     }
 
@@ -570,5 +595,19 @@ mod tests {
         assert!(saw_orbs, "NecromancerLord should cast AcidOrbVolley");
         assert!(saw_summons, "NecromancerLord should cast SummonMinions");
         assert!(saw_blink, "NecromancerLord should cast BlinkTeleport");
+    }
+
+    #[test]
+    fn all_ten_boss_kinds_instantiate_step_and_take_damage() {
+        let mut rng = StdRng::seed_from_u64(42);
+        let all = BossKind::all();
+        assert_eq!(all.len(), 10);
+        for (i, kind) in all.into_iter().enumerate() {
+            let mut boss = BossEntity::new(i as u32, kind, Vec3::new(12.0, 0.0, 0.0), 1.0);
+            assert!(boss.is_alive());
+            let _ = boss.update(0.05, Vec3::ZERO, true, Vec2::new(35.0, 35.0), &mut rng);
+            let (_, killed, _) = boss.apply_damage(99_999.0, Vec3::X, 1.0);
+            assert!(killed);
+        }
     }
 }

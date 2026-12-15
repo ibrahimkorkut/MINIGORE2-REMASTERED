@@ -23,7 +23,7 @@ fn loads_every_asset_in_manifest_with_rigs_clips_and_lods() {
     let root = repo_root();
     let manifest_path = root.join("assets/asset_manifest.json");
     let manifest = AssetManifest::from_file(&manifest_path).expect("parse asset_manifest.json");
-    assert_eq!(manifest.models.len(), 100, "expected 100 logical models in manifest");
+    assert_eq!(manifest.models.len(), 149, "expected 149 logical models in manifest");
 
     let registry = load_manifest_assets(&root, &manifest_path).expect("load_manifest_assets");
     for entry in &manifest.models {
@@ -84,7 +84,8 @@ fn full_campaign_simulation_all_biomes_weapons_enemies_and_save_roundtrip() {
         assert_eq!(sim.screen, GameScreen::Playing);
         assert_eq!(sim.active_scene().biome.id, biome);
 
-        // Verify all 6 weapon slots switch cleanly and fire/tick without panic.
+        // Verify all 15 weapon slots switch cleanly and fire/tick without panic.
+        assert_eq!(WeaponId::all().len(), 15);
         for weapon in WeaponId::all() {
             sim.weapons_mut().slots[weapon.index()].unlocked = true;
             assert!(sim.weapons_mut().switch_to_weapon(weapon));
@@ -101,7 +102,9 @@ fn full_campaign_simulation_all_biomes_weapons_enemies_and_save_roundtrip() {
         }
     }
 
-    // Spawn all 8 zombie classes and 2 bosses and step combat.
+    // Spawn all 31 zombie classes and 10 bosses and step combat.
+    assert_eq!(ZombieKind::all().len(), 31);
+    assert_eq!(BossKind::all().len(), 10);
     sim.start_new_run(BiomeId::BossArena, CharacterId::JohnHero, WeaponId::GrenadeLauncher);
     for (idx, kind) in ZombieKind::all().iter().enumerate() {
         let z = ZombieEntity::new(
@@ -115,15 +118,15 @@ fn full_campaign_simulation_all_biomes_weapons_enemies_and_save_roundtrip() {
         sim.zombies_mut().push(z);
     }
 
-    let mut boss = BossEntity::new(20_000, BossKind::LumberjackTitan, Vec3::new(0.0, 0.0, 12.0), 1.0);
-    boss.hp = 10.0;
-    assert_eq!(boss.kind, BossKind::LumberjackTitan);
-    let necro = BossEntity::new(20_001, BossKind::NecromancerLord, Vec3::new(8.0, 0.0, 12.0), 1.0);
-    assert_eq!(necro.kind, BossKind::NecromancerLord);
-    let frank = BossEntity::new(20_002, BossKind::FrankensteinMonstrosity, Vec3::new(-8.0, 0.0, 12.0), 1.0);
-    assert_eq!(frank.kind, BossKind::FrankensteinMonstrosity);
-    let winter = BossEntity::new(20_003, BossKind::WinterGeneral, Vec3::new(0.0, 0.0, -12.0), 1.0);
-    assert_eq!(winter.kind, BossKind::WinterGeneral);
+    for (bi, bkind) in BossKind::all().iter().enumerate() {
+        let b = BossEntity::new(
+            20_000 + bi as u32,
+            *bkind,
+            Vec3::new(((bi as f32) - 4.5) * 3.0, 0.0, 12.0),
+            1.0,
+        );
+        assert_eq!(b.kind, *bkind);
+    }
 
     for _ in 0..20 {
         sim.step(

@@ -563,11 +563,45 @@ impl WaveDirector {
     }
 
     pub fn biome_boss_kind(&self) -> BossKind {
+        let wave_slot = self.wave_number / 3;
         match self.biome {
+            BiomeId::BossArena => BossKind::Metusalem,
+            BiomeId::Graveyard => {
+                if wave_slot % 2 == 1 {
+                    BossKind::Wormwolf
+                } else {
+                    BossKind::NecromancerLord
+                }
+            }
+            BiomeId::DarkForest => {
+                if wave_slot % 2 == 1 {
+                    BossKind::NecromancerLord
+                } else {
+                    BossKind::Wormwolf
+                }
+            }
             BiomeId::SnowyWilderness => BossKind::WinterGeneral,
-            BiomeId::AbandonedVillage | BiomeId::Desert => BossKind::FrankensteinMonstrosity,
-            BiomeId::Graveyard | BiomeId::DarkForest | BiomeId::BossArena => BossKind::NecromancerLord,
-            _ => BossKind::LumberjackTitan,
+            BiomeId::Desert => {
+                if wave_slot % 2 == 1 {
+                    BossKind::CossackGeneral
+                } else {
+                    BossKind::CossackGiant
+                }
+            }
+            BiomeId::AbandonedVillage => {
+                if wave_slot % 2 == 1 {
+                    BossKind::FrankensteinMonstrosity
+                } else {
+                    BossKind::PorkGiant
+                }
+            }
+            BiomeId::Forest => {
+                if wave_slot % 2 == 1 {
+                    BossKind::LumberjackTitan
+                } else {
+                    BossKind::FurryGiant
+                }
+            }
         }
     }
 
@@ -643,83 +677,118 @@ impl WaveDirector {
         match self.biome {
             BiomeId::SnowyWilderness => match self.wave_number {
                 1 => match roll {
-                    0..=32 => ZombieKind::Penguin,
-                    33..=58 => ZombieKind::FurryImp,
-                    59..=82 => ZombieKind::ZombieMoose,
-                    _ => ZombieKind::BunnyBeast,
+                    0..=26 => ZombieKind::Penguin,
+                    27..=50 => ZombieKind::ZombieElf,
+                    51..=72 => ZombieKind::FurryImp,
+                    73..=88 => ZombieKind::ZombieMoose,
+                    _ => ZombieKind::SheepSmall,
                 },
                 2 => match roll {
-                    0..=26 => ZombieKind::Penguin,
-                    27..=48 => ZombieKind::ZombieMoose,
-                    49..=66 => ZombieKind::FurryImp,
-                    67..=82 => ZombieKind::PorkDruid,
+                    0..=22 => ZombieKind::Penguin,
+                    23..=42 => ZombieKind::ZombieElf,
+                    43..=60 => ZombieKind::ZombieMoose,
+                    61..=76 => ZombieKind::FurryImp,
+                    77..=88 => ZombieKind::PorkDruid,
                     _ => ZombieKind::BunnyBeast,
                 },
                 _ => match roll {
-                    0..=20 => ZombieKind::Penguin,
-                    21..=36 => ZombieKind::ZombieMoose,
-                    37..=52 => ZombieKind::FurryImp,
-                    53..=66 => ZombieKind::BunnyBeast,
-                    67..=78 => ZombieKind::Armored,
-                    79..=90 => ZombieKind::PorkGuard,
+                    0..=18 => ZombieKind::Penguin,
+                    19..=34 => ZombieKind::ZombieElf,
+                    35..=48 => ZombieKind::ZombieMoose,
+                    49..=62 => ZombieKind::FurryImp,
+                    63..=74 => ZombieKind::BunnyBeast,
+                    75..=84 => ZombieKind::Armored,
+                    85..=93 => ZombieKind::PorkGuard,
                     _ => ZombieKind::Giant,
                 },
             },
             BiomeId::Graveyard | BiomeId::DarkForest => match self.wave_number {
                 1 => match roll {
-                    0..=26 => ZombieKind::Basic,
-                    27..=48 => ZombieKind::FurryImp,
-                    49..=70 => ZombieKind::ChefMinion,
-                    71..=86 => ZombieKind::PorkDruid,
+                    0..=20 => ZombieKind::Basic,
+                    21..=36 => ZombieKind::ZombieBlind,
+                    37..=52 => ZombieKind::Domovoi,
+                    53..=68 => ZombieKind::Vulture,
+                    69..=84 => ZombieKind::ZombieJester,
                     _ => ZombieKind::GrimReaper,
                 },
                 2 => match roll {
-                    0..=20 => ZombieKind::Basic,
-                    21..=38 => ZombieKind::FurryImp,
-                    39..=54 => ZombieKind::PorkDruid,
-                    55..=70 => ZombieKind::PorkGuard,
-                    71..=84 => ZombieKind::ChefMinion,
+                    0..=16 => ZombieKind::Basic,
+                    17..=30 => ZombieKind::ZombieGrandpa,
+                    31..=44 => ZombieKind::ZombieGrandma,
+                    45..=58 => ZombieKind::ZombieJester,
+                    59..=72 => ZombieKind::Domovoi,
+                    73..=84 => ZombieKind::PorkDruid,
                     85..=93 => ZombieKind::Explosive,
                     _ => ZombieKind::GrimReaper,
                 },
                 _ => match roll {
-                    0..=16 => ZombieKind::GrimReaper,
-                    17..=32 => ZombieKind::FurryImp,
-                    33..=46 => ZombieKind::PorkDruid,
-                    47..=60 => ZombieKind::ChefMinion,
-                    61..=74 => ZombieKind::PorkGuard,
-                    75..=86 => ZombieKind::Elite,
+                    0..=14 => ZombieKind::GrimReaper,
+                    15..=28 => ZombieKind::ZombieJester,
+                    29..=42 => ZombieKind::ZombieGrandpa,
+                    43..=54 => ZombieKind::ZombieGrandma,
+                    55..=66 => ZombieKind::Vulture,
+                    67..=78 => ZombieKind::ZombieBlind,
+                    79..=89 => ZombieKind::Elite,
                     _ => ZombieKind::BunnyBeast,
+                },
+            },
+            BiomeId::Desert | BiomeId::AbandonedVillage => match self.wave_number {
+                1 => match roll {
+                    0..=18 => ZombieKind::Basic,
+                    19..=34 => ZombieKind::Alligator,
+                    35..=50 => ZombieKind::Vulture,
+                    51..=66 => ZombieKind::Greedy,
+                    67..=82 => ZombieKind::ChefMinion,
+                    _ => ZombieKind::PorkGuard,
+                },
+                2 => match roll {
+                    0..=16 => ZombieKind::Alligator,
+                    17..=32 => ZombieKind::Greedy,
+                    33..=48 => ZombieKind::EvilGuard,
+                    49..=64 => ZombieKind::ZombieJenny,
+                    65..=78 => ZombieKind::ZombieJerry,
+                    79..=90 => ZombieKind::PorkDruid,
+                    _ => ZombieKind::Ranged,
+                },
+                _ => match roll {
+                    0..=15 => ZombieKind::EvilGuard,
+                    16..=30 => ZombieKind::Alligator,
+                    31..=45 => ZombieKind::Greedy,
+                    46..=60 => ZombieKind::ZombieJenny,
+                    61..=75 => ZombieKind::ZombieJerry,
+                    76..=88 => ZombieKind::Armored,
+                    _ => ZombieKind::Giant,
                 },
             },
             _ => match self.wave_number {
                 1 => match roll {
-                    0..=26 => ZombieKind::Basic,
-                    27..=44 => ZombieKind::ChefMinion,
-                    45..=62 => ZombieKind::PorkGuard,
-                    63..=78 => ZombieKind::FurryImp,
-                    79..=90 => ZombieKind::ZombieMoose,
-                    _ => ZombieKind::Fast,
+                    0..=18 => ZombieKind::Basic,
+                    19..=32 => ZombieKind::Fast,
+                    33..=46 => ZombieKind::SheepSmall,
+                    47..=60 => ZombieKind::ChefMinion,
+                    61..=74 => ZombieKind::PorkGuard,
+                    75..=88 => ZombieKind::FurryImp,
+                    _ => ZombieKind::ZombieZombieville,
                 },
                 2 => match roll {
-                    0..=18 => ZombieKind::Basic,
-                    19..=34 => ZombieKind::ChefMinion,
-                    35..=50 => ZombieKind::PorkGuard,
-                    51..=66 => ZombieKind::PorkDruid,
-                    67..=80 => ZombieKind::ZombieMoose,
-                    81..=90 => ZombieKind::FurryImp,
-                    _ => ZombieKind::Explosive,
+                    0..=14 => ZombieKind::Basic,
+                    15..=28 => ZombieKind::Heavy,
+                    29..=42 => ZombieKind::Ranged,
+                    43..=56 => ZombieKind::ZombieEnviroBear,
+                    57..=70 => ZombieKind::ZombieZombieville,
+                    71..=84 => ZombieKind::ZombieMoose,
+                    95..=99 => ZombieKind::Explosive,
+                    _ => ZombieKind::PorkDruid,
                 },
                 _ => match roll {
-                    0..=14 => ZombieKind::Basic,
-                    15..=26 => ZombieKind::ChefMinion,
-                    27..=38 => ZombieKind::PorkGuard,
-                    39..=50 => ZombieKind::PorkDruid,
-                    51..=62 => ZombieKind::ZombieMoose,
-                    63..=72 => ZombieKind::FurryImp,
-                    73..=80 => ZombieKind::Penguin,
-                    81..=88 => ZombieKind::GrimReaper,
-                    89..=95 => ZombieKind::BunnyBeast,
+                    0..=12 => ZombieKind::Basic,
+                    13..=24 => ZombieKind::Heavy,
+                    25..=36 => ZombieKind::ZombieEnviroBear,
+                    37..=48 => ZombieKind::ZombieZombieville,
+                    49..=60 => ZombieKind::Alligator,
+                    61..=72 => ZombieKind::SheepSmall,
+                    73..=82 => ZombieKind::GrimReaper,
+                    83..=92 => ZombieKind::Elite,
                     _ => ZombieKind::Giant,
                 },
             },
@@ -734,8 +803,10 @@ mod tests {
     use rand::rngs::StdRng;
 
     #[test]
-    fn all_eight_zombie_classes_instantiate_and_take_damage() {
-        for (i, kind) in ZombieKind::all().into_iter().enumerate() {
+    fn all_thirtyone_zombie_classes_instantiate_and_take_damage() {
+        let all = ZombieKind::all();
+        assert_eq!(all.len(), 31);
+        for (i, kind) in all.into_iter().enumerate() {
             let mut z = ZombieEntity::new(i as u32, kind, Vec3::new(5.0, 0.0, 0.0), 1.0, 1.0, 1.0);
             assert!(z.is_alive());
             assert_eq!(z.kind.mesh_id(), kind.mesh_id());

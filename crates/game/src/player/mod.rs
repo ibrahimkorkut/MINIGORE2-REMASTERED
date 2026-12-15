@@ -49,6 +49,7 @@ pub struct PlayerState {
     pub rage_active_timer: f32,
     pub ability_cooldown: f32,
     pub ability_active_timer: f32,
+    pub dual_wield_timer: f32,
     pub downed: bool,
     pub downed_timer: f32,
     pub revive_progress: f32,
@@ -86,6 +87,7 @@ impl PlayerState {
             rage_active_timer: 0.0,
             ability_cooldown: 0.0,
             ability_active_timer: 0.0,
+            dual_wield_timer: 0.0,
             downed: false,
             downed_timer: 0.0,
             revive_progress: 0.0,
@@ -353,6 +355,7 @@ impl PlayerState {
         self.rage_active_timer = (self.rage_active_timer - dt).max(0.0);
         self.ability_cooldown = (self.ability_cooldown - dt).max(0.0);
         self.ability_active_timer = (self.ability_active_timer - dt).max(0.0);
+        self.dual_wield_timer = (self.dual_wield_timer - dt).max(0.0);
 
         let armor_regen = self.character.armor_regen_per_sec();
         if armor_regen > 0.0 && self.max_armor > 0.0 && self.armor < self.max_armor {

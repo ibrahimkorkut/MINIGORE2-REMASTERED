@@ -735,10 +735,19 @@ pub struct WeaponBaseStats {
 pub enum WeaponId {
     Pistol,
     Shotgun,
+    SuperShotgun,
     AssaultRifle,
     Minigun,
     GrenadeLauncher,
+    SheepLauncher,
+    PenguinPistol,
+    BombToss,
     Chainsaw,
+    Axe,
+    AxeSilver,
+    Hammer,
+    Sabre,
+    Sword,
 }
 
 impl Default for WeaponId {
@@ -748,14 +757,25 @@ impl Default for WeaponId {
 }
 
 impl WeaponId {
-    pub const fn all() -> [WeaponId; 6] {
+    pub const COUNT: usize = 15;
+
+    pub const fn all() -> [WeaponId; Self::COUNT] {
         [
             WeaponId::Pistol,
             WeaponId::Shotgun,
+            WeaponId::SuperShotgun,
             WeaponId::AssaultRifle,
             WeaponId::Minigun,
             WeaponId::GrenadeLauncher,
+            WeaponId::SheepLauncher,
+            WeaponId::PenguinPistol,
+            WeaponId::BombToss,
             WeaponId::Chainsaw,
+            WeaponId::Axe,
+            WeaponId::AxeSilver,
+            WeaponId::Hammer,
+            WeaponId::Sabre,
+            WeaponId::Sword,
         ]
     }
 
@@ -763,10 +783,52 @@ impl WeaponId {
         match self {
             WeaponId::Pistol => "weapon_pistol",
             WeaponId::Shotgun => "weapon_shotgun",
+            WeaponId::SuperShotgun => "weapon_super_shotgun",
             WeaponId::AssaultRifle => "weapon_assault_rifle",
             WeaponId::Minigun => "weapon_minigun",
             WeaponId::GrenadeLauncher => "weapon_grenade_launcher",
+            WeaponId::SheepLauncher => "weapon_sheep_launcher",
+            WeaponId::PenguinPistol => "weapon_penguin_pistol",
+            WeaponId::BombToss => "weapon_bomb",
             WeaponId::Chainsaw => "weapon_chainsaw",
+            WeaponId::Axe => "weapon_axe",
+            WeaponId::AxeSilver => "weapon_axe_silver",
+            WeaponId::Hammer => "weapon_hammer",
+            WeaponId::Sabre => "weapon_sabre",
+            WeaponId::Sword => "weapon_sword",
+        }
+    }
+
+    pub const fn dw_mesh_id(self) -> Option<&'static str> {
+        match self {
+            WeaponId::Shotgun => Some("weapon_dw_shotgun"),
+            WeaponId::SuperShotgun => Some("weapon_dw_super_shotgun"),
+            WeaponId::AssaultRifle => Some("weapon_dw_m60"),
+            WeaponId::Minigun => Some("weapon_dw_minigun"),
+            WeaponId::GrenadeLauncher => Some("weapon_dw_grenade_launcher"),
+            WeaponId::SheepLauncher => Some("weapon_dw_sheep_launcher"),
+            WeaponId::PenguinPistol => Some("weapon_dw_machine_gun"),
+            _ => None,
+        }
+    }
+
+    pub const fn thumb_file(self) -> &'static str {
+        match self {
+            WeaponId::Pistol => "weapon_pistol.png",
+            WeaponId::Shotgun => "weapon_shotgun.png",
+            WeaponId::SuperShotgun => "weapon_super_shotgun.png",
+            WeaponId::AssaultRifle => "weapon_assault_rifle.png",
+            WeaponId::Minigun => "weapon_minigun.png",
+            WeaponId::GrenadeLauncher => "weapon_grenade_launcher.png",
+            WeaponId::SheepLauncher => "weapon_sheep_launcher.png",
+            WeaponId::PenguinPistol => "weapon_penguin_pistol.png",
+            WeaponId::BombToss => "weapon_bomb.png",
+            WeaponId::Chainsaw => "weapon_chainsaw.png",
+            WeaponId::Axe => "weapon_axe.png",
+            WeaponId::AxeSilver => "weapon_axe_silver.png",
+            WeaponId::Hammer => "weapon_hammer.png",
+            WeaponId::Sabre => "weapon_sabre.png",
+            WeaponId::Sword => "weapon_sword.png",
         }
     }
 
@@ -774,21 +836,71 @@ impl WeaponId {
         match self {
             WeaponId::Pistol => "Dual Pistol",
             WeaponId::Shotgun => "Pump Shotgun",
+            WeaponId::SuperShotgun => "Super Shotgun",
             WeaponId::AssaultRifle => "Assault Rifle",
             WeaponId::Minigun => "Vulcan Minigun",
             WeaponId::GrenadeLauncher => "Grenade Launcher",
+            WeaponId::SheepLauncher => "Sheep Launcher",
+            WeaponId::PenguinPistol => "Penguin Pistol",
+            WeaponId::BombToss => "Cossack Bomb",
             WeaponId::Chainsaw => "Ripper Chainsaw",
+            WeaponId::Axe => "Timber Axe",
+            WeaponId::AxeSilver => "Silver Cleaver",
+            WeaponId::Hammer => "War Hammer",
+            WeaponId::Sabre => "Cossack Sabre",
+            WeaponId::Sword => "Paladin Sword",
         }
+    }
+
+    pub const fn short_label(self) -> &'static str {
+        match self {
+            WeaponId::Pistol => "PISTOL",
+            WeaponId::Shotgun => "SHOT",
+            WeaponId::SuperShotgun => "SUPER",
+            WeaponId::AssaultRifle => "RIFLE",
+            WeaponId::Minigun => "MINI",
+            WeaponId::GrenadeLauncher => "GREN",
+            WeaponId::SheepLauncher => "SHEEP",
+            WeaponId::PenguinPistol => "PENGU",
+            WeaponId::BombToss => "BOMB",
+            WeaponId::Chainsaw => "SAW",
+            WeaponId::Axe => "AXE",
+            WeaponId::AxeSilver => "S.AXE",
+            WeaponId::Hammer => "HAMMR",
+            WeaponId::Sabre => "SABRE",
+            WeaponId::Sword => "SWORD",
+        }
+    }
+
+    pub const fn is_melee(self) -> bool {
+        matches!(
+            self,
+            WeaponId::Chainsaw
+                | WeaponId::Axe
+                | WeaponId::AxeSilver
+                | WeaponId::Hammer
+                | WeaponId::Sabre
+                | WeaponId::Sword
+        )
     }
 
     pub const fn index(self) -> usize {
         match self {
             WeaponId::Pistol => 0,
             WeaponId::Shotgun => 1,
-            WeaponId::AssaultRifle => 2,
-            WeaponId::Minigun => 3,
-            WeaponId::GrenadeLauncher => 4,
-            WeaponId::Chainsaw => 5,
+            WeaponId::SuperShotgun => 2,
+            WeaponId::AssaultRifle => 3,
+            WeaponId::Minigun => 4,
+            WeaponId::GrenadeLauncher => 5,
+            WeaponId::SheepLauncher => 6,
+            WeaponId::PenguinPistol => 7,
+            WeaponId::BombToss => 8,
+            WeaponId::Chainsaw => 9,
+            WeaponId::Axe => 10,
+            WeaponId::AxeSilver => 11,
+            WeaponId::Hammer => 12,
+            WeaponId::Sabre => 13,
+            WeaponId::Sword => 14,
         }
     }
 
@@ -796,10 +908,19 @@ impl WeaponId {
         match idx {
             0 => Some(WeaponId::Pistol),
             1 => Some(WeaponId::Shotgun),
-            2 => Some(WeaponId::AssaultRifle),
-            3 => Some(WeaponId::Minigun),
-            4 => Some(WeaponId::GrenadeLauncher),
-            5 => Some(WeaponId::Chainsaw),
+            2 => Some(WeaponId::SuperShotgun),
+            3 => Some(WeaponId::AssaultRifle),
+            4 => Some(WeaponId::Minigun),
+            5 => Some(WeaponId::GrenadeLauncher),
+            6 => Some(WeaponId::SheepLauncher),
+            7 => Some(WeaponId::PenguinPistol),
+            8 => Some(WeaponId::BombToss),
+            9 => Some(WeaponId::Chainsaw),
+            10 => Some(WeaponId::Axe),
+            11 => Some(WeaponId::AxeSilver),
+            12 => Some(WeaponId::Hammer),
+            13 => Some(WeaponId::Sabre),
+            14 => Some(WeaponId::Sword),
             _ => None,
         }
     }
@@ -809,9 +930,18 @@ impl WeaponId {
             WeaponId::Pistol => 0,
             WeaponId::Shotgun => 0,
             WeaponId::AssaultRifle => 250,
-            WeaponId::Minigun => 600,
-            WeaponId::GrenadeLauncher => 800,
+            WeaponId::Axe => 300,
+            WeaponId::PenguinPistol => 400,
             WeaponId::Chainsaw => 500,
+            WeaponId::Sabre => 550,
+            WeaponId::Minigun => 600,
+            WeaponId::SuperShotgun => 650,
+            WeaponId::Hammer => 700,
+            WeaponId::BombToss => 750,
+            WeaponId::GrenadeLauncher => 800,
+            WeaponId::Sword => 850,
+            WeaponId::AxeSilver => 950,
+            WeaponId::SheepLauncher => 1100,
         }
     }
 
@@ -850,6 +980,23 @@ impl WeaponId {
                 is_melee: false,
                 muzzle_color: [1.0, 0.65, 0.20],
                 tracer_color: [1.0, 0.72, 0.28],
+            },
+            WeaponId::SuperShotgun => WeaponBaseStats {
+                damage: 21.0,
+                fire_interval: 0.86,
+                mag_size: 6,
+                max_reserve: 42,
+                infinite_reserve: false,
+                reload_time: 1.75,
+                spread_rad: 0.32,
+                pellets: 10,
+                projectile_speed: 36.0,
+                range: 17.0,
+                knockback: 7.5,
+                explosion_radius: 0.0,
+                is_melee: false,
+                muzzle_color: [1.0, 0.52, 0.16],
+                tracer_color: [1.0, 0.62, 0.20],
             },
             WeaponId::AssaultRifle => WeaponBaseStats {
                 damage: 24.0,
@@ -902,6 +1049,57 @@ impl WeaponId {
                 muzzle_color: [1.0, 0.45, 0.12],
                 tracer_color: [1.0, 0.50, 0.15],
             },
+            WeaponId::SheepLauncher => WeaponBaseStats {
+                damage: 165.0,
+                fire_interval: 0.92,
+                mag_size: 5,
+                max_reserve: 30,
+                infinite_reserve: false,
+                reload_time: 1.8,
+                spread_rad: 0.04,
+                pellets: 1,
+                projectile_speed: 17.5,
+                range: 30.0,
+                knockback: 12.0,
+                explosion_radius: 5.4,
+                is_melee: false,
+                muzzle_color: [1.0, 0.92, 0.82],
+                tracer_color: [1.0, 0.95, 0.88],
+            },
+            WeaponId::PenguinPistol => WeaponBaseStats {
+                damage: 30.0,
+                fire_interval: 0.17,
+                mag_size: 18,
+                max_reserve: 160,
+                infinite_reserve: false,
+                reload_time: 1.05,
+                spread_rad: 0.03,
+                pellets: 1,
+                projectile_speed: 40.0,
+                range: 32.0,
+                knockback: 3.2,
+                explosion_radius: 0.0,
+                is_melee: false,
+                muzzle_color: [0.40, 0.90, 1.0],
+                tracer_color: [0.55, 0.95, 1.0],
+            },
+            WeaponId::BombToss => WeaponBaseStats {
+                damage: 120.0,
+                fire_interval: 0.72,
+                mag_size: 8,
+                max_reserve: 40,
+                infinite_reserve: false,
+                reload_time: 1.4,
+                spread_rad: 0.06,
+                pellets: 1,
+                projectile_speed: 16.5,
+                range: 24.0,
+                knockback: 9.5,
+                explosion_radius: 4.5,
+                is_melee: false,
+                muzzle_color: [1.0, 0.42, 0.15],
+                tracer_color: [1.0, 0.35, 0.10],
+            },
             WeaponId::Chainsaw => WeaponBaseStats {
                 damage: 34.0,
                 fire_interval: 0.09,
@@ -912,18 +1110,103 @@ impl WeaponId {
                 spread_rad: 0.62,
                 pellets: 1,
                 projectile_speed: 0.0,
-                range: 1.35,
+                range: 1.55,
                 knockback: 4.2,
                 explosion_radius: 0.0,
                 is_melee: true,
                 muzzle_color: [1.0, 0.30, 0.20],
                 tracer_color: [1.0, 0.40, 0.25],
             },
+            WeaponId::Axe => WeaponBaseStats {
+                damage: 78.0,
+                fire_interval: 0.36,
+                mag_size: 100,
+                max_reserve: 100,
+                infinite_reserve: true,
+                reload_time: 0.5,
+                spread_rad: 1.25,
+                pellets: 1,
+                projectile_speed: 0.0,
+                range: 2.35,
+                knockback: 8.5,
+                explosion_radius: 0.0,
+                is_melee: true,
+                muzzle_color: [0.95, 0.85, 0.70],
+                tracer_color: [0.95, 0.85, 0.70],
+            },
+            WeaponId::AxeSilver => WeaponBaseStats {
+                damage: 96.0,
+                fire_interval: 0.32,
+                mag_size: 100,
+                max_reserve: 100,
+                infinite_reserve: true,
+                reload_time: 0.5,
+                spread_rad: 1.40,
+                pellets: 1,
+                projectile_speed: 0.0,
+                range: 2.55,
+                knockback: 9.2,
+                explosion_radius: 0.0,
+                is_melee: true,
+                muzzle_color: [0.85, 0.95, 1.0],
+                tracer_color: [0.85, 0.95, 1.0],
+            },
+            WeaponId::Hammer => WeaponBaseStats {
+                damage: 112.0,
+                fire_interval: 0.48,
+                mag_size: 100,
+                max_reserve: 100,
+                infinite_reserve: true,
+                reload_time: 0.5,
+                spread_rad: 1.90,
+                pellets: 1,
+                projectile_speed: 0.0,
+                range: 2.65,
+                knockback: 14.0,
+                explosion_radius: 0.0,
+                is_melee: true,
+                muzzle_color: [1.0, 0.78, 0.28],
+                tracer_color: [1.0, 0.78, 0.28],
+            },
+            WeaponId::Sabre => WeaponBaseStats {
+                damage: 58.0,
+                fire_interval: 0.22,
+                mag_size: 100,
+                max_reserve: 100,
+                infinite_reserve: true,
+                reload_time: 0.5,
+                spread_rad: 1.15,
+                pellets: 1,
+                projectile_speed: 0.0,
+                range: 2.30,
+                knockback: 5.5,
+                explosion_radius: 0.0,
+                is_melee: true,
+                muzzle_color: [0.92, 0.96, 1.0],
+                tracer_color: [0.92, 0.96, 1.0],
+            },
+            WeaponId::Sword => WeaponBaseStats {
+                damage: 84.0,
+                fire_interval: 0.28,
+                mag_size: 100,
+                max_reserve: 100,
+                infinite_reserve: true,
+                reload_time: 0.5,
+                spread_rad: 1.50,
+                pellets: 1,
+                projectile_speed: 0.0,
+                range: 2.65,
+                knockback: 7.2,
+                explosion_radius: 0.0,
+                is_melee: true,
+                muzzle_color: [1.0, 0.92, 0.48],
+                tracer_color: [1.0, 0.92, 0.48],
+            },
         }
     }
 }
 
-/// All 16 standard & Giant Bomb enemy classes mapped to GLB assets in `assets/asset_manifest.json`.
+/// All 31 standard & themed enemy classes mapped to GLB assets in `assets/asset_manifest.json`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ZombieKind {
     Basic,
@@ -942,10 +1225,25 @@ pub enum ZombieKind {
     Penguin,
     BunnyBeast,
     GrimReaper,
+    Alligator,
+    Vulture,
+    SheepSmall,
+    Domovoi,
+    Greedy,
+    EvilGuard,
+    ZombieBlind,
+    ZombieElf,
+    ZombieJester,
+    ZombieGrandpa,
+    ZombieGrandma,
+    ZombieJenny,
+    ZombieJerry,
+    ZombieEnviroBear,
+    ZombieZombieville,
 }
 
 impl ZombieKind {
-    pub const fn all() -> [ZombieKind; 16] {
+    pub const fn all() -> [ZombieKind; 31] {
         [
             ZombieKind::Basic,
             ZombieKind::Fast,
@@ -963,6 +1261,21 @@ impl ZombieKind {
             ZombieKind::Penguin,
             ZombieKind::BunnyBeast,
             ZombieKind::GrimReaper,
+            ZombieKind::Alligator,
+            ZombieKind::Vulture,
+            ZombieKind::SheepSmall,
+            ZombieKind::Domovoi,
+            ZombieKind::Greedy,
+            ZombieKind::EvilGuard,
+            ZombieKind::ZombieBlind,
+            ZombieKind::ZombieElf,
+            ZombieKind::ZombieJester,
+            ZombieKind::ZombieGrandpa,
+            ZombieKind::ZombieGrandma,
+            ZombieKind::ZombieJenny,
+            ZombieKind::ZombieJerry,
+            ZombieKind::ZombieEnviroBear,
+            ZombieKind::ZombieZombieville,
         ]
     }
 
@@ -984,6 +1297,57 @@ impl ZombieKind {
             ZombieKind::Penguin => "zombie_penguin",
             ZombieKind::BunnyBeast => "zombie_bunny_beast",
             ZombieKind::GrimReaper => "zombie_grim_reaper",
+            ZombieKind::Alligator => "zombie_alligator",
+            ZombieKind::Vulture => "zombie_vulture",
+            ZombieKind::SheepSmall => "zombie_sheep_small",
+            ZombieKind::Domovoi => "zombie_domovoi",
+            ZombieKind::Greedy => "zombie_greedy",
+            ZombieKind::EvilGuard => "zombie_evil_guard",
+            ZombieKind::ZombieBlind => "zombie_blind",
+            ZombieKind::ZombieElf => "zombie_elf",
+            ZombieKind::ZombieJester => "zombie_jester",
+            ZombieKind::ZombieGrandpa => "zombie_grandpa",
+            ZombieKind::ZombieGrandma => "zombie_grandma",
+            ZombieKind::ZombieJenny => "zombie_jenny",
+            ZombieKind::ZombieJerry => "zombie_jerry",
+            ZombieKind::ZombieEnviroBear => "zombie_envirobear",
+            ZombieKind::ZombieZombieville => "zombie_zombieville",
+        }
+    }
+
+    pub const fn lod1_mesh_id(self) -> &'static str {
+        match self {
+            ZombieKind::Basic => "zombie_basic_lod1",
+            ZombieKind::Fast => "zombie_fast_lod1",
+            ZombieKind::Heavy => "zombie_heavy_lod1",
+            ZombieKind::Ranged => "zombie_ranged_lod1",
+            ZombieKind::Explosive => "zombie_explosive_lod1",
+            ZombieKind::Armored => "zombie_armored_lod1",
+            ZombieKind::Elite => "zombie_elite_lod1",
+            ZombieKind::Giant => "zombie_giant_lod1",
+            ZombieKind::ChefMinion => "zombie_chef_minion_lod1",
+            ZombieKind::PorkGuard => "zombie_pork_guard_lod1",
+            ZombieKind::PorkDruid => "zombie_pork_druid_lod1",
+            ZombieKind::ZombieMoose => "zombie_moose_lod1",
+            ZombieKind::FurryImp => "zombie_furry_imp_lod1",
+            ZombieKind::Penguin => "zombie_penguin_lod1",
+            ZombieKind::BunnyBeast => "zombie_bunny_beast_lod1",
+            ZombieKind::GrimReaper => "zombie_grim_reaper_lod1",
+            ZombieKind::Alligator => "zombie_alligator_lod1",
+            ZombieKind::Vulture => "zombie_vulture_lod1",
+            ZombieKind::SheepSmall => "zombie_sheep_small_lod1",
+            ZombieKind::Domovoi => "zombie_domovoi_lod1",
+            ZombieKind::Greedy => "zombie_greedy_lod1",
+            ZombieKind::EvilGuard => "zombie_evil_guard_lod1",
+            ZombieKind::ZombieBlind => "zombie_blind_lod1",
+            ZombieKind::ZombieElf => "zombie_elf_lod1",
+            ZombieKind::ZombieJester => "zombie_jester_lod1",
+            ZombieKind::ZombieGrandpa => "zombie_grandpa_lod1",
+            ZombieKind::ZombieGrandma => "zombie_grandma_lod1",
+            ZombieKind::ZombieJenny => "zombie_jenny_lod1",
+            ZombieKind::ZombieJerry => "zombie_jerry_lod1",
+            ZombieKind::ZombieEnviroBear => "zombie_envirobear_lod1",
+            ZombieKind::ZombieZombieville => "zombie_zombieville_lod1",
         }
     }
 
@@ -1005,6 +1369,21 @@ impl ZombieKind {
             ZombieKind::Penguin => "Zombie Penguin",
             ZombieKind::BunnyBeast => "Bunny Beast",
             ZombieKind::GrimReaper => "Grim Reaper",
+            ZombieKind::Alligator => "Swamp Alligator",
+            ZombieKind::Vulture => "Carrion Vulture",
+            ZombieKind::SheepSmall => "Feral Sheep",
+            ZombieKind::Domovoi => "Domovoi Imp",
+            ZombieKind::Greedy => "Greedy Goblin",
+            ZombieKind::EvilGuard => "Evil Guard",
+            ZombieKind::ZombieBlind => "Blind Walker",
+            ZombieKind::ZombieElf => "Undead Elf",
+            ZombieKind::ZombieJester => "Cursed Jester",
+            ZombieKind::ZombieGrandpa => "Zombie Grandpa",
+            ZombieKind::ZombieGrandma => "Zombie Grandma",
+            ZombieKind::ZombieJenny => "Zombie Jenny",
+            ZombieKind::ZombieJerry => "Zombie Jerry",
+            ZombieKind::ZombieEnviroBear => "Undead Bear",
+            ZombieKind::ZombieZombieville => "Zombieville Mob",
         }
     }
 
@@ -1026,6 +1405,21 @@ impl ZombieKind {
             ZombieKind::Penguin => 44.0,
             ZombieKind::BunnyBeast => 290.0,
             ZombieKind::GrimReaper => 210.0,
+            ZombieKind::Alligator => 95.0,
+            ZombieKind::Vulture => 42.0,
+            ZombieKind::SheepSmall => 32.0,
+            ZombieKind::Domovoi => 58.0,
+            ZombieKind::Greedy => 75.0,
+            ZombieKind::EvilGuard => 150.0,
+            ZombieKind::ZombieBlind => 68.0,
+            ZombieKind::ZombieElf => 40.0,
+            ZombieKind::ZombieJester => 82.0,
+            ZombieKind::ZombieGrandpa => 76.0,
+            ZombieKind::ZombieGrandma => 64.0,
+            ZombieKind::ZombieJenny => 68.0,
+            ZombieKind::ZombieJerry => 80.0,
+            ZombieKind::ZombieEnviroBear => 195.0,
+            ZombieKind::ZombieZombieville => 70.0,
         }
     }
 
@@ -1047,6 +1441,21 @@ impl ZombieKind {
             ZombieKind::Penguin => 3.8,
             ZombieKind::BunnyBeast => 3.2,
             ZombieKind::GrimReaper => 4.1,
+            ZombieKind::Alligator => 5.6,
+            ZombieKind::Vulture => 6.2,
+            ZombieKind::SheepSmall => 5.2,
+            ZombieKind::Domovoi => 4.8,
+            ZombieKind::Greedy => 5.9,
+            ZombieKind::EvilGuard => 3.4,
+            ZombieKind::ZombieBlind => 3.1,
+            ZombieKind::ZombieElf => 5.8,
+            ZombieKind::ZombieJester => 5.5,
+            ZombieKind::ZombieGrandpa => 3.2,
+            ZombieKind::ZombieGrandma => 3.6,
+            ZombieKind::ZombieJenny => 5.1,
+            ZombieKind::ZombieJerry => 4.4,
+            ZombieKind::ZombieEnviroBear => 3.9,
+            ZombieKind::ZombieZombieville => 4.2,
         }
     }
 
@@ -1068,6 +1477,21 @@ impl ZombieKind {
             ZombieKind::Penguin => 9.0,
             ZombieKind::BunnyBeast => 28.0,
             ZombieKind::GrimReaper => 24.0,
+            ZombieKind::Alligator => 16.0,
+            ZombieKind::Vulture => 10.0,
+            ZombieKind::SheepSmall => 7.0,
+            ZombieKind::Domovoi => 12.0,
+            ZombieKind::Greedy => 11.0,
+            ZombieKind::EvilGuard => 22.0,
+            ZombieKind::ZombieBlind => 14.0,
+            ZombieKind::ZombieElf => 9.0,
+            ZombieKind::ZombieJester => 15.0,
+            ZombieKind::ZombieGrandpa => 13.0,
+            ZombieKind::ZombieGrandma => 12.0,
+            ZombieKind::ZombieJenny => 14.0,
+            ZombieKind::ZombieJerry => 15.0,
+            ZombieKind::ZombieEnviroBear => 26.0,
+            ZombieKind::ZombieZombieville => 13.0,
         }
     }
 
@@ -1089,90 +1513,73 @@ impl ZombieKind {
             ZombieKind::Penguin => 0.42,
             ZombieKind::BunnyBeast => 0.85,
             ZombieKind::GrimReaper => 0.60,
+            ZombieKind::Alligator => 0.54,
+            ZombieKind::Vulture => 0.44,
+            ZombieKind::SheepSmall => 0.38,
+            ZombieKind::Domovoi => 0.46,
+            ZombieKind::Greedy => 0.48,
+            ZombieKind::EvilGuard => 0.62,
+            ZombieKind::ZombieBlind => 0.48,
+            ZombieKind::ZombieElf => 0.40,
+            ZombieKind::ZombieJester => 0.48,
+            ZombieKind::ZombieGrandpa => 0.48,
+            ZombieKind::ZombieGrandma => 0.46,
+            ZombieKind::ZombieJenny => 0.46,
+            ZombieKind::ZombieJerry => 0.50,
+            ZombieKind::ZombieEnviroBear => 0.70,
+            ZombieKind::ZombieZombieville => 0.48,
         }
     }
 
     pub const fn knockback_resist(self) -> f32 {
         match self {
-            ZombieKind::Basic => 0.0,
-            ZombieKind::Fast => 0.0,
             ZombieKind::Heavy => 0.65,
-            ZombieKind::Ranged => 0.1,
-            ZombieKind::Explosive => 0.15,
-            ZombieKind::Armored => 0.75,
-            ZombieKind::Elite => 0.45,
+            ZombieKind::Armored | ZombieKind::EvilGuard => 0.75,
+            ZombieKind::Elite | ZombieKind::PorkGuard => 0.45,
             ZombieKind::Giant => 0.85,
-            ZombieKind::ChefMinion => 0.05,
-            ZombieKind::PorkGuard => 0.45,
-            ZombieKind::PorkDruid => 0.15,
-            ZombieKind::ZombieMoose => 0.35,
-            ZombieKind::FurryImp => 0.0,
-            ZombieKind::Penguin => 0.05,
-            ZombieKind::BunnyBeast => 0.72,
+            ZombieKind::BunnyBeast | ZombieKind::ZombieEnviroBear => 0.70,
             ZombieKind::GrimReaper => 0.50,
+            ZombieKind::ZombieMoose | ZombieKind::Alligator => 0.35,
+            ZombieKind::Ranged | ZombieKind::Explosive | ZombieKind::PorkDruid => 0.12,
+            _ => 0.0,
         }
     }
 
     pub const fn score_value(self) -> u32 {
         match self {
-            ZombieKind::Basic => 25,
-            ZombieKind::Fast => 35,
-            ZombieKind::Heavy => 65,
-            ZombieKind::Ranged => 55,
-            ZombieKind::Explosive => 60,
-            ZombieKind::Armored => 80,
-            ZombieKind::Elite => 140,
-            ZombieKind::Giant => 200,
-            ZombieKind::ChefMinion => 30,
-            ZombieKind::PorkGuard => 50,
-            ZombieKind::PorkDruid => 60,
-            ZombieKind::ZombieMoose => 75,
-            ZombieKind::FurryImp => 32,
-            ZombieKind::Penguin => 30,
-            ZombieKind::BunnyBeast => 180,
-            ZombieKind::GrimReaper => 150,
+            ZombieKind::Giant | ZombieKind::BunnyBeast => 190,
+            ZombieKind::GrimReaper | ZombieKind::ZombieEnviroBear | ZombieKind::Elite => 145,
+            ZombieKind::Armored | ZombieKind::EvilGuard => 85,
+            ZombieKind::Heavy | ZombieKind::ZombieMoose | ZombieKind::Alligator => 70,
+            ZombieKind::Explosive | ZombieKind::PorkDruid | ZombieKind::ZombieJester | ZombieKind::Greedy => 58,
+            ZombieKind::Ranged | ZombieKind::PorkGuard | ZombieKind::Domovoi | ZombieKind::ZombieJerry => 52,
+            _ => 32,
         }
     }
 
     pub const fn gold_value(self) -> u32 {
         match self {
-            ZombieKind::Basic => 4,
-            ZombieKind::Fast => 5,
-            ZombieKind::Heavy => 10,
-            ZombieKind::Ranged => 8,
-            ZombieKind::Explosive => 9,
-            ZombieKind::Armored => 12,
-            ZombieKind::Elite => 22,
-            ZombieKind::Giant => 35,
-            ZombieKind::ChefMinion => 5,
-            ZombieKind::PorkGuard => 8,
-            ZombieKind::PorkDruid => 9,
-            ZombieKind::ZombieMoose => 12,
-            ZombieKind::FurryImp => 5,
-            ZombieKind::Penguin => 5,
-            ZombieKind::BunnyBeast => 28,
-            ZombieKind::GrimReaper => 24,
+            ZombieKind::Giant | ZombieKind::BunnyBeast => 30,
+            ZombieKind::GrimReaper | ZombieKind::ZombieEnviroBear | ZombieKind::Elite => 22,
+            ZombieKind::Greedy => 26,
+            ZombieKind::Armored | ZombieKind::EvilGuard => 13,
+            ZombieKind::Heavy | ZombieKind::ZombieMoose | ZombieKind::Alligator => 10,
+            _ => 5,
         }
     }
 
     pub const fn scale(self) -> f32 {
         match self {
-            ZombieKind::Basic => 1.0,
-            ZombieKind::Fast => 0.92,
-            ZombieKind::Heavy => 1.25,
-            ZombieKind::Ranged => 1.0,
-            ZombieKind::Explosive => 1.12,
-            ZombieKind::Armored => 1.18,
-            ZombieKind::Elite => 1.25,
             ZombieKind::Giant => 1.65,
-            ZombieKind::ChefMinion => 0.92,
-            ZombieKind::PorkGuard => 0.95,
-            ZombieKind::PorkDruid => 1.0,
-            ZombieKind::ZombieMoose => 1.12,
-            ZombieKind::FurryImp => 0.80,
-            ZombieKind::Penguin => 0.85,
             ZombieKind::BunnyBeast => 1.45,
-            ZombieKind::GrimReaper => 1.22,
+            ZombieKind::Heavy | ZombieKind::Elite | ZombieKind::ZombieEnviroBear => 1.25,
+            ZombieKind::GrimReaper | ZombieKind::EvilGuard => 1.20,
+            ZombieKind::Armored => 1.18,
+            ZombieKind::Explosive | ZombieKind::ZombieMoose => 1.12,
+            ZombieKind::Alligator => 1.05,
+            ZombieKind::FurryImp | ZombieKind::SheepSmall => 0.80,
+            ZombieKind::Penguin | ZombieKind::ZombieElf => 0.85,
+            _ => 1.0,
         }
     }
 }
@@ -1184,15 +1591,57 @@ pub enum BossKind {
     NecromancerLord,
     FrankensteinMonstrosity,
     WinterGeneral,
+    Metusalem,
+    Wormwolf,
+    CossackGeneral,
+    CossackGiant,
+    PorkGiant,
+    FurryGiant,
 }
 
 impl BossKind {
+    pub const fn all() -> [BossKind; 10] {
+        [
+            BossKind::LumberjackTitan,
+            BossKind::NecromancerLord,
+            BossKind::FrankensteinMonstrosity,
+            BossKind::WinterGeneral,
+            BossKind::Metusalem,
+            BossKind::Wormwolf,
+            BossKind::CossackGeneral,
+            BossKind::CossackGiant,
+            BossKind::PorkGiant,
+            BossKind::FurryGiant,
+        ]
+    }
+
     pub const fn mesh_id(self) -> &'static str {
         match self {
             BossKind::LumberjackTitan => "boss_lumberjack_titan",
             BossKind::NecromancerLord => "boss_necromancer_lord",
             BossKind::FrankensteinMonstrosity => "boss_frankenstein",
             BossKind::WinterGeneral => "boss_winter_general",
+            BossKind::Metusalem => "boss_metusalem",
+            BossKind::Wormwolf => "boss_wormwolf",
+            BossKind::CossackGeneral => "boss_cossack_general",
+            BossKind::CossackGiant => "boss_cossack_giant",
+            BossKind::PorkGiant => "boss_pork_giant",
+            BossKind::FurryGiant => "boss_furry_giant",
+        }
+    }
+
+    pub const fn lod1_mesh_id(self) -> &'static str {
+        match self {
+            BossKind::LumberjackTitan => "boss_lumberjack_titan_lod1",
+            BossKind::NecromancerLord => "boss_necromancer_lord_lod1",
+            BossKind::FrankensteinMonstrosity => "boss_frankenstein_lod1",
+            BossKind::WinterGeneral => "boss_winter_general_lod1",
+            BossKind::Metusalem => "boss_metusalem_lod1",
+            BossKind::Wormwolf => "boss_wormwolf_lod1",
+            BossKind::CossackGeneral => "boss_cossack_general_lod1",
+            BossKind::CossackGiant => "boss_cossack_giant_lod1",
+            BossKind::PorkGiant => "boss_pork_giant_lod1",
+            BossKind::FurryGiant => "boss_furry_giant_lod1",
         }
     }
 
@@ -1202,6 +1651,12 @@ impl BossKind {
             BossKind::NecromancerLord => "Necromancer Lord",
             BossKind::FrankensteinMonstrosity => "Frankenstein",
             BossKind::WinterGeneral => "Winter General",
+            BossKind::Metusalem => "Metusalem",
+            BossKind::Wormwolf => "Wormwolf",
+            BossKind::CossackGeneral => "Cossack General",
+            BossKind::CossackGiant => "Cossack Giant",
+            BossKind::PorkGiant => "Pork Giant",
+            BossKind::FurryGiant => "Furry Giant",
         }
     }
 
@@ -1211,33 +1666,40 @@ impl BossKind {
             BossKind::NecromancerLord => 2050.0,
             BossKind::FrankensteinMonstrosity => 2650.0,
             BossKind::WinterGeneral => 2500.0,
+            BossKind::Metusalem => 3200.0,
+            BossKind::Wormwolf => 2750.0,
+            BossKind::CossackGeneral => 2350.0,
+            BossKind::CossackGiant => 2900.0,
+            BossKind::PorkGiant => 2450.0,
+            BossKind::FurryGiant => 2800.0,
         }
     }
 
     pub const fn radius(self) -> f32 {
         match self {
-            BossKind::LumberjackTitan => 1.35,
             BossKind::NecromancerLord => 1.15,
-            BossKind::FrankensteinMonstrosity => 1.40,
-            BossKind::WinterGeneral => 1.35,
+            BossKind::Wormwolf | BossKind::CossackGeneral => 1.25,
+            BossKind::Metusalem => 1.38,
+            BossKind::CossackGiant | BossKind::FurryGiant => 1.48,
+            _ => 1.35,
         }
     }
 
     pub const fn score_value(self) -> u32 {
         match self {
-            BossKind::LumberjackTitan => 1500,
-            BossKind::NecromancerLord => 1800,
+            BossKind::Metusalem => 3000,
+            BossKind::Wormwolf | BossKind::CossackGiant | BossKind::FurryGiant => 2200,
             BossKind::FrankensteinMonstrosity => 2000,
-            BossKind::WinterGeneral => 1900,
+            _ => 1800,
         }
     }
 
     pub const fn gold_value(self) -> u32 {
         match self {
-            BossKind::LumberjackTitan => 150,
-            BossKind::NecromancerLord => 180,
+            BossKind::Metusalem => 320,
+            BossKind::Wormwolf | BossKind::CossackGiant | BossKind::FurryGiant => 220,
             BossKind::FrankensteinMonstrosity => 200,
-            BossKind::WinterGeneral => 190,
+            _ => 180,
         }
     }
 }
@@ -1251,6 +1713,8 @@ pub enum LootKind {
     Clover,
     VictoryChest,
     XpGem,
+    SoulBox,
+    MegaLoot,
 }
 
 impl LootKind {
@@ -1262,6 +1726,34 @@ impl LootKind {
             LootKind::Clover => "loot_clover_powerup",
             LootKind::VictoryChest => "loot_chest",
             LootKind::XpGem => "vfx_cube",
+            LootKind::SoulBox => "loot_soul_box_closed",
+            LootKind::MegaLoot => "loot_mega_loot",
+        }
+    }
+}
+
+/// Summoned ally companions unlocked via SoulBoxes or the Arena Merchant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CompanionKind {
+    GuardianDemon,
+    GrimReaper,
+    BattlePenguin,
+}
+
+impl CompanionKind {
+    pub const fn mesh_id(self) -> &'static str {
+        match self {
+            CompanionKind::GuardianDemon => "companion_guardian_demon",
+            CompanionKind::GrimReaper => "companion_grim_reaper",
+            CompanionKind::BattlePenguin => "companion_penguin",
+        }
+    }
+
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            CompanionKind::GuardianDemon => "Guardian Demon",
+            CompanionKind::GrimReaper => "Mini Reaper",
+            CompanionKind::BattlePenguin => "Battle Penguin",
         }
     }
 }
@@ -1352,5 +1844,9 @@ pub enum VfxEvent {
         pos: Vec3,
         radius: f32,
         color: [f32; 3],
+    },
+    MeatChunks {
+        pos: Vec3,
+        count: u32,
     },
 }

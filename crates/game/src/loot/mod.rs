@@ -30,7 +30,7 @@ impl LootEntity {
             pos: Vec3::new(pos.x, 0.0, pos.z),
             vel: Vec3::ZERO,
             value,
-            ttl: if kind == LootKind::VictoryChest {
+            ttl: if matches!(kind, LootKind::VictoryChest | LootKind::SoulBox | LootKind::MegaLoot) {
                 f32::INFINITY
             } else {
                 35.0
@@ -49,6 +49,8 @@ pub struct LootStepOutput {
     pub pickups_collected: u32,
     pub victory_chest_collected: bool,
     pub rage_activated: bool,
+    pub soul_box_picked: Option<Vec3>,
+    pub mega_loot_picked: bool,
     pub audio: Vec<AudioTrigger>,
 }
 
@@ -79,9 +81,13 @@ pub fn spawn_zombie_loot(
     if is_elite_or_giant {
         let extra_id = *next_id;
         *next_id += 1;
-        let kind = if roll < 0.45 {
+        let kind = if roll < 0.22 {
+            LootKind::SoulBox
+        } else if roll < 0.36 {
+            LootKind::MegaLoot
+        } else if roll < 0.62 {
             LootKind::Clover
-        } else if roll < 0.75 {
+        } else if roll < 0.82 {
             LootKind::Medkit
         } else {
             LootKind::AmmoCrate
@@ -203,6 +209,22 @@ pub fn step_loots_multi(
                     out.pickups_collected += 1;
                     out.victory_chest_collected = true;
                     out.audio.push(AudioTrigger::CoinPickup);
+                }
+                LootKind::SoulBox => {
+                    out.pickups_collected += 1;
+                    out.soul_box_picked = Some(loot.pos);
+                    player.dual_wield_timer = player.dual_wield_timer.max(14.0);
+                    out.audio.push(AudioTrigger::ExtraSfx("sfx_chest_open"));
+                    out.audio.push(AudioTrigger::ExtraSfx("sfx_item_pickup"));
+                }
+                LootKind::MegaLoot => {
+                    out.pickups_collected += 1;
+                    out.gold_gained += 120;
+                    out.xp_gained += 80;
+                    out.mega_loot_picked = true;
+                    player.heal(25.0);
+                    weapons.add_ammo_all(0.5);
+                    out.audio.push(AudioTrigger::ExtraSfx("sfx_mega_loot"));
                 }
             }
             continue;

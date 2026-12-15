@@ -137,29 +137,83 @@ pub const fn evolution_spec(weapon: WeaponId) -> WeaponEvolutionSpec {
             evolved_name: "Hellfire Flak Cannon",
             effect_summary: "+4 pellets with heavy knockback & +35% damage.",
         },
+        WeaponId::SuperShotgun => WeaponEvolutionSpec {
+            weapon,
+            catalyst: RunPassiveKind::ProjectileCount,
+            evolved_name: "Doomsday Twin Barrel",
+            effect_summary: "Dual-Wield 14-pellet obliteration & +45% dmg.",
+        },
         WeaponId::AssaultRifle => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::AttackSpeed,
             evolved_name: "Hyper Pulse Carbine",
-            effect_summary: "Twin parallel pulse rounds with +35% faster cyclic rate.",
+            effect_summary: "Dual M60 pulse barrage with +35% faster cyclic rate.",
         },
         WeaponId::Minigun => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::ProjectileSpeed,
             evolved_name: "Rotary Rail-Shredder",
-            effect_summary: "High-velocity cyan rail slugs piercing up to 3 enemies.",
+            effect_summary: "Twin high-velocity cyan rail slugs piercing up to 3 enemies.",
         },
         WeaponId::GrenadeLauncher => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::Damage,
             evolved_name: "Cluster Hellbomb",
-            effect_summary: "+45% blast radius & splits into 4 cluster bomblets.",
+            effect_summary: "Dual launchers +45% blast radius & 4 cluster bomblets.",
+        },
+        WeaponId::SheepLauncher => WeaponEvolutionSpec {
+            weapon,
+            catalyst: RunPassiveKind::Damage,
+            evolved_name: "Woolly Apocalypse",
+            effect_summary: "Dual homing sheep launchers spawning 4 cluster lambs.",
+        },
+        WeaponId::PenguinPistol => WeaponEvolutionSpec {
+            weapon,
+            catalyst: RunPassiveKind::CriticalChance,
+            evolved_name: "Twin Cryo Blaster",
+            effect_summary: "Deep-chills hordes with +2 pierce supersonic ice rounds.",
+        },
+        WeaponId::BombToss => WeaponEvolutionSpec {
+            weapon,
+            catalyst: RunPassiveKind::Damage,
+            evolved_name: "Tsar Bomba Satchel",
+            effect_summary: "Massive shrapnel radius with 4 cascading cluster bombs.",
         },
         WeaponId::Chainsaw => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::MovementSpeed,
             evolved_name: "Bloodstorm Sawblade",
             effect_summary: "Wide 270° extended arc & +3 HP lifesteal per kill.",
+        },
+        WeaponId::Axe => WeaponEvolutionSpec {
+            weapon,
+            catalyst: RunPassiveKind::Damage,
+            evolved_name: "Gore-Splitter Axe",
+            effect_summary: "Extended timber cleave with massive stagger.",
+        },
+        WeaponId::AxeSilver => WeaponEvolutionSpec {
+            weapon,
+            catalyst: RunPassiveKind::CriticalChance,
+            evolved_name: "Moonlight Bane",
+            effect_summary: "Silver-forged vampire cleave with +3 HP lifesteal.",
+        },
+        WeaponId::Hammer => WeaponEvolutionSpec {
+            weapon,
+            catalyst: RunPassiveKind::Armor,
+            evolved_name: "Earthshaker Maul",
+            effect_summary: "Massive 360° seismic knockback smash.",
+        },
+        WeaponId::Sabre => WeaponEvolutionSpec {
+            weapon,
+            catalyst: RunPassiveKind::AttackSpeed,
+            evolved_name: "Phantom Scimitar",
+            effect_summary: "Blistering crit slashes with +35% swing speed.",
+        },
+        WeaponId::Sword => WeaponEvolutionSpec {
+            weapon,
+            catalyst: RunPassiveKind::MovementSpeed,
+            evolved_name: "Excalibur Claymore",
+            effect_summary: "Sweeping golden arc with +3 HP lifesteal per kill.",
         },
     }
 }
@@ -201,8 +255,8 @@ pub struct RunBuildState {
     pub pending_level_ups: u32,
     pub active_choices: Vec<RunUpgradeChoice>,
     pub passives: [u8; 10],
-    pub weapon_run_levels: [u8; 6],
-    pub evolved_weapons: [bool; 6],
+    pub weapon_run_levels: [u8; WeaponId::COUNT],
+    pub evolved_weapons: [bool; WeaponId::COUNT],
     pub run_gold: u32,
 }
 
@@ -215,8 +269,8 @@ impl Default for RunBuildState {
             pending_level_ups: 0,
             active_choices: Vec::new(),
             passives: [0; 10],
-            weapon_run_levels: [1; 6],
-            evolved_weapons: [false; 6],
+            weapon_run_levels: [1; WeaponId::COUNT],
+            evolved_weapons: [false; WeaponId::COUNT],
             run_gold: 0,
         }
     }

@@ -18,6 +18,8 @@ pub enum ProjectileOwner {
 pub enum ProjectileKind {
     Bullet,
     Grenade,
+    Sheep,
+    Bomb,
     ToxicSpit,
     AcidOrb,
 }
@@ -221,6 +223,10 @@ pub fn resolve_explosion_chain_coop(
                         pos: z.pos,
                         scale: z.kind.scale() * 1.15,
                     });
+                    out.vfx.push(VfxEvent::MeatChunks {
+                        pos: z.pos + Vec3::Y * 0.45,
+                        count: 4,
+                    });
                     out.kills.push(KillRecord {
                         pos: z.pos,
                         zombie_index: Some(zi),
@@ -248,6 +254,10 @@ pub fn resolve_explosion_chain_coop(
                 }
                 if killed {
                     out.audio.push(AudioTrigger::BossRoar(b.pos));
+                    out.vfx.push(VfxEvent::MeatChunks {
+                        pos: b.pos + Vec3::Y * 0.7,
+                        count: 6,
+                    });
                     out.kills.push(KillRecord {
                         pos: b.pos,
                         zombie_index: None,
@@ -364,6 +374,10 @@ pub fn resolve_melee_cleave(
                     pos: z.pos,
                     scale: z.kind.scale(),
                 });
+                out.vfx.push(VfxEvent::MeatChunks {
+                    pos: z.pos + Vec3::Y * 0.45,
+                    count: 3,
+                });
                 out.kills.push(KillRecord {
                     pos: z.pos,
                     zombie_index: Some(zi),
@@ -393,6 +407,11 @@ pub fn resolve_melee_cleave(
                 out.audio.push(AudioTrigger::BossRoar(b.pos));
             }
             if killed {
+                out.audio.push(AudioTrigger::BossRoar(b.pos));
+                out.vfx.push(VfxEvent::MeatChunks {
+                    pos: b.pos + Vec3::Y * 0.7,
+                    count: 6,
+                });
                 out.kills.push(KillRecord {
                     pos: b.pos,
                     zombie_index: None,
@@ -472,6 +491,9 @@ pub fn step_projectiles_coop(
         if proj.ttl <= 0.0 {
             proj.alive = false;
             if proj.is_explosive {
+                if proj.kind == ProjectileKind::Sheep {
+                    out.audio.push(AudioTrigger::ExtraSfx("sfx_sheep_explode_1"));
+                }
                 pending_explosions.push((
                     Vec3::new(proj.pos.x, 0.0, proj.pos.z),
                     proj.explosion_radius,
@@ -484,12 +506,50 @@ pub fn step_projectiles_coop(
         }
 
         proj.prev_pos = proj.pos;
-        if proj.gravity != 0.0 {
-            proj.vel.y -= proj.gravity * dt;
+        if proj.kind == ProjectileKind::Sheep {
+            // Gentle homing toward nearest alive zombie or boss within 10m.
+            let proj_xz = Vec2::new(proj.pos.x, proj.pos.z);
+            let mut best_target: Option<(f32, Vec2)> = None;
+            for z in zombies.iter() {
+                if !z.is_alive() {
+                    continue;
+                }
+                let t_xz = Vec2::new(z.pos.x, z.pos.z);
+                let d_sq = t_xz.distance_squared(proj_xz);
+                if d_sq <= 100.0 && best_target.map_or(true, |(bd, _)| d_sq < bd) {
+                    best_target = Some((d_sq, t_xz));
+                }
+            }
+            for b in bosses.iter() {
+                if !b.is_alive() {
+                    continue;
+                }
+                let t_xz = Vec2::new(b.pos.x, b.pos.z);
+                let d_sq = t_xz.distance_squared(proj_xz);
+                if d_sq <= 100.0 && best_target.map_or(true, |(bd, _)| d_sq < bd) {
+                    best_target = Some((d_sq, t_xz));
+                }
+            }
+            if let Some((_, target_xz)) = best_target {
+                let desired = (target_xz - proj_xz).normalize_or_zero();
+                let horiz = Vec2::new(proj.vel.x, proj.vel.z);
+                let speed = horiz.length().max(4.0);
+                let cur_dir = horiz.normalize_or_zero();
+                let steered = (cur_dir + desired * (6.0 * dt)).normalize_or_zero();
+                proj.vel.x = steered.x * speed;
+                proj.vel.z = steered.y * speed;
+            }
+            proj.pos.x += proj.vel.x * dt;
+            proj.pos.z += proj.vel.z * dt;
+            proj.pos.y = 0.25 + (proj.ttl * 11.0).sin().abs() * 0.45;
+        } else {
+            if proj.gravity != 0.0 {
+                proj.vel.y -= proj.gravity * dt;
+            }
+            proj.pos += proj.vel * dt;
         }
-        proj.pos += proj.vel * dt;
 
-        // Grenade hits ground.
+        // Grenade hits ground or Bomb bounces.
         if proj.kind == ProjectileKind::Grenade && proj.pos.y <= 0.1 {
             proj.pos.y = 0.0;
             proj.alive = false;
@@ -502,11 +562,33 @@ pub fn step_projectiles_coop(
             ));
             continue;
         }
+        if proj.kind == ProjectileKind::Bomb && proj.pos.y <= 0.12 {
+            if proj.ttl > 0.28 {
+                proj.pos.y = 0.12;
+                proj.vel.y = (-proj.vel.y * 0.55).max(3.4);
+                proj.vel.x *= 0.84;
+                proj.vel.z *= 0.84;
+            } else {
+                proj.pos.y = 0.0;
+                proj.alive = false;
+                pending_explosions.push((
+                    proj.pos,
+                    proj.explosion_radius,
+                    proj.damage,
+                    false,
+                    proj.cluster_bomblets,
+                ));
+                continue;
+            }
+        }
 
         // Out of arena bounds.
         if proj.pos.x.abs() > arena_half_extents.x || proj.pos.z.abs() > arena_half_extents.y {
             proj.alive = false;
             if proj.is_explosive {
+                if proj.kind == ProjectileKind::Sheep {
+                    out.audio.push(AudioTrigger::ExtraSfx("sfx_sheep_explode_1"));
+                }
                 pending_explosions.push((
                     Vec3::new(proj.pos.x, 0.0, proj.pos.z),
                     proj.explosion_radius,
@@ -537,6 +619,9 @@ pub fn step_projectiles_coop(
                         hit = true;
                         proj.alive = false;
                         if proj.is_explosive {
+                            if proj.kind == ProjectileKind::Sheep {
+                                out.audio.push(AudioTrigger::ExtraSfx("sfx_sheep_explode_1"));
+                            }
                             pending_explosions.push((
                                 Vec3::new(proj.pos.x, 0.0, proj.pos.z),
                                 proj.explosion_radius,
@@ -577,6 +662,9 @@ pub fn step_projectiles_coop(
                         hit = true;
                         if proj.is_explosive {
                             proj.alive = false;
+                            if proj.kind == ProjectileKind::Sheep {
+                                out.audio.push(AudioTrigger::ExtraSfx("sfx_sheep_explode_1"));
+                            }
                             pending_explosions.push((
                                 Vec3::new(proj.pos.x, 0.0, proj.pos.z),
                                 proj.explosion_radius,
@@ -639,6 +727,9 @@ pub fn step_projectiles_coop(
                     if segment_point_dist_sq_xz(seg_a, seg_b, b_xz) <= r * r {
                         if proj.is_explosive {
                             proj.alive = false;
+                            if proj.kind == ProjectileKind::Sheep {
+                                out.audio.push(AudioTrigger::ExtraSfx("sfx_sheep_explode_1"));
+                            }
                             pending_explosions.push((
                                 Vec3::new(proj.pos.x, 0.0, proj.pos.z),
                                 proj.explosion_radius,

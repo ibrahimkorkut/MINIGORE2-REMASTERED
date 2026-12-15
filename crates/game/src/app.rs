@@ -5,7 +5,6 @@ use crate::save::{load_profile, save_profile};
 use crate::simulation::{biome_from_idx, biome_to_idx, character_to_idx, GameSimulation};
 use crate::types::{
     AudioTrigger, BossKind, CharacterId, GameMode, GameScreen, VoiceEvent, VoicePack, WeaponId,
-    ZombieKind,
 };
 use crate::ui::{apply_theme, draw_ui, DebugHudStats, OnlineUiState, UiAction, UiCommand};
 use crate::vfx::{
@@ -112,6 +111,7 @@ pub struct MinigoreApp {
     smoke_near_fence: bool,
     smoke_trigger_ability: bool,
     smoke_rage: bool,
+    smoke_showcase_v16: bool,
     smoke_test_frames: Option<u32>,
     screenshot_path: Option<std::path::PathBuf>,
     last_aim_world: Vec3,
@@ -206,6 +206,7 @@ impl MinigoreApp {
             smoke_near_fence: false,
             smoke_trigger_ability: false,
             smoke_rage: false,
+            smoke_showcase_v16: false,
             smoke_test_frames,
             screenshot_path,
             last_aim_world: Vec3::new(0.0, 0.0, 5.0),
@@ -241,6 +242,11 @@ impl MinigoreApp {
 
     pub fn with_smoke_rage(mut self, rage: bool) -> Self {
         self.smoke_rage = rage;
+        self
+    }
+
+    pub fn with_smoke_showcase_v16(mut self, enabled: bool) -> Self {
+        self.smoke_showcase_v16 = enabled;
         self
     }
 
@@ -388,13 +394,27 @@ impl MinigoreApp {
         for trig in triggers {
             match trig {
                 AudioTrigger::WeaponFire(w) => {
-                    let id = match w {
+                    let preferred = match w {
                         WeaponId::Pistol => "pistol_fire",
                         WeaponId::Shotgun => "shotgun_fire",
+                        WeaponId::SuperShotgun => "sfx_super_shotgun",
                         WeaponId::AssaultRifle => "rifle_fire",
                         WeaponId::Minigun => "minigun_fire",
                         WeaponId::GrenadeLauncher => "grenade_fire",
+                        WeaponId::SheepLauncher => "sfx_sheep_launch_1",
+                        WeaponId::PenguinPistol => "sfx_penguin_chirp",
+                        WeaponId::BombToss => "sfx_bomb_fuse",
                         WeaponId::Chainsaw => "chainsaw_loop",
+                        WeaponId::Axe | WeaponId::AxeSilver => "sfx_axe_1",
+                        WeaponId::Hammer => "sfx_hammer_1",
+                        WeaponId::Sabre | WeaponId::Sword => "sfx_sword_1",
+                    };
+                    let id = if self.audio.has_sound(preferred) {
+                        preferred
+                    } else if w.is_melee() {
+                        "chainsaw_loop"
+                    } else {
+                        "pistol_fire"
                     };
                     self.audio.play_sfx(id, 0.85);
                 }
@@ -422,6 +442,15 @@ impl MinigoreApp {
                 }
                 AudioTrigger::BossRoar(pos) => {
                     self.audio.play_sfx_3d("boss_roar", pos, listener, 55.0);
+                    if self
+                        .sim
+                        .bosses()
+                        .iter()
+                        .any(|b| b.kind == BossKind::Metusalem)
+                        && self.audio.has_sound("sfx_metusalem_voice")
+                    {
+                        self.audio.play_sfx("sfx_metusalem_voice", 0.85);
+                    }
                 }
                 AudioTrigger::UiClick => self.audio.play_sfx("ui_click", 0.7),
                 AudioTrigger::HeroAbility => {
@@ -867,6 +896,10 @@ impl MinigoreApp {
             KeyCode::Digit4,
             KeyCode::Digit5,
             KeyCode::Digit6,
+            KeyCode::Digit7,
+            KeyCode::Digit8,
+            KeyCode::Digit9,
+            KeyCode::Digit0,
         ];
         for (idx, key) in digit_keys.into_iter().enumerate() {
             if input.is_key_just_pressed(key) {
@@ -940,6 +973,14 @@ impl GameApp for MinigoreApp {
             if self.smoke_rage {
                 self.sim.player_mut().clovers = 3;
                 self.sim.player_mut().try_activate_rage();
+            }
+            if self.smoke_showcase_v16 {
+                self.sim.spawn_visual_showcase_v16();
+                let target = self.sim.player().position + Vec3::new(0.0, 0.0, -1.2);
+                self.camera.target = target;
+                self.camera.desired_target = target;
+                self.camera.distance = 11.0;
+                self.camera.pitch_deg = 38.0;
             }
             if self.initial_screen == Some(GameScreen::LevelUp) {
                 self.sim.setup_levelup_showcase();
@@ -1202,9 +1243,12 @@ impl GameApp for MinigoreApp {
             let pulse = 0.95 + 0.14 * (loot.bob_phase * 2.2).sin();
             let aura_tint = match loot.kind {
                 crate::types::LootKind::Medkit | crate::types::LootKind::Clover => [0.20, 0.95, 0.30, 0.85],
-                crate::types::LootKind::Coin | crate::types::LootKind::VictoryChest => [0.95, 0.72, 0.18, 0.85],
+                crate::types::LootKind::Coin
+                | crate::types::LootKind::VictoryChest
+                | crate::types::LootKind::MegaLoot => [0.95, 0.72, 0.18, 0.90],
                 crate::types::LootKind::AmmoCrate => [0.22, 0.72, 0.98, 0.85],
                 crate::types::LootKind::XpGem => [0.16, 0.85, 1.0, 0.90],
+                crate::types::LootKind::SoulBox => [0.72, 0.28, 1.0, 0.92],
             };
             let aura_mat = Mat4::from_translation(Vec3::new(loot.pos.x, 0.032, loot.pos.z))
                 * Mat4::from_scale(Vec3::splat(pulse));
@@ -1222,7 +1266,9 @@ impl GameApp for MinigoreApp {
                 let m = Mat4::from_translation(Vec3::new(loot.pos.x, bob_y, loot.pos.z))
                     * Mat4::from_rotation_y(loot.bob_phase * 1.35);
                 let f = match loot.kind {
-                    crate::types::LootKind::VictoryChest => 0.55,
+                    crate::types::LootKind::VictoryChest
+                    | crate::types::LootKind::MegaLoot
+                    | crate::types::LootKind::SoulBox => 0.58,
                     crate::types::LootKind::Clover => 0.45,
                     crate::types::LootKind::Coin => 0.30,
                     _ => 0.18,
@@ -1233,6 +1279,24 @@ impl GameApp for MinigoreApp {
                 loot.kind.mesh_id(),
                 InstanceRaw::new(model, tint, flash),
             ));
+        }
+
+        // 4b. Merchant Camp outpost inside active arena
+        if matches!(
+            self.sim.screen,
+            GameScreen::Playing | GameScreen::LevelUp | GameScreen::Paused
+        ) {
+            let camp = self.sim.merchant_camp_pos();
+            if is_sphere_visible(&frustum, camp + Vec3::Y * 1.2, 6.0) {
+                let store_mat = Mat4::from_translation(camp) * Mat4::from_rotation_y(0.42);
+                static_instances.push(("prop_merchant_store", InstanceRaw::from_matrix(store_mat)));
+                let wagon_mat = Mat4::from_translation(camp + Vec3::new(-2.8, 0.0, 1.5))
+                    * Mat4::from_rotation_y(0.65);
+                static_instances.push(("prop_merchant_wagon", InstanceRaw::from_matrix(wagon_mat)));
+                let merch_mat = Mat4::from_translation(camp + Vec3::new(1.5, 0.0, 1.4))
+                    * Mat4::from_rotation_y(0.55);
+                static_instances.push(("prop_merchant_idle", InstanceRaw::from_matrix(merch_mat)));
+            }
         }
 
         // 5. Active projectiles
@@ -1248,6 +1312,12 @@ impl GameApp for MinigoreApp {
                 }
                 crate::combat::ProjectileKind::Grenade => {
                     (MESH_VFX_CUBE, Vec3::splat(0.28), 0.9)
+                }
+                crate::combat::ProjectileKind::Sheep => {
+                    ("weapon_sheep_proj", Vec3::splat(0.85), 0.15)
+                }
+                crate::combat::ProjectileKind::Bomb => {
+                    ("weapon_bomb", Vec3::splat(0.75), 0.4)
                 }
                 crate::combat::ProjectileKind::ToxicSpit => {
                     (MESH_VFX_PROJECTILE, Vec3::new(0.22, 0.22, 0.34), 1.5)
@@ -1385,8 +1455,31 @@ impl GameApp for MinigoreApp {
                 let w_mat = Mat4::from_translation(weapon_pos)
                     * Mat4::from_rotation_y(hero_yaw)
                     * Mat4::from_scale(Vec3::splat(w_scale));
-                let weapon_mesh = weapon_id.mesh_id();
+                let active_slot = self.sim.weapons().active_slot();
+                let dw_active = !in_menu_showcase
+                    && (self.sim.run_build.is_evolved(weapon_id)
+                        || active_slot.level >= 5
+                        || player.dual_wield_timer > 0.0);
+                let weapon_mesh = if dw_active {
+                    weapon_id.dw_mesh_id().unwrap_or_else(|| weapon_id.mesh_id())
+                } else {
+                    weapon_id.mesh_id()
+                };
                 static_instances.push((weapon_mesh, InstanceRaw::from_matrix(w_mat)));
+            }
+
+            // Active orbiting allied companions
+            if !in_menu_showcase {
+                for comp in self.sim.companions() {
+                    let bob = 0.32 + 0.14 * ((ctx.time.elapsed as f32) * 4.5 + comp.orbit_angle).sin();
+                    let c_mat = Mat4::from_translation(comp.pos + Vec3::Y * bob)
+                        * Mat4::from_rotation_y(comp.yaw)
+                        * Mat4::from_scale(Vec3::splat(0.92));
+                    static_instances.push((
+                        comp.kind.mesh_id(),
+                        InstanceRaw::new(c_mat, [1.0, 1.0, 1.0, 1.0], 0.16),
+                    ));
+                }
             }
 
             if self.sim.screen == GameScreen::Playing && player.is_standing() {
@@ -1458,6 +1551,7 @@ impl GameApp for MinigoreApp {
                         let pfwd = pp.aim_direction();
                         let pright = Vec3::new(pfwd.z, 0.0, -pfwd.x);
                         let wid = peer.weapons.active_weapon();
+                        let dw_peer = peer.weapons.active_slot().level >= 5 || pp.dual_wield_timer > 0.0;
                         let (fo, ro, ws) = if wid == WeaponId::Chainsaw {
                             (0.54 * c_scale, 0.24 * c_scale, c_scale * 1.18)
                         } else {
@@ -1467,7 +1561,12 @@ impl GameApp for MinigoreApp {
                         let wmat = Mat4::from_translation(wpos)
                             * Mat4::from_rotation_y(pp.yaw)
                             * Mat4::from_scale(Vec3::splat(ws));
-                        static_instances.push((wid.mesh_id(), InstanceRaw::from_matrix(wmat)));
+                        let wmesh = if dw_peer {
+                            wid.dw_mesh_id().unwrap_or_else(|| wid.mesh_id())
+                        } else {
+                            wid.mesh_id()
+                        };
+                        static_instances.push((wmesh, InstanceRaw::from_matrix(wmat)));
                     }
                 }
             }
@@ -1513,7 +1612,7 @@ impl GameApp for MinigoreApp {
                     .unwrap_or_else(|| [Mat4::IDENTITY.to_cols_array(); MAX_JOINTS]);
                 skinned_entries.push((mesh_id, inst, palette));
             } else if dist < 42.0 {
-                let lod1_id = zombie_lod1_mesh_id(z.kind);
+                let lod1_id = z.kind.lod1_mesh_id();
                 let palette = self
                     .zombie_anims
                     .get(&z.id)
@@ -1521,7 +1620,7 @@ impl GameApp for MinigoreApp {
                     .unwrap_or_else(|| [Mat4::IDENTITY.to_cols_array(); MAX_JOINTS]);
                 skinned_entries.push((lod1_id, inst, palette));
             } else {
-                static_instances.push((zombie_lod1_mesh_id(z.kind), inst));
+                static_instances.push((z.kind.lod1_mesh_id(), inst));
             }
         }
 
@@ -1545,7 +1644,7 @@ impl GameApp for MinigoreApp {
             let mesh_id = if dist < 36.0 {
                 b.kind.mesh_id()
             } else {
-                boss_lod1_mesh_id(b.kind)
+                b.kind.lod1_mesh_id()
             };
             let palette = self
                 .boss_anims
@@ -1553,6 +1652,26 @@ impl GameApp for MinigoreApp {
                 .map(|anim| self.evaluate_skin_palette(b.kind.mesh_id(), anim))
                 .unwrap_or_else(|| [Mat4::IDENTITY.to_cols_array(); MAX_JOINTS]);
             skinned_entries.push((mesh_id, inst, palette));
+
+            if b.kind == BossKind::Wormwolf {
+                for (si, seg_pos) in b.trail.iter().skip(1).take(4).enumerate() {
+                    let prev_pt = b.trail.get(si).copied().unwrap_or(b.pos);
+                    let d = Vec3::new(prev_pt.x - seg_pos.x, 0.0, prev_pt.z - seg_pos.z);
+                    let syaw = if d.length_squared() > 1e-4 {
+                        d.x.atan2(d.z)
+                    } else {
+                        b.yaw
+                    };
+                    let seg_scale = scale * (0.94 - (si as f32) * 0.07);
+                    let seg_mat = Mat4::from_translation(*seg_pos)
+                        * Mat4::from_rotation_y(syaw)
+                        * Mat4::from_scale(Vec3::splat(seg_scale));
+                    static_instances.push((
+                        "boss_wormwolf_body",
+                        InstanceRaw::new(seg_mat, tint, flash * 0.6),
+                    ));
+                }
+            }
 
             if b.is_alive() && b.state == crate::bosses::BossState::Telegraphing {
                 let pulse = 1.0 + 0.18 * ((ctx.time.elapsed as f32) * 12.0).sin().abs();
@@ -1672,79 +1791,8 @@ impl GameApp for MinigoreApp {
     }
 }
 
-const fn zombie_lod1_mesh_id(kind: ZombieKind) -> &'static str {
-    match kind {
-        ZombieKind::Basic => "zombie_basic_lod1",
-        ZombieKind::Fast => "zombie_fast_lod1",
-        ZombieKind::Heavy => "zombie_heavy_lod1",
-        ZombieKind::Ranged => "zombie_ranged_lod1",
-        ZombieKind::Explosive => "zombie_explosive_lod1",
-        ZombieKind::Armored => "zombie_armored_lod1",
-        ZombieKind::Elite => "zombie_elite_lod1",
-        ZombieKind::Giant => "zombie_giant_lod1",
-        ZombieKind::ChefMinion => "zombie_chef_minion_lod1",
-        ZombieKind::PorkGuard => "zombie_pork_guard_lod1",
-        ZombieKind::PorkDruid => "zombie_pork_druid_lod1",
-        ZombieKind::ZombieMoose => "zombie_moose_lod1",
-        ZombieKind::FurryImp => "zombie_furry_imp_lod1",
-        ZombieKind::Penguin => "zombie_penguin_lod1",
-        ZombieKind::BunnyBeast => "zombie_bunny_beast_lod1",
-        ZombieKind::GrimReaper => "zombie_grim_reaper_lod1",
-    }
-}
-
-const fn boss_lod1_mesh_id(kind: BossKind) -> &'static str {
-    match kind {
-        BossKind::LumberjackTitan => "boss_lumberjack_titan_lod1",
-        BossKind::NecromancerLord => "boss_necromancer_lord_lod1",
-        BossKind::FrankensteinMonstrosity => "boss_frankenstein_lod1",
-        BossKind::WinterGeneral => "boss_winter_general_lod1",
-    }
-}
-
 fn static_mesh_id(id: &str) -> Option<&'static str> {
     match id {
-        "john_hero" => Some("john_hero"),
-        "jenny_hunter" => Some("jenny_hunter"),
-        "ranger_warden" => Some("ranger_warden"),
-        "ninja_hero" => Some("ninja_hero"),
-        "knight_hero" => Some("knight_hero"),
-        "santa_hero" => Some("santa_hero"),
-        "gangster_hero" => Some("gangster_hero"),
-        "zombie_hero" => Some("zombie_hero"),
-        "scarecrow_hero" => Some("scarecrow_hero"),
-        "penguin_hero" => Some("penguin_hero"),
-        "zombie_basic" => Some("zombie_basic"),
-        "zombie_fast" => Some("zombie_fast"),
-        "zombie_heavy" => Some("zombie_heavy"),
-        "zombie_ranged" => Some("zombie_ranged"),
-        "zombie_explosive" => Some("zombie_explosive"),
-        "zombie_armored" => Some("zombie_armored"),
-        "zombie_elite" => Some("zombie_elite"),
-        "zombie_giant" => Some("zombie_giant"),
-        "zombie_chef_minion" => Some("zombie_chef_minion"),
-        "zombie_pork_guard" => Some("zombie_pork_guard"),
-        "zombie_pork_druid" => Some("zombie_pork_druid"),
-        "zombie_moose" => Some("zombie_moose"),
-        "zombie_furry_imp" => Some("zombie_furry_imp"),
-        "zombie_penguin" => Some("zombie_penguin"),
-        "zombie_bunny_beast" => Some("zombie_bunny_beast"),
-        "zombie_grim_reaper" => Some("zombie_grim_reaper"),
-        "boss_lumberjack_titan" => Some("boss_lumberjack_titan"),
-        "boss_necromancer_lord" => Some("boss_necromancer_lord"),
-        "boss_frankenstein" => Some("boss_frankenstein"),
-        "boss_winter_general" => Some("boss_winter_general"),
-        "weapon_pistol" => Some("weapon_pistol"),
-        "weapon_shotgun" => Some("weapon_shotgun"),
-        "weapon_assault_rifle" => Some("weapon_assault_rifle"),
-        "weapon_minigun" => Some("weapon_minigun"),
-        "weapon_grenade_launcher" => Some("weapon_grenade_launcher"),
-        "weapon_chainsaw" => Some("weapon_chainsaw"),
-        "loot_coin" => Some("loot_coin"),
-        "loot_medkit" => Some("loot_medkit"),
-        "loot_ammo_crate" => Some("loot_ammo_crate"),
-        "loot_clover_powerup" => Some("loot_clover_powerup"),
-        "loot_chest" => Some("loot_chest"),
         "prop_pine_tree" => Some("prop_pine_tree"),
         "prop_dead_tree" => Some("prop_dead_tree"),
         "prop_rock_cluster" => Some("prop_rock_cluster"),
@@ -1755,6 +1803,9 @@ fn static_mesh_id(id: &str) -> Option<&'static str> {
         "prop_cabin" => Some("prop_cabin"),
         "prop_cactus" => Some("prop_cactus"),
         "prop_lantern_post" => Some("prop_lantern_post"),
+        "prop_merchant_store" => Some("prop_merchant_store"),
+        "prop_merchant_wagon" => Some("prop_merchant_wagon"),
+        "prop_merchant_idle" => Some("prop_merchant_idle"),
         "env_forest" => Some("env_forest"),
         "env_graveyard" => Some("env_graveyard"),
         "env_snowy_wilderness" => Some("env_snowy_wilderness"),

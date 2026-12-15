@@ -43,6 +43,7 @@ fn main() -> anyhow::Result<()> {
                 let mut smoke_near_fence = false;
                 let mut smoke_trigger_ability = false;
                 let mut smoke_rage = false;
+                let mut smoke_showcase_v16 = false;
                 let mut i = 2;
                 while i < args.len() {
                     match args[i].as_str() {
@@ -181,6 +182,10 @@ fn main() -> anyhow::Result<()> {
                             smoke_rage = true;
                             i += 1;
                         }
+                        "--smoke-showcase-v16" => {
+                            smoke_showcase_v16 = true;
+                            i += 1;
+                        }
                         _ => i += 1,
                     }
                 }
@@ -194,6 +199,7 @@ fn main() -> anyhow::Result<()> {
                     smoke_near_fence,
                     smoke_trigger_ability,
                     smoke_rage,
+                    smoke_showcase_v16,
                     screenshot_path,
                 );
             }
@@ -207,7 +213,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    run_windowed_game(None, false, None, None, None, None, false, false, false, None)
+    run_windowed_game(None, false, None, None, None, None, false, false, false, false, None)
 }
 
 fn print_usage() {
@@ -216,7 +222,7 @@ fn print_usage() {
     println!("  minigore2_remastered                    Launch full playable game");
     println!("  minigore2_remastered --validate-assets  Validate all GLBs, LODs, clips, textures, WAVs");
     println!("  minigore2_remastered --benchmark-swarm N  Run 300-tick N-zombie simulation benchmark");
-    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--biome NAME] [--hero NAME] [--graphics-preset NAME] [--smoke-near-fence] [--smoke-trigger-ability] [--screenshot PATH]  Render N live wgpu frames and exit");
+    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--biome NAME] [--hero NAME] [--graphics-preset NAME] [--smoke-near-fence] [--smoke-trigger-ability] [--smoke-rage] [--smoke-showcase-v16] [--screenshot PATH]  Render N live wgpu frames and exit");
 }
 
 fn run_windowed_game(
@@ -229,6 +235,7 @@ fn run_windowed_game(
     smoke_near_fence: bool,
     smoke_trigger_ability: bool,
     smoke_rage: bool,
+    smoke_showcase_v16: bool,
     screenshot_path: Option<std::path::PathBuf>,
 ) -> anyhow::Result<()> {
     let mut config = EngineConfig::load_or_default(CONFIG_PATH).sanitized();
@@ -249,7 +256,8 @@ fn run_windowed_game(
     .with_smoke_hero(smoke_hero)
     .with_smoke_near_fence(smoke_near_fence)
     .with_smoke_trigger_ability(smoke_trigger_ability)
-    .with_smoke_rage(smoke_rage);
+    .with_smoke_rage(smoke_rage)
+    .with_smoke_showcase_v16(smoke_showcase_v16);
     run_app(app, config, runner_cfg)
 }
 

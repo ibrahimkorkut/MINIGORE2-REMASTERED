@@ -15,8 +15,8 @@ use crate::player::{PlayerState, REVIVE_DURATION_SECS, REVIVE_RADIUS};
 use crate::progression::ProgressionState;
 use crate::roguelike::{RunBuildState, RunPassiveKind, RunUpgradeChoice};
 use crate::types::{
-    AudioTrigger, BossKind, CharacterId, GameMode, GameScreen, LootKind, VfxEvent, VoiceEvent,
-    WeaponId, ZombieKind,
+    AudioTrigger, BossKind, CharacterId, CompanionKind, GameMode, GameScreen, LootKind, VfxEvent,
+    VoiceEvent, WeaponId, ZombieKind,
 };
 use crate::weapons::{load_weapon_table_or_default, WeaponInventory};
 use engine_core::InputState;
@@ -31,6 +31,18 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
+
+/// Active allied companion orbiting the player and auto-firing at nearby enemies.
+#[derive(Debug, Clone)]
+pub struct ActiveCompanion {
+    pub id: u32,
+    pub kind: CompanionKind,
+    pub pos: Vec3,
+    pub yaw: f32,
+    pub attack_cooldown: f32,
+    pub orbit_angle: f32,
+    pub ttl: f32,
+}
 
 /// Remote or co-op teammate runtime state managed by the simulation host/snapshot.
 #[derive(Debug, Clone)]
@@ -74,6 +86,8 @@ pub struct GameSimulation {
     projectiles: Vec<Projectile>,
     barrels: Vec<BarrelEntity>,
     loots: Vec<LootEntity>,
+    companions: Vec<ActiveCompanion>,
+    pub merchant_nearby: bool,
 
     wave_director: WaveDirector,
     mission: MissionState,
@@ -139,6 +153,8 @@ impl GameSimulation {
             projectiles: Vec::with_capacity(256),
             barrels: Vec::with_capacity(16),
             loots: Vec::with_capacity(128),
+            companions: Vec::with_capacity(4),
+            merchant_nearby: false,
             wave_director,
             mission,
             combo: ComboTracker::default(),
@@ -201,6 +217,8 @@ impl GameSimulation {
         self.bosses.clear();
         self.projectiles.clear();
         self.loots.clear();
+        self.companions.clear();
+        self.merchant_nearby = false;
         self.combo = ComboTracker::default();
         self.pending_audio.clear();
         self.pending_vfx.clear();
@@ -258,7 +276,7 @@ impl GameSimulation {
                 self.progression.bonus_max_armor(),
             );
             p.position = offsets[idx % offsets.len()];
-            let mut inv = WeaponInventory::from_progression(&WeaponId::all(), &[1; 6]);
+            let mut inv = WeaponInventory::from_progression(&WeaponId::all(), &[1; WeaponId::COUNT]);
             inv.switch_to_weapon(wp);
             self.coop_peers.push(CoopPeer {
                 peer_id: lp.peer_id,
@@ -387,6 +405,14 @@ impl GameSimulation {
             Some(4)
         } else if input.is_key_just_pressed(KeyCode::Digit6) {
             Some(5)
+        } else if input.is_key_just_pressed(KeyCode::Digit7) {
+            Some(6)
+        } else if input.is_key_just_pressed(KeyCode::Digit8) {
+            Some(7)
+        } else if input.is_key_just_pressed(KeyCode::Digit9) {
+            Some(8)
+        } else if input.is_key_just_pressed(KeyCode::Digit0) {
+            Some(9)
         } else {
             None
         };
@@ -453,6 +479,12 @@ impl GameSimulation {
         let fire_held = input.is_mouse_pressed(MouseButton::Left)
             || input.gamepad.right_trigger > 0.25;
         self.local_revive_held = input.is_key_pressed(KeyCode::KeyE);
+        if input.is_key_just_pressed(KeyCode::KeyE)
+            && self.nearby_revive_target.is_none()
+            && self.merchant_nearby
+        {
+            self.try_buy_merchant_supply();
+        }
 
         if let Some(stick) = input.gamepad_aim_axis() {
             let stick_target = self.player.position + Vec3::new(stick.x, 0.0, -stick.y) * 8.0;
@@ -704,6 +736,19 @@ impl GameSimulation {
         // Revive channel resolution across all standing <-> downed pairs.
         self.resolve_coop_revives(dt);
         self.update_nearby_revive_prompt();
+
+        let camp_pos = self.merchant_camp_pos();
+        let camp_dist_sq = Vec2::new(
+            self.player.position.x - camp_pos.x,
+            self.player.position.z - camp_pos.z,
+        )
+        .length_squared();
+        self.merchant_nearby = self.player.is_standing()
+            && self.nearby_revive_target.is_none()
+            && camp_dist_sq <= 4.2 * 4.2;
+
+        // Orbiting companions AI + auto-fire.
+        self.step_companions(dt);
 
         // Projectiles & hit resolution across all players.
         let arena_ext = self.scene_manager.active_scene.biome.arena_half_extents;
@@ -1073,6 +1118,22 @@ impl GameSimulation {
                 VoiceEvent::Beast,
             ));
         }
+        if loot_out.soul_box_picked.is_some() {
+            self.spawn_companion(CompanionKind::GrimReaper, 25.0);
+            self.pending_vfx.push(VfxEvent::HeroAbility {
+                pos: self.player.position,
+                radius: 4.5,
+                color: [0.68, 0.32, 1.0],
+            });
+        }
+        if loot_out.mega_loot_picked {
+            self.spawn_companion(CompanionKind::BattlePenguin, 22.0);
+            self.pending_vfx.push(VfxEvent::HeroAbility {
+                pos: self.player.position,
+                radius: 4.2,
+                color: [1.0, 0.84, 0.22],
+            });
+        }
         if loot_out.victory_chest_collected && self.game_mode == GameMode::Campaign {
             self.mission.on_victory_chest_collected();
             self.progression.mark_biome_completed(self.mission.biome);
@@ -1234,6 +1295,86 @@ impl GameSimulation {
         }
     }
 
+    /// Populates V1.6 combat showcase for `--smoke-showcase-v16`: Dual-Wield SheepLauncher,
+    /// Metusalem, Wormwolf with trailing body segments, new themed zombies, SoulBox, MegaLoot, and companions.
+    pub fn spawn_visual_showcase_v16(&mut self) {
+        self.zombies.clear();
+        self.bosses.clear();
+        self.projectiles.clear();
+        self.loots.clear();
+        self.companions.clear();
+
+        self.progression.unlock_weapon(WeaponId::SheepLauncher);
+        self.weapons = WeaponInventory::from_progression(
+            &self.progression.unlocked_weapons,
+            &self.progression.weapon_levels,
+        );
+        self.weapons.switch_to_weapon(WeaponId::SheepLauncher);
+        self.player.position = Vec3::new(0.0, 0.0, 2.4);
+        self.player.yaw = std::f32::consts::PI;
+        self.player.dual_wield_timer = 15.0;
+        self.run_build.xp_to_next = 9999;
+
+        let sb_id = self.alloc_id();
+        self.loots.push(LootEntity::new(sb_id, LootKind::SoulBox, Vec3::new(-4.5, 0.0, -2.2), 0));
+        let ml_id = self.alloc_id();
+        self.loots.push(LootEntity::new(ml_id, LootKind::MegaLoot, Vec3::new(4.5, 0.0, -2.2), 120));
+
+        self.spawn_companion(CompanionKind::GuardianDemon, 24.0);
+        self.spawn_companion(CompanionKind::GrimReaper, 24.0);
+        self.spawn_companion(CompanionKind::BattlePenguin, 24.0);
+
+        let m_id = self.alloc_id();
+        self.bosses.push(BossEntity::new(m_id, BossKind::Metusalem, Vec3::new(-3.4, 0.0, -3.5), 1.0));
+
+        let w_id = self.alloc_id();
+        let mut worm = BossEntity::new(w_id, BossKind::Wormwolf, Vec3::new(3.6, 0.0, -3.0), 1.0);
+        worm.trail = vec![
+            Vec3::new(3.6, 0.0, -3.0),
+            Vec3::new(4.3, 0.0, -4.1),
+            Vec3::new(5.1, 0.0, -5.0),
+            Vec3::new(6.0, 0.0, -5.6),
+            Vec3::new(6.9, 0.0, -6.0),
+        ];
+        self.bosses.push(worm);
+
+        for (kind, pos) in [
+            (ZombieKind::Alligator, Vec3::new(-1.8, 0.0, -1.5)),
+            (ZombieKind::ZombieElf, Vec3::new(1.8, 0.0, -1.3)),
+            (ZombieKind::ZombieJester, Vec3::new(0.2, 0.0, -2.8)),
+            (ZombieKind::ZombieBlind, Vec3::new(-4.8, 0.0, -0.5)),
+        ] {
+            let id = self.alloc_id();
+            self.zombies.push(ZombieEntity::new(id, kind, pos, 1.0, 1.0, 1.0));
+        }
+
+        for (i, offset) in [Vec3::new(-0.9, 0.55, -0.5), Vec3::new(0.9, 0.45, -1.2)].into_iter().enumerate() {
+            let pid = self.alloc_id();
+            self.projectiles.push(Projectile {
+                id: pid,
+                owner: ProjectileOwner::Player,
+                kind: ProjectileKind::Sheep,
+                pos: self.player.position + offset,
+                prev_pos: self.player.position + offset,
+                vel: Vec3::new(if i == 0 { -2.0 } else { 2.0 }, 0.0, -12.0),
+                radius: 0.30,
+                damage: 90.0,
+                knockback: 6.0,
+                is_crit: false,
+                is_explosive: true,
+                explosion_radius: 3.4,
+                pierce_remaining: 0,
+                cluster_bomblets: 0,
+                ttl: 1.5,
+                color: [1.0, 0.96, 0.92],
+                gravity: 0.0,
+                chill_duration: 0.0,
+                chill_slow_mult: 1.0,
+                alive: true,
+            });
+        }
+    }
+
     /// Hard containment safety clamp keeping players strictly inside the visual perimeter fence.
     #[inline]
     fn clamp_player_to_fence(player: &mut PlayerState, arena_ext: Vec2) {
@@ -1315,6 +1456,140 @@ impl GameSimulation {
     }
 
     #[inline]
+    pub fn companions(&self) -> &[ActiveCompanion] {
+        &self.companions
+    }
+
+    #[inline]
+    pub fn merchant_nearby(&self) -> bool {
+        self.merchant_nearby
+    }
+
+    #[inline]
+    pub fn merchant_camp_pos(&self) -> Vec3 {
+        let ext = self.scene_manager.active_scene.biome.arena_half_extents;
+        Vec3::new(-(ext.x - 4.5).min(18.0), 0.0, -(ext.y - 4.5).min(16.0))
+    }
+
+    /// Spawns a friendly companion around the player (capped at 3 concurrent allies).
+    pub fn spawn_companion(&mut self, kind: CompanionKind, ttl: f32) {
+        if self.companions.len() >= 3 {
+            self.companions.remove(0);
+        }
+        let id = self.alloc_id();
+        let angle = (self.companions.len() as f32) * 2.094_395_2;
+        let offset = Vec3::new(angle.cos() * 2.2, 0.0, angle.sin() * 2.2);
+        self.companions.push(ActiveCompanion {
+            id,
+            kind,
+            pos: self.player.position + offset,
+            yaw: self.player.yaw,
+            attack_cooldown: 0.25,
+            orbit_angle: angle,
+            ttl: ttl.max(1.0),
+        });
+    }
+
+    /// Spends 100G at the arena merchant camp to restore HP/ammo and summon a Guardian Demon.
+    pub fn try_buy_merchant_supply(&mut self) -> bool {
+        if !self.merchant_nearby || self.progression.gold < 100 {
+            return false;
+        }
+        self.progression.gold -= 100;
+        self.player.heal(45.0);
+        self.weapons.add_ammo_all(0.50);
+        self.spawn_companion(CompanionKind::GuardianDemon, 24.0);
+        self.pending_audio.push(AudioTrigger::ExtraSfx("sfx_merchant_land"));
+        self.pending_vfx.push(VfxEvent::HeroAbility {
+            pos: self.player.position,
+            radius: 4.0,
+            color: [1.0, 0.78, 0.22],
+        });
+        true
+    }
+
+    fn step_companions(&mut self, dt: f32) {
+        let p_pos = self.player.position;
+        for comp in &mut self.companions {
+            comp.ttl -= dt;
+            comp.orbit_angle = (comp.orbit_angle + dt * 1.9) % std::f32::consts::TAU;
+            comp.attack_cooldown = (comp.attack_cooldown - dt).max(0.0);
+
+            let desired = Vec3::new(
+                p_pos.x + comp.orbit_angle.cos() * 2.2,
+                0.0,
+                p_pos.z + comp.orbit_angle.sin() * 2.2,
+            );
+            comp.pos += (desired - comp.pos) * (dt * 7.5).min(1.0);
+
+            if comp.attack_cooldown <= 0.0 && comp.ttl > 0.0 {
+                let c_xz = Vec2::new(comp.pos.x, comp.pos.z);
+                let mut best: Option<(f32, Vec3)> = None;
+                for z in &self.zombies {
+                    if !z.is_alive() {
+                        continue;
+                    }
+                    let d_sq = Vec2::new(z.pos.x, z.pos.z).distance_squared(c_xz);
+                    if d_sq <= 14.0 * 14.0 && best.map_or(true, |(bd, _)| d_sq < bd) {
+                        best = Some((d_sq, z.pos));
+                    }
+                }
+                for b in &self.bosses {
+                    if !b.is_alive() {
+                        continue;
+                    }
+                    let d_sq = Vec2::new(b.pos.x, b.pos.z).distance_squared(c_xz);
+                    if d_sq <= 14.0 * 14.0 && best.map_or(true, |(bd, _)| d_sq < bd) {
+                        best = Some((d_sq, b.pos));
+                    }
+                }
+                if let Some((_, target)) = best {
+                    let dir = Vec3::new(target.x - comp.pos.x, 0.0, target.z - comp.pos.z)
+                        .normalize_or_zero();
+                    comp.yaw = dir.x.atan2(dir.z);
+                    let (interval, dmg, color) = match comp.kind {
+                        CompanionKind::GuardianDemon => (0.55, 38.0, [1.0, 0.35, 0.15]),
+                        CompanionKind::GrimReaper => (0.75, 52.0, [0.72, 0.30, 1.0]),
+                        CompanionKind::BattlePenguin => (0.45, 28.0, [0.35, 0.85, 1.0]),
+                    };
+                    comp.attack_cooldown = interval;
+                    let origin = comp.pos + Vec3::Y * 0.95 + dir * 0.45;
+                    let pid = self.next_entity_id;
+                    self.next_entity_id = self.next_entity_id.wrapping_add(1).max(1);
+                    self.projectiles.push(Projectile {
+                        id: pid,
+                        owner: ProjectileOwner::Player,
+                        kind: ProjectileKind::Bullet,
+                        pos: origin,
+                        prev_pos: origin,
+                        vel: dir * 28.0,
+                        radius: 0.16,
+                        damage: dmg,
+                        knockback: 3.5,
+                        is_crit: false,
+                        is_explosive: false,
+                        explosion_radius: 0.0,
+                        pierce_remaining: 0,
+                        cluster_bomblets: 0,
+                        ttl: 0.75,
+                        color,
+                        gravity: 0.0,
+                        chill_duration: if comp.kind == CompanionKind::BattlePenguin { 1.6 } else { 0.0 },
+                        chill_slow_mult: 0.65,
+                        alive: true,
+                    });
+                    self.pending_vfx.push(VfxEvent::MuzzleFlash {
+                        pos: origin,
+                        dir,
+                        color,
+                    });
+                }
+            }
+        }
+        self.companions.retain(|c| c.ttl > 0.0);
+    }
+
+    #[inline]
     pub fn active_scene(&self) -> &LoadedScene {
         &self.scene_manager.active_scene
     }
@@ -1383,6 +1658,8 @@ impl GameSimulation {
         self.bosses.clear();
         self.projectiles.clear();
         self.loots.clear();
+        self.companions.clear();
+        self.merchant_nearby = false;
         self.pending_audio.clear();
         self.pending_vfx.clear();
         self.screen_shake_trauma = 0.0;
@@ -1498,8 +1775,10 @@ impl GameSimulation {
         let crit = actor.character.crit_bonus() + run_build.map_or(0.0, |b| b.bonus_crit_chance());
         let run_rank = run_build.map_or(1, |b| b.weapon_run_level(active_id));
         let evolved = run_build.is_some_and(|b| b.is_evolved(active_id));
+        let dual_wield =
+            evolved || weapons.active_slot().level >= 5 || actor.dual_wield_timer > 0.0;
 
-        if let Some(fire_res) = weapons.try_fire_with_build(
+        if let Some(fire_res) = weapons.try_fire_with_dual_wield(
             muzzle,
             aim_dir,
             dmg_mult,
@@ -1509,6 +1788,7 @@ impl GameSimulation {
             crit,
             run_rank,
             evolved,
+            dual_wield,
             rng,
         ) {
             pending_audio.push(fire_res.audio);
@@ -1520,7 +1800,7 @@ impl GameSimulation {
                 slot.mag_ammo = (slot.mag_ammo + 1).min(slot.max_mag);
             }
 
-            let chill_duration = if matches!(
+            let chill_duration: f32 = if matches!(
                 actor.character,
                 CharacterId::EmperorPenguin | CharacterId::MiniPenguin
             ) {
@@ -1534,7 +1814,16 @@ impl GameSimulation {
                 let id = *next_entity_id;
                 *next_entity_id = (*next_entity_id).wrapping_add(1).max(1);
                 let ttl = (shot.range / shot.speed.max(1.0)).max(0.25);
-                let vel = if shot.is_grenade {
+                let kind = if shot.is_sheep {
+                    ProjectileKind::Sheep
+                } else if active_id == WeaponId::BombToss {
+                    ProjectileKind::Bomb
+                } else if shot.is_grenade {
+                    ProjectileKind::Grenade
+                } else {
+                    ProjectileKind::Bullet
+                };
+                let vel = if shot.is_grenade && !shot.is_sheep {
                     Vec3::new(shot.direction.x * shot.speed, 5.2, shot.direction.z * shot.speed)
                 } else {
                     shot.direction * shot.speed
@@ -1542,26 +1831,28 @@ impl GameSimulation {
                 projectiles.push(Projectile {
                     id,
                     owner: ProjectileOwner::Player,
-                    kind: if shot.is_grenade {
-                        ProjectileKind::Grenade
-                    } else {
-                        ProjectileKind::Bullet
-                    },
+                    kind,
                     pos: shot.origin,
                     prev_pos: shot.origin,
                     vel,
-                    radius: if shot.is_grenade { 0.25 } else { 0.14 },
+                    radius: if shot.is_sheep {
+                        0.30
+                    } else if shot.is_grenade {
+                        0.25
+                    } else {
+                        0.14
+                    },
                     damage: shot.damage,
                     knockback: shot.knockback,
                     is_crit: shot.is_crit,
-                    is_explosive: shot.is_grenade,
+                    is_explosive: shot.is_grenade || shot.is_sheep,
                     explosion_radius: shot.explosion_radius * expl_mult,
                     pierce_remaining: shot.pierce_remaining,
                     cluster_bomblets: shot.cluster_bomblets,
                     ttl,
                     color: shot.color,
-                    gravity: if shot.is_grenade { 14.5 } else { 0.0 },
-                    chill_duration,
+                    gravity: if shot.is_grenade && !shot.is_sheep { 14.5 } else { 0.0 },
+                    chill_duration: chill_duration.max(shot.chill_duration),
                     chill_slow_mult: 0.70,
                     alive: true,
                 });
@@ -2168,6 +2459,8 @@ impl GameSimulation {
                     ProjectileKind::Grenade => 1,
                     ProjectileKind::ToxicSpit => 2,
                     ProjectileKind::AcidOrb => 3,
+                    ProjectileKind::Sheep => 4,
+                    ProjectileKind::Bomb => 5,
                 },
                 pos: p.pos.to_array(),
                 color: p.color,
@@ -2196,6 +2489,8 @@ impl GameSimulation {
                     LootKind::Clover => 3,
                     LootKind::VictoryChest => 4,
                     LootKind::XpGem => 5,
+                    LootKind::SoulBox => 6,
+                    LootKind::MegaLoot => 7,
                 },
                 pos: l.pos.to_array(),
             })
@@ -2280,7 +2575,7 @@ impl GameSimulation {
             } else {
                 let ch = character_from_idx(np.hero_idx).unwrap_or(CharacterId::JohnHero);
                 let mut ps = PlayerState::new(ch, 0.0, 0.0, 0.0);
-                let mut inv = WeaponInventory::from_progression(&WeaponId::all(), &[1; 6]);
+                let mut inv = WeaponInventory::from_progression(&WeaponId::all(), &[1; WeaponId::COUNT]);
                 apply_net_to_player(np, &mut ps, &mut inv, false);
                 next_peers.push(CoopPeer {
                     peer_id: np.peer_id,
@@ -2349,6 +2644,8 @@ impl GameSimulation {
                     1 => ProjectileKind::Grenade,
                     2 => ProjectileKind::ToxicSpit,
                     3 => ProjectileKind::AcidOrb,
+                    4 => ProjectileKind::Sheep,
+                    5 => ProjectileKind::Bomb,
                     _ => ProjectileKind::Bullet,
                 },
                 pos: Vec3::from(np.pos),
@@ -2389,6 +2686,8 @@ impl GameSimulation {
                     3 => LootKind::Clover,
                     4 => LootKind::VictoryChest,
                     5 => LootKind::XpGem,
+                    6 => LootKind::SoulBox,
+                    7 => LootKind::MegaLoot,
                     _ => LootKind::Coin,
                 };
                 LootEntity::new(nl.id, kind, Vec3::from(nl.pos), 5)
@@ -2533,7 +2832,7 @@ fn vfx_to_hint(ev: &VfxEvent) -> Option<NetVfxHint> {
         VfxEvent::HitSpark { pos } => Some(NetVfxHint::HitSpark {
             pos: pos.to_array(),
         }),
-        VfxEvent::BulletTracer { .. } | VfxEvent::HeroAbility { .. } => None,
+        VfxEvent::BulletTracer { .. } | VfxEvent::HeroAbility { .. } | VfxEvent::MeatChunks { .. } => None,
     }
 }
 
@@ -2566,21 +2865,17 @@ fn zombie_from_idx(idx: u8) -> ZombieKind {
 }
 
 fn boss_to_idx(kind: BossKind) -> u8 {
-    match kind {
-        BossKind::LumberjackTitan => 0,
-        BossKind::NecromancerLord => 1,
-        BossKind::FrankensteinMonstrosity => 2,
-        BossKind::WinterGeneral => 3,
-    }
+    BossKind::all()
+        .iter()
+        .position(|&k| k == kind)
+        .unwrap_or(0) as u8
 }
 
 fn boss_from_idx(idx: u8) -> BossKind {
-    match idx {
-        1 => BossKind::NecromancerLord,
-        2 => BossKind::FrankensteinMonstrosity,
-        3 => BossKind::WinterGeneral,
-        _ => BossKind::LumberjackTitan,
-    }
+    BossKind::all()
+        .get(idx as usize)
+        .copied()
+        .unwrap_or(BossKind::LumberjackTitan)
 }
 
 fn anim_to_id(clip: &str) -> u8 {

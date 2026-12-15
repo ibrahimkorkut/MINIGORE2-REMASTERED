@@ -44,6 +44,10 @@ pub struct PlayerUpgradeLevels {
     pub magnet_radius: u8,
 }
 
+fn default_weapon_levels() -> Vec<u8> {
+    vec![1; WeaponId::COUNT]
+}
+
 /// Persistent player profile saved to disk across runs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -53,7 +57,8 @@ pub struct ProgressionState {
     pub highest_wave: u32,
     pub unlocked_characters: Vec<CharacterId>,
     pub unlocked_weapons: Vec<WeaponId>,
-    pub weapon_levels: [u8; 6],
+    #[serde(default = "default_weapon_levels")]
+    pub weapon_levels: Vec<u8>,
     pub player_upgrade_levels: PlayerUpgradeLevels,
     pub completed_biomes: Vec<BiomeId>,
     #[serde(default)]
@@ -72,7 +77,7 @@ impl Default for ProgressionState {
                 CharacterId::SantaClaus,
             ],
             unlocked_weapons: vec![WeaponId::Pistol, WeaponId::Shotgun],
-            weapon_levels: [1; 6],
+            weapon_levels: default_weapon_levels(),
             player_upgrade_levels: PlayerUpgradeLevels::default(),
             completed_biomes: Vec::new(),
             completed_challenges: Vec::new(),
@@ -112,7 +117,7 @@ impl ProgressionState {
     }
 
     pub fn weapon_level(&self, w: WeaponId) -> u8 {
-        self.weapon_levels[w.index()].clamp(1, 5)
+        self.weapon_levels.get(w.index()).copied().unwrap_or(1).clamp(1, 5)
     }
 
     pub fn player_upgrade_level(&self, kind: UpgradeKind) -> u8 {
@@ -188,6 +193,9 @@ impl ProgressionState {
         }
         self.gold -= cost;
         let idx = w.index();
+        if self.weapon_levels.len() < WeaponId::COUNT {
+            self.weapon_levels.resize(WeaponId::COUNT, 1);
+        }
         self.weapon_levels[idx] = (self.weapon_levels[idx] + 1).min(5);
         true
     }
@@ -266,5 +274,26 @@ mod tests {
             }
         }
         assert_eq!(prog.unlocked_biomes().len(), all.len());
+    }
+
+    #[test]
+    fn legacy_six_element_weapon_levels_save_migrates_cleanly() {
+        let legacy_json = r#"{
+            "gold": 420,
+            "total_kills": 99,
+            "highest_wave": 4,
+            "unlocked_characters": ["JohnHero"],
+            "unlocked_weapons": ["Pistol", "Shotgun", "Minigun"],
+            "weapon_levels": [2, 3, 1, 5, 1, 4]
+        }"#;
+        let mut parsed: ProgressionState = serde_json::from_str(legacy_json).expect("legacy save loads");
+        assert_eq!(parsed.weapon_level(WeaponId::Shotgun), 3);
+        assert_eq!(parsed.weapon_level(WeaponId::Chainsaw), 1);
+        assert_eq!(parsed.weapon_level(WeaponId::SheepLauncher), 1);
+        assert!(parsed.unlock_weapon(WeaponId::SheepLauncher) == false); // 420G < 1100G
+        parsed.gold = 2000;
+        assert!(parsed.unlock_weapon(WeaponId::SheepLauncher));
+        assert!(parsed.upgrade_weapon(WeaponId::SheepLauncher));
+        assert_eq!(parsed.weapon_level(WeaponId::SheepLauncher), 2);
     }
 }

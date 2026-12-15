@@ -14,6 +14,10 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 
 ## Key Features
 
+- **15 Weapons, Dual-Wield Overdrive, 31 Enemies, 10 Bosses, Companions & Arena Merchant (`V1.6`)**:
+  - Expanded the arsenal to **15 weapons** (*Dual Pistol*, *Pump Shotgun*, *Super Shotgun*, *Assault Rifle*, *Vulcan Minigun*, *Grenade Launcher*, *Sheep Launcher* with homing hopping sheep, *Penguin Pistol*, *Cossack Bomb*, *Ripper Chainsaw*, *Woodsman Axe*, *Silver Axe*, *War Hammer*, *Pirate Sabre*, *Broad Sword*), complete with **7 real 3D Dual-Wield weapon models** and a scrollable weapon selector + 2-row hotbar.
+  - Unleashed **15 new themed enemies** (`31` total) and **6 new giant bosses** (`10` total, including *Metusalem* and multi-segment *Wormwolf* with articulated `WormwolfBody` trail segments).
+  - Added **Soul Boxes**, **Mega Loot**, 3 auto-firing orbiting **Companions** (*Guardian Demon*, *Mini Reaper*, *Battle Penguin*), an interactive **`[E]` Arena Merchant Camp**, and bouncing 3D `MeatChunks` gore particles.
 - **All 26 Playable Heroes, Real 3D `*Beast` Forms & Authentic Audio (`V1.5`)**:
   - Unlocked the complete **26-hero Minigore 2 roster** (including *Uncle Jerry*, *Grandpa*, *Grandma*, *Kid Gore*, *Hook Champ*, *Sensei Evan*, *Enviro-Bear*, *Easter Bunny*, *Fly Lord*, *Friendly Furry*, *Undead Jenny*, *Zombieville*, *White Suit Gore*, *Xmas John*, *Evan Hsu*, *Baby Penguin*) with 6-column scrollable portrait selection and unique passives/`[F]` active skills.
   - **Authentic 3D Beast Transformations**: Activating 3-Clover Rage swaps your hero's skeleton and mesh into their real sculpted **`*Beast` 3D model** (*JohnGoreBeast*, *EnviroBearBeast*, *SantaBeast*, etc.) with a glowing rage aura instead of merely scaling up.
@@ -43,13 +47,18 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 - **Modern Forward PBR Vulkan Renderer**:
   - Cook-Torrance GGX shading, 2-cascade `2048×2048` PCF shadows, GPU skinning (`64` joints), GPU instancing, frustum culling, LOD0/LOD1 switching, 8 dynamic point lights, HDR bloom, ACES tonemapping, and rain/fog atmosphere effects.
 - **26 Playable Heroes**: Complete Minigore 2 hero roster — *John Gore*, *Jenny Hunter*, *Ranger Warden*, *Shadow Ninja*, *Sir Paladin*, *Battle Santa*, *Gangster Gore*, *Zombie Gore*, *Hex Scarecrow*, *Emperor Penguin*, *Grandpa*, *Grandma*, *Uncle Jerry*, *Kid Gore*, *Hook Champ*, *Sensei Evan*, *Enviro-Bear*, *Easter Bunny*, *Fly Lord*, *Friendly Furry*, *Undead Jenny*, *Zombieville*, *White Suit Gore*, *Xmas John*, *Evan Hsu*, and *Baby Penguin* — each with unique stats, passive trait, `[F]` active skill, and real 3D `*Beast` transformation.
-- **6 Upgradeable Weapons (Lv. 1–5)**: *Dual Pistol*, *Pump Shotgun*, *Assault Rifle*, *Vulcan Minigun*, *Grenade Launcher*, and *Ripper Chainsaw* (plus permanent hero passives in the Armory Shop).
-- **16+ Enemy Archetypes & 4 Giant Bosses**: Zombie hordes + iconic *Pork Guard*, *Pork Druid*, *Chef Minion*, *Furry Imp*, *Grim Reaper*, *Moose*, *Penguin*, *Bunny Beast*, and bosses (*Lumberjack Titan*, *Necromancer Lord*, *Frankenstein*, *Winter General*).
+- **15 Upgradeable Weapons (Lv. 1–5) & 7 Dual-Wield Models**: *Dual Pistol*, *Pump Shotgun*, *Super Shotgun*, *Assault Rifle*, *Vulcan Minigun*, *Grenade Launcher*, *Sheep Launcher*, *Penguin Pistol*, *Cossack Bomb*, *Ripper Chainsaw*, *Woodsman Axe*, *Silver Axe*, *War Hammer*, *Pirate Sabre*, and *Broad Sword* (plus permanent hero passives in the Armory Shop).
+- **31 Enemy Archetypes & 10 Giant Bosses**: Zombie hordes + iconic *Pork Guard*, *Pork Druid*, *Chef Minion*, *Furry Imp*, *Grim Reaper*, *Alligator*, *Vulture*, *Feral Sheep*, *Domovoi*, *Greedy Goblin*, *Evil Guard*, *Blind Walker*, themed heroes-turned-zombies, and 10 bosses (*Lumberjack Titan*, *Necromancer Lord*, *Frankenstein*, *Winter General*, *Metusalem*, *Wormwolf*, *Cossack General*, *Cossack Giant*, *Pork Giant*, *Furry Giant*).
 - **3D Tactile Arcade UI**: Embedded Blender 5.2 hero/weapon/passive portraits and live Vulkan stage map thumbnails across every selection and upgrade screen, Clover Rage (`3 Clovers`), explosive barrel chains, spatial 3D audio, tactical radar minimap, and `F3` performance profiler.
 
 ---
 
 ## Screenshots
+
+### V1.6 15-Weapon Arsenal, Dual-Wield Overdrive, 10 Bosses & Companions
+| 15-Weapon Scrollable Arsenal & 3D Icons | Metusalem, Wormwolf, Companions & 15-Slot HUD |
+|---|---|
+| ![15 Weapons V1.6](documentation/v16_weapons.png) | ![V1.6 Combat Showcase](documentation/v16_combat_showcase.png) |
 
 ### V1.5 Complete 26-Hero Roster & Real 3D `*Beast` Forms
 | 26-Hero Scrollable Roster & Portraits | John Gore Beast Form (`JohnGoreBeast`) |

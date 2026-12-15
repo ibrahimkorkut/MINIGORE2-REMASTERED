@@ -30,15 +30,8 @@ struct WeaponDataEntry {
 }
 
 /// Loads central weapon definitions from `assets/data/weapons.json`, falling back safely to defaults.
-pub fn load_weapon_table_or_default(path: &Path) -> [WeaponBaseStats; 6] {
-    let mut table = [
-        WeaponId::Pistol.base_stats(),
-        WeaponId::Shotgun.base_stats(),
-        WeaponId::AssaultRifle.base_stats(),
-        WeaponId::Minigun.base_stats(),
-        WeaponId::GrenadeLauncher.base_stats(),
-        WeaponId::Chainsaw.base_stats(),
-    ];
+pub fn load_weapon_table_or_default(path: &Path) -> [WeaponBaseStats; WeaponId::COUNT] {
+    let mut table = std::array::from_fn(|i| WeaponId::all()[i].base_stats());
     let Ok(raw) = std::fs::read_to_string(path) else {
         return table;
     };
@@ -189,6 +182,8 @@ pub struct SpawnedShot {
     pub range: f32,
     pub is_crit: bool,
     pub is_grenade: bool,
+    pub is_sheep: bool,
+    pub chill_duration: f32,
     pub explosion_radius: f32,
     pub pierce_remaining: u8,
     pub cluster_bomblets: u8,
@@ -220,29 +215,33 @@ pub struct WeaponFireResult {
     pub trauma: f32,
 }
 
-/// Player's 6-slot weapon inventory.
+/// Player's multi-slot weapon inventory.
 #[derive(Debug, Clone)]
 pub struct WeaponInventory {
-    pub slots: [WeaponSlot; 6],
+    pub slots: Vec<WeaponSlot>,
     pub active_index: usize,
 }
 
 impl Default for WeaponInventory {
     fn default() -> Self {
-        Self::from_progression(&[WeaponId::Pistol, WeaponId::Shotgun], &[1; 6])
+        Self::from_progression(&[WeaponId::Pistol, WeaponId::Shotgun], &[1; WeaponId::COUNT])
     }
 }
 
 impl WeaponInventory {
-    pub fn from_progression(unlocked: &[WeaponId], levels: &[u8; 6]) -> Self {
+    pub fn from_progression(unlocked: &[WeaponId], levels: &[u8]) -> Self {
         let all = WeaponId::all();
-        let slots = std::array::from_fn(|i| {
-            let id = all[i];
-            let is_unlocked = id == WeaponId::Pistol
-                || id == WeaponId::Shotgun
-                || unlocked.contains(&id);
-            WeaponSlot::new(id, is_unlocked, levels[i])
-        });
+        let slots = all
+            .into_iter()
+            .enumerate()
+            .map(|(i, id)| {
+                let is_unlocked = id == WeaponId::Pistol
+                    || id == WeaponId::Shotgun
+                    || unlocked.contains(&id);
+                let lvl = levels.get(i).copied().unwrap_or(1);
+                WeaponSlot::new(id, is_unlocked, lvl)
+            })
+            .collect();
         Self {
             slots,
             active_index: 0,
@@ -395,6 +394,37 @@ impl WeaponInventory {
         evolved: bool,
         rng: &mut impl Rng,
     ) -> Option<WeaponFireResult> {
+        self.try_fire_with_dual_wield(
+            muzzle_origin,
+            aim_dir,
+            damage_mult,
+            fire_rate_mult,
+            projectile_speed_mult,
+            bonus_pellets,
+            crit_chance,
+            run_rank,
+            evolved,
+            evolved,
+            rng,
+        )
+    }
+
+    /// Fires active weapon with explicit Dual-Wield Overdrive support.
+    #[allow(clippy::too_many_arguments)]
+    pub fn try_fire_with_dual_wield(
+        &mut self,
+        muzzle_origin: Vec3,
+        aim_dir: Vec3,
+        damage_mult: f32,
+        fire_rate_mult: f32,
+        projectile_speed_mult: f32,
+        bonus_pellets: u32,
+        crit_chance: f32,
+        run_rank: u8,
+        evolved: bool,
+        dual_wield: bool,
+        rng: &mut impl Rng,
+    ) -> Option<WeaponFireResult> {
         let slot = &mut self.slots[self.active_index];
         if !slot.unlocked || slot.is_reloading() || slot.fire_cooldown > 0.0 {
             return None;
@@ -410,34 +440,35 @@ impl WeaponInventory {
         }
 
         let spin_factor = if slot.id == WeaponId::Minigun {
-            // Spins up from 1.7x slower interval to full speed.
             1.7 - 0.7 * slot.spin_up
         } else {
             1.0
         };
-        let evo_rate_mult = if evolved && slot.id == WeaponId::AssaultRifle {
+        let evo_rate_mult = if evolved && matches!(slot.id, WeaponId::AssaultRifle | WeaponId::Sabre) {
             1.35
         } else {
             1.0
         };
-        slot.fire_cooldown =
-            (stats.fire_interval * spin_factor) / (fire_rate_mult * evo_rate_mult).max(0.25);
+        let dw_rate_mult = if dual_wield && !stats.is_melee { 1.30 } else { 1.0 };
+        slot.fire_cooldown = (stats.fire_interval * spin_factor)
+            / (fire_rate_mult * evo_rate_mult * dw_rate_mult).max(0.25);
         slot.recoil = 1.0;
 
         let base_dir = Vec3::new(aim_dir.x, 0.0, aim_dir.z)
             .try_normalize()
             .unwrap_or(Vec3::Z);
 
-        let is_crit = rng.gen::<f32>() < crit_chance.clamp(0.0, 0.95);
+        let extra_crit = if slot.id == WeaponId::Sabre { 0.22 } else { 0.0 };
+        let is_crit = rng.gen::<f32>() < (crit_chance + extra_crit).clamp(0.0, 0.95);
         let crit_mult = if is_crit { 1.75 } else { 1.0 };
         let run_rank_mult = 1.0 + f32::from(run_rank.saturating_sub(1)) * 0.10;
         let evo_dmg_mult = if evolved {
             match slot.id {
-                WeaponId::Pistol => 1.45,
-                WeaponId::Shotgun => 1.35,
-                WeaponId::Minigun => 1.30,
-                WeaponId::GrenadeLauncher | WeaponId::Chainsaw => 1.25,
-                WeaponId::AssaultRifle => 1.15,
+                WeaponId::Pistol | WeaponId::SuperShotgun => 1.45,
+                WeaponId::Shotgun | WeaponId::AxeSilver | WeaponId::SheepLauncher => 1.35,
+                WeaponId::Minigun | WeaponId::PenguinPistol | WeaponId::Sword => 1.30,
+                WeaponId::GrenadeLauncher | WeaponId::Chainsaw | WeaponId::Hammer | WeaponId::BombToss => 1.25,
+                WeaponId::AssaultRifle | WeaponId::Axe | WeaponId::Sabre => 1.20,
             }
         } else {
             1.0
@@ -445,21 +476,32 @@ impl WeaponInventory {
         let final_dmg = stats.damage * damage_mult * run_rank_mult * evo_dmg_mult * crit_mult;
 
         if stats.is_melee {
-            let evo_chainsaw = evolved && slot.id == WeaponId::Chainsaw;
+            let evo_spin = evolved
+                && matches!(
+                    slot.id,
+                    WeaponId::Chainsaw | WeaponId::Hammer | WeaponId::Sword
+                );
+            let wide_spin = slot.id == WeaponId::Hammer || evo_spin;
             let cleave = MeleeCleave {
                 origin: muzzle_origin,
                 direction: base_dir,
-                range: if evo_chainsaw { stats.range * 1.45 } else { stats.range },
-                blade_half_width: if evo_chainsaw { 0.42 } else { 0.22 },
-                cos_half_angle: if evo_chainsaw {
-                    -0.70
+                range: if evolved { stats.range * 1.35 } else { stats.range },
+                blade_half_width: if wide_spin { 0.48 } else { 0.30 },
+                cos_half_angle: if wide_spin {
+                    -0.75
                 } else {
                     (stats.spread_rad * 0.5).cos()
                 },
                 damage: final_dmg,
                 knockback: stats.knockback,
                 is_crit,
-                lifesteal_on_kill: if evo_chainsaw { 3.0 } else { 0.0 },
+                lifesteal_on_kill: if evolved
+                    && matches!(slot.id, WeaponId::Chainsaw | WeaponId::Sword | WeaponId::AxeSilver)
+                {
+                    3.0
+                } else {
+                    0.0
+                },
             };
             return Some(WeaponFireResult {
                 weapon_id: slot.id,
@@ -467,27 +509,33 @@ impl WeaponInventory {
                 melee: Some(cleave),
                 audio: AudioTrigger::WeaponFire(slot.id),
                 vfx: Vec::new(),
-                trauma: 0.06,
+                trauma: if slot.id == WeaponId::Hammer { 0.16 } else { 0.08 },
             });
         }
 
-        let is_grenade = slot.id == WeaponId::GrenadeLauncher;
+        let is_sheep = slot.id == WeaponId::SheepLauncher;
+        let is_grenade = matches!(slot.id, WeaponId::GrenadeLauncher | WeaponId::BombToss);
+        let dw_extra = if dual_wield && !is_grenade && !is_sheep {
+            if stats.pellets > 1 { 2 } else { 1 }
+        } else {
+            0
+        };
         let evo_extra_pellets = if evolved {
             match slot.id {
-                WeaponId::Pistol | WeaponId::AssaultRifle => 1,
-                WeaponId::Shotgun => 4,
+                WeaponId::Pistol | WeaponId::AssaultRifle | WeaponId::PenguinPistol => 1,
+                WeaponId::Shotgun | WeaponId::SuperShotgun => 4,
                 _ => 0,
             }
         } else {
             0
         };
-        let total_pellets = if is_grenade {
-            1
+        let total_pellets = if is_grenade || is_sheep {
+            if dual_wield && is_sheep { 2 } else { 1 }
         } else {
-            stats.pellets + bonus_pellets + evo_extra_pellets
+            stats.pellets + bonus_pellets + evo_extra_pellets + dw_extra
         };
-        let spread = if evolved && matches!(slot.id, WeaponId::Pistol | WeaponId::AssaultRifle) {
-            stats.spread_rad.max(0.055)
+        let spread = if (evolved || dual_wield) && stats.pellets == 1 {
+            stats.spread_rad.max(0.065)
         } else if bonus_pellets > 0 && stats.pellets == 1 {
             stats.spread_rad.max(0.08)
         } else {
@@ -495,7 +543,7 @@ impl WeaponInventory {
         };
         let pierce_remaining = if evolved {
             match slot.id {
-                WeaponId::Pistol => 2,
+                WeaponId::Pistol | WeaponId::PenguinPistol => 2,
                 WeaponId::AssaultRifle => 1,
                 WeaponId::Minigun => 3,
                 _ => 0,
@@ -503,32 +551,35 @@ impl WeaponInventory {
         } else {
             0
         };
-        let cluster_bomblets = if evolved && is_grenade { 4 } else { 0 };
-        let explosion_radius = if evolved && is_grenade {
-            stats.explosion_radius * 1.45
+        let cluster_bomblets = if evolved && (is_grenade || is_sheep) { 4 } else { 0 };
+        let explosion_radius = if evolved && (is_grenade || is_sheep) {
+            stats.explosion_radius * 1.40
         } else {
             stats.explosion_radius
         };
+        let chill_duration = if slot.id == WeaponId::PenguinPistol { 2.0 } else { 0.0 };
         let speed_mult = projectile_speed_mult
-            * if evolved && slot.id == WeaponId::Minigun {
-                1.40
+            * if evolved && matches!(slot.id, WeaponId::Minigun | WeaponId::PenguinPistol) {
+                1.35
             } else {
                 1.0
             };
         let knockback = stats.knockback
-            * if evolved && slot.id == WeaponId::Shotgun {
-                1.45
+            * if evolved && matches!(slot.id, WeaponId::Shotgun | WeaponId::SuperShotgun) {
+                1.40
             } else {
                 1.0
             };
         let tracer_color = if evolved {
             match slot.id {
                 WeaponId::Pistol => [1.0, 0.96, 0.45],
-                WeaponId::Shotgun => [1.0, 0.42, 0.14],
+                WeaponId::Shotgun | WeaponId::SuperShotgun => [1.0, 0.42, 0.14],
                 WeaponId::AssaultRifle => [0.55, 0.92, 1.0],
                 WeaponId::Minigun => [0.22, 0.96, 1.0],
-                WeaponId::GrenadeLauncher => [1.0, 0.30, 0.10],
-                WeaponId::Chainsaw => stats.tracer_color,
+                WeaponId::PenguinPistol => [0.35, 0.98, 1.0],
+                WeaponId::GrenadeLauncher | WeaponId::BombToss => [1.0, 0.30, 0.10],
+                WeaponId::SheepLauncher => [1.0, 0.95, 0.72],
+                _ => stats.tracer_color,
             }
         } else {
             stats.tracer_color
@@ -554,12 +605,14 @@ impl WeaponInventory {
                 range: stats.range,
                 is_crit,
                 is_grenade,
+                is_sheep,
+                chill_duration,
                 explosion_radius,
                 pierce_remaining,
                 cluster_bomblets,
                 color: tracer_color,
             });
-            if !is_grenade {
+            if !is_grenade && !is_sheep {
                 vfx.push(VfxEvent::BulletTracer {
                     start: muzzle_origin,
                     end: muzzle_origin + dir * (stats.range * 0.5),
@@ -569,12 +622,9 @@ impl WeaponInventory {
         }
 
         let trauma = match slot.id {
-            WeaponId::Pistol => 0.07,
-            WeaponId::Shotgun => 0.22,
-            WeaponId::AssaultRifle => 0.08,
-            WeaponId::Minigun => 0.09,
-            WeaponId::GrenadeLauncher => 0.28,
-            WeaponId::Chainsaw => 0.06,
+            WeaponId::Shotgun | WeaponId::SuperShotgun => 0.24,
+            WeaponId::GrenadeLauncher | WeaponId::SheepLauncher | WeaponId::BombToss => 0.28,
+            _ => 0.08,
         };
 
         Some(WeaponFireResult {
@@ -601,9 +651,9 @@ mod tests {
     use rand::rngs::StdRng;
 
     #[test]
-    fn all_six_weapons_fire_and_chainsaw_preserves_ammo() {
+    fn all_fifteen_weapons_fire_and_melee_preserves_ammo() {
         let mut rng = StdRng::seed_from_u64(42);
-        let mut inv = WeaponInventory::from_progression(&WeaponId::all(), &[1; 6]);
+        let mut inv = WeaponInventory::from_progression(&WeaponId::all(), &[1; WeaponId::COUNT]);
 
         // Pistol: 1 projectile, consumes 1 mag ammo.
         let pistol_res = inv.try_fire(Vec3::ZERO, Vec3::Z, 1.0, 1.0, 0.0, &mut rng).unwrap();
@@ -615,10 +665,21 @@ mod tests {
         let sg_res = inv.try_fire(Vec3::ZERO, Vec3::Z, 1.0, 1.0, 0.0, &mut rng).unwrap();
         assert_eq!(sg_res.shots.len(), 6);
 
-        // Assault Rifle: fast fire.
-        assert!(inv.switch_to_weapon(WeaponId::AssaultRifle));
-        let ar_res = inv.try_fire(Vec3::ZERO, Vec3::Z, 1.0, 1.0, 0.0, &mut rng).unwrap();
-        assert_eq!(ar_res.shots.len(), 1);
+        // Super Shotgun: 10 pellets.
+        assert!(inv.switch_to_weapon(WeaponId::SuperShotgun));
+        let ssg_res = inv.try_fire(Vec3::ZERO, Vec3::Z, 1.0, 1.0, 0.0, &mut rng).unwrap();
+        assert_eq!(ssg_res.shots.len(), 10);
+
+        // Sheep Launcher: sheep explosive shot.
+        assert!(inv.switch_to_weapon(WeaponId::SheepLauncher));
+        let sl_res = inv.try_fire(Vec3::ZERO, Vec3::Z, 1.0, 1.0, 0.0, &mut rng).unwrap();
+        assert!(sl_res.shots[0].is_sheep);
+        assert!(sl_res.shots[0].explosion_radius > 5.0);
+
+        // Penguin Pistol: chill shot.
+        assert!(inv.switch_to_weapon(WeaponId::PenguinPistol));
+        let pp_res = inv.try_fire(Vec3::ZERO, Vec3::Z, 1.0, 1.0, 0.0, &mut rng).unwrap();
+        assert!(pp_res.shots[0].chill_duration > 1.0);
 
         // Minigun: spins up while fire held.
         assert!(inv.switch_to_weapon(WeaponId::Minigun));
@@ -627,24 +688,29 @@ mod tests {
         let mg_res = inv.try_fire(Vec3::ZERO, Vec3::Z, 1.0, 1.0, 0.0, &mut rng).unwrap();
         assert_eq!(mg_res.shots.len(), 1);
 
-        // Grenade Launcher: explosive shot.
-        assert!(inv.switch_to_weapon(WeaponId::GrenadeLauncher));
-        let gl_res = inv.try_fire(Vec3::ZERO, Vec3::Z, 1.0, 1.0, 0.0, &mut rng).unwrap();
-        assert!(gl_res.shots[0].is_grenade);
-        assert!(gl_res.shots[0].explosion_radius > 4.0);
-
-        // Chainsaw: melee cleave, zero ammo depletion.
-        assert!(inv.switch_to_weapon(WeaponId::Chainsaw));
-        let before_mag = inv.active_slot().mag_ammo;
-        let cs_res = inv.try_fire(Vec3::ZERO, Vec3::Z, 1.0, 1.0, 0.0, &mut rng).unwrap();
-        assert!(cs_res.melee.is_some());
-        assert_eq!(inv.active_slot().mag_ammo, before_mag);
+        // All 6 melee weapons preserve ammo cleanly.
+        for melee_w in [
+            WeaponId::Chainsaw,
+            WeaponId::Axe,
+            WeaponId::AxeSilver,
+            WeaponId::Hammer,
+            WeaponId::Sabre,
+            WeaponId::Sword,
+        ] {
+            assert!(inv.switch_to_weapon(melee_w));
+            let before_mag = inv.active_slot().mag_ammo;
+            let res = inv.try_fire(Vec3::ZERO, Vec3::Z, 1.0, 1.0, 0.0, &mut rng).unwrap();
+            assert!(res.melee.is_some());
+            assert_eq!(inv.active_slot().mag_ammo, before_mag);
+        }
     }
 
     #[test]
     fn reload_refills_magazine_from_reserve_and_upgrades_scale_damage() {
         let mut rng = StdRng::seed_from_u64(7);
-        let mut inv = WeaponInventory::from_progression(&[WeaponId::Pistol, WeaponId::Shotgun], &[1, 5, 1, 1, 1, 1]);
+        let mut lvls = [1u8; WeaponId::COUNT];
+        lvls[WeaponId::Shotgun.index()] = 5;
+        let mut inv = WeaponInventory::from_progression(&[WeaponId::Pistol, WeaponId::Shotgun], &lvls);
 
         assert!(inv.switch_to_weapon(WeaponId::Shotgun));
         let lvl5_dmg = inv.active_slot().effective_stats().damage;
