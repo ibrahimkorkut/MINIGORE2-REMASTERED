@@ -367,7 +367,7 @@ impl MinigoreApp {
                 ctx.config.music_volume,
             );
             if let Some(renderer) = &mut self.renderer {
-                renderer.set_bloom_enabled(ctx.config.bloom_enabled);
+                renderer.apply_graphics_config(&ctx.config);
             }
             let _ = ctx.config.save_to_file(CONFIG_PATH);
         }

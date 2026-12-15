@@ -14,6 +14,9 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 
 ## Key Features
 
+- **Sculpted 3D Clay Diorama Maps & Hybrid RTX Graphics (`V1.2`)**:
+  - All 7 arenas rebuilt in Blender 5.2 with sculpted clay embankments, puffy 3D clay bushes, beveled organic river-stone flagstones, silhouette trees, glowing runes, and seamless GPU-forged **Albedo + Normal + ORM** (`AO/Roughness/Metallic`) PBR textures.
+  - Real-time **Planar Mirror Reflections** (lakes, ice, rain puddles), **Ray-Marched SSR**, **Ray-Marched SSGI** colored bounce lighting, **Clay Crevice SSAO**, **4K 16-tap Vogel-disk soft shadows**, **Tilt-Shift Diorama DoF**, mipmaps + up to `16×` anisotropic filtering, and a live tabbed **`GRAPHICS & RTX`** Settings menu (`LOW`..`RTX ULTRA`).
 - **Roguelike XP, Level-Up & 6 Weapon Evolutions (`V1.1`)**:
   - Enemies and bosses drop glowing cyan **XP Gems** (`XpGem`) pulled cleanly by your loot magnet.
   - Leveling up presents a 3-card upgrade modal (`[1]/[2]/[3]` hotkeys; non-blocking quick-pick bar in P2P Co-op) featuring **10 Run Passives**, weapon rank upgrades, and **6 Weapon Evolutions** (*Silver Twin Magnums*, *Hellfire Flak Cannon*, *Hyper Pulse Carbine*, *Rotary Rail-Shredder*, *Cluster Hellbomb*, *Bloodstorm Sawblade*).
@@ -37,6 +40,15 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 ---
 
 ## Screenshots
+
+### V1.2 Clay Diorama & Hybrid RTX Showcase
+| Dark Forest — Planar Reflections, Rain & Fireflies | Whispering Forest — Sculpted Clay & Flagstones |
+|---|---|
+| ![Dark Forest RTX](documentation/v12_dark_forest_rtx.png) | ![Forest RTX](documentation/v12_forest_rtx.png) |
+
+| Snowy Wilderness — Clay Snow & Ice Reflections | Tabbed Graphics & RTX Settings |
+|---|---|
+| ![Snow RTX](documentation/v12_snow_rtx.png) | ![Graphics & RTX Settings](documentation/v12_settings_rtx.png) |
 
 ### Combat Showcase — Day & Night/Rain
 | Whispering Forest Combat | Dark Forest Night & Rain |

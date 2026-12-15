@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-12-13T20:10:57.013100+00:00",
+  "timestamp_utc": "2026-12-15T18:44:30.976701+00:00",
   "total_glb_files": 74,
   "passed": 74,
   "failed": 0,
@@ -891,12 +891,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 3176,
+      "triangles": 13684,
       "triangle_budget": 15000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 419596
+      "bin_bytes": 6276368
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\env_boss_arena.glb",
@@ -906,12 +906,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 1684,
+      "triangles": 6948,
       "triangle_budget": 15000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 248400
+      "bin_bytes": 3536436
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\env_dark_forest.glb",
@@ -921,12 +921,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 4692,
+      "triangles": 11924,
       "triangle_budget": 15000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 1702824
+      "bin_bytes": 4820736
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\env_desert.glb",
@@ -936,12 +936,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 2260,
+      "triangles": 8192,
       "triangle_budget": 15000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 1421172
+      "bin_bytes": 4824304
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\env_forest.glb",
@@ -951,12 +951,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 6100,
+      "triangles": 13504,
       "triangle_budget": 15000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 1925892
+      "bin_bytes": 6268380
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\env_graveyard.glb",
@@ -966,12 +966,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 6100,
+      "triangles": 12952,
       "triangle_budget": 15000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 1913308
+      "bin_bytes": 5140968
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\env_snowy_wilderness.glb",
@@ -981,12 +981,12 @@
       "passed": true,
       "errors": [],
       "warnings": [],
-      "triangles": 1644,
+      "triangles": 11428,
       "triangle_budget": 15000,
       "meshes": 1,
       "skins": 0,
       "animations": 0,
-      "bin_bytes": 1801368
+      "bin_bytes": 6084588
     },
     {
       "file": "C:\\Users\\ibrahim\\Desktop\\minigore2_remastered\\assets\\environments\\prop_cabin.glb",

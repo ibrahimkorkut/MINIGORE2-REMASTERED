@@ -16,7 +16,7 @@ use std::collections::VecDeque;
 
 pub const MAX_PARTICLES: usize = 512;
 pub const MAX_DECALS: usize = 160;
-pub const MAX_WEATHER_MOTES: usize = 56;
+pub const MAX_WEATHER_MOTES: usize = 120;
 pub const MAX_TRANSIENT_LIGHTS: usize = 16;
 
 /// Mesh ID for procedural unit cube particles.
@@ -528,9 +528,10 @@ impl VfxSystem {
     fn update_weather(&mut self, dt: f32, biome: BiomeId, player_pos: Vec3) {
         let target_count = match biome {
             BiomeId::SnowyWilderness => MAX_WEATHER_MOTES,
-            BiomeId::Desert => 44,
-            BiomeId::DarkForest | BiomeId::Graveyard | BiomeId::BossArena => 40,
-            BiomeId::Forest | BiomeId::AbandonedVillage => 28,
+            BiomeId::DarkForest => 110,
+            BiomeId::Graveyard => 90,
+            BiomeId::Desert | BiomeId::BossArena => 54,
+            BiomeId::Forest | BiomeId::AbandonedVillage => 48,
         };
 
         while self.weather_motes.len() < target_count {
@@ -541,7 +542,9 @@ impl VfxSystem {
         for m in &mut self.weather_motes {
             m.age += dt;
             m.pos += m.vel * dt;
-            m.yaw += dt * 0.9;
+            if m.scale_start.y < m.scale_start.x * 2.5 {
+                m.yaw += dt * 0.9;
+            }
             if m.age >= m.ttl
                 || m.pos.y < 0.05
                 || m.pos.y > 14.0
@@ -559,62 +562,105 @@ impl VfxSystem {
     fn spawn_weather_mote(rng: &mut StdRng, biome: BiomeId, player_pos: Vec3) -> Particle {
         let offset_x = rng.gen_range(-20.0..20.0);
         let offset_z = rng.gen_range(-20.0..20.0);
-        let (y, vel, size, color, flash) = match biome {
-            BiomeId::SnowyWilderness => (
-                rng.gen_range(2.5..11.5),
-                Vec3::new(
-                    rng.gen_range(-1.4..-0.4),
-                    rng.gen_range(-2.8..-1.6),
-                    rng.gen_range(0.3..1.1),
-                ),
-                rng.gen_range(0.06..0.11),
-                [0.88, 0.94, 1.0, 1.0],
-                0.35,
-            ),
-            BiomeId::Desert => (
-                rng.gen_range(0.4..4.5),
-                Vec3::new(
-                    rng.gen_range(4.2..7.5),
-                    rng.gen_range(-0.4..0.2),
-                    rng.gen_range(0.8..2.2),
-                ),
-                rng.gen_range(0.05..0.10),
-                [0.88, 0.72, 0.45, 1.0],
-                0.15,
-            ),
-            BiomeId::BossArena => (
-                rng.gen_range(0.3..3.5),
-                Vec3::new(
-                    rng.gen_range(-0.6..0.6),
-                    rng.gen_range(0.8..1.8),
-                    rng.gen_range(-0.6..0.6),
-                ),
-                rng.gen_range(0.05..0.09),
-                [1.0, 0.36, 0.14, 1.0],
-                1.4,
-            ),
-            BiomeId::Graveyard | BiomeId::DarkForest => (
-                rng.gen_range(0.5..6.5),
-                Vec3::new(
-                    rng.gen_range(-0.5..0.5),
-                    rng.gen_range(-0.4..0.5),
-                    rng.gen_range(-0.5..0.5),
-                ),
-                rng.gen_range(0.05..0.09),
-                [0.52, 0.68, 0.85, 1.0],
-                0.65,
-            ),
-            BiomeId::Forest | BiomeId::AbandonedVillage => (
-                rng.gen_range(0.8..7.0),
-                Vec3::new(
-                    rng.gen_range(-0.4..0.4),
-                    rng.gen_range(-0.45..-0.15),
-                    rng.gen_range(-0.4..0.4),
-                ),
-                rng.gen_range(0.04..0.08),
-                [0.85, 0.88, 0.62, 1.0],
-                0.25,
-            ),
+        let (y, vel, scale_vec, pitch, color, flash) = match biome {
+            BiomeId::SnowyWilderness => {
+                let s = rng.gen_range(0.06..0.11);
+                (
+                    rng.gen_range(2.5..11.5),
+                    Vec3::new(
+                        rng.gen_range(-1.4..-0.4),
+                        rng.gen_range(-2.8..-1.6),
+                        rng.gen_range(0.3..1.1),
+                    ),
+                    Vec3::splat(s),
+                    rng.gen_range(0.0..std::f32::consts::TAU),
+                    [0.88, 0.94, 1.0, 1.0],
+                    0.35,
+                )
+            }
+            BiomeId::Desert => {
+                let s = rng.gen_range(0.05..0.10);
+                (
+                    rng.gen_range(0.4..4.5),
+                    Vec3::new(
+                        rng.gen_range(4.2..7.5),
+                        rng.gen_range(-0.4..0.2),
+                        rng.gen_range(0.8..2.2),
+                    ),
+                    Vec3::splat(s),
+                    rng.gen_range(0.0..std::f32::consts::TAU),
+                    [0.88, 0.72, 0.45, 1.0],
+                    0.15,
+                )
+            }
+            BiomeId::BossArena => {
+                let s = rng.gen_range(0.05..0.10);
+                (
+                    rng.gen_range(0.3..3.5),
+                    Vec3::new(
+                        rng.gen_range(-0.6..0.6),
+                        rng.gen_range(0.8..1.8),
+                        rng.gen_range(-0.6..0.6),
+                    ),
+                    Vec3::splat(s),
+                    rng.gen_range(0.0..std::f32::consts::TAU),
+                    [1.0, 0.36, 0.14, 1.0],
+                    1.6,
+                )
+            }
+            BiomeId::DarkForest | BiomeId::Graveyard => {
+                if rng.gen_bool(0.32) {
+                    // Glowing lime-green / golden bioluminescent fireflies hovering near bushes & puddles
+                    let s = rng.gen_range(0.06..0.11);
+                    let col = if rng.gen_bool(0.75) {
+                        [0.45, 1.0, 0.25, 1.0]
+                    } else {
+                        [1.0, 0.85, 0.28, 1.0]
+                    };
+                    (
+                        rng.gen_range(0.35..2.4),
+                        Vec3::new(
+                            rng.gen_range(-0.55..0.55),
+                            rng.gen_range(-0.15..0.35),
+                            rng.gen_range(-0.55..0.55),
+                        ),
+                        Vec3::splat(s),
+                        0.0,
+                        col,
+                        1.85,
+                    )
+                } else {
+                    // Crisp diagonal twilight rain streaks
+                    (
+                        rng.gen_range(3.5..11.0),
+                        Vec3::new(
+                            rng.gen_range(1.6..2.4),
+                            rng.gen_range(-16.0..-12.0),
+                            rng.gen_range(0.4..1.0),
+                        ),
+                        Vec3::new(0.022, 0.62, 0.022),
+                        0.16,
+                        [0.62, 0.78, 0.96, 0.72],
+                        0.55,
+                    )
+                }
+            }
+            BiomeId::Forest | BiomeId::AbandonedVillage => {
+                let is_firefly = rng.gen_bool(0.35);
+                let s = rng.gen_range(0.04..0.08);
+                (
+                    rng.gen_range(0.6..5.5),
+                    Vec3::new(
+                        rng.gen_range(-0.45..0.45),
+                        rng.gen_range(-0.35..0.25),
+                        rng.gen_range(-0.45..0.45),
+                    ),
+                    Vec3::splat(s),
+                    rng.gen_range(0.0..std::f32::consts::TAU),
+                    if is_firefly { [0.68, 1.0, 0.38, 1.0] } else { [0.85, 0.88, 0.62, 1.0] },
+                    if is_firefly { 1.25 } else { 0.25 },
+                )
+            }
         };
 
         Particle {
@@ -624,14 +670,14 @@ impl VfxSystem {
             vel,
             gravity: 0.0,
             drag: 0.0,
-            yaw: rng.gen_range(0.0..std::f32::consts::TAU),
-            pitch: rng.gen_range(0.0..std::f32::consts::TAU),
-            scale_start: Vec3::splat(size),
-            scale_end: Vec3::splat(size),
+            yaw: if scale_vec.y > scale_vec.x * 2.5 { 0.0 } else { rng.gen_range(0.0..std::f32::consts::TAU) },
+            pitch,
+            scale_start: scale_vec,
+            scale_end: scale_vec,
             color,
             hit_flash: flash,
             age: 0.0,
-            ttl: rng.gen_range(2.5..5.0),
+            ttl: if scale_vec.y > scale_vec.x * 2.5 { rng.gen_range(0.7..1.4) } else { rng.gen_range(2.5..5.0) },
         }
     }
 
@@ -730,7 +776,27 @@ impl VfxSystem {
             }
         }
 
-        // 3. Up to 2 glowing world loot drop point lights nearest player.
+        // 3. Atmospheric biome landmark lights (pentagram fire, spore glows, spectral altar, magma).
+        match scene.biome.id {
+            BiomeId::DarkForest => {
+                // Blender (0, +9.5) maps to wgpu (0, 0, -9.5) after glTF Y-up export
+                out.push(PointLightGpu::new(Vec3::new(0.0, 1.4, -9.5), 14.0, [1.0, 0.50, 0.12], 5.8));
+                out.push(PointLightGpu::new(Vec3::new(-6.2, 1.0, -1.8), 8.0, [0.42, 1.0, 0.24], 3.2));
+                out.push(PointLightGpu::new(Vec3::new(8.2, 1.0, -4.6), 8.0, [0.42, 1.0, 0.24], 3.2));
+            }
+            BiomeId::Graveyard => {
+                out.push(PointLightGpu::new(Vec3::new(0.0, 1.3, 0.0), 11.5, [0.22, 0.98, 0.65], 4.6));
+            }
+            BiomeId::BossArena => {
+                out.push(PointLightGpu::new(Vec3::new(0.0, 1.5, 0.0), 16.0, [1.0, 0.34, 0.08], 5.5));
+            }
+            BiomeId::Forest => {
+                out.push(PointLightGpu::new(Vec3::new(11.2, 1.8, -11.8), 11.0, [1.0, 0.84, 0.45], 2.8));
+            }
+            _ => {}
+        }
+
+        // 4. Up to 3 glowing world loot drop point lights nearest player.
         if out.len() < MAX_POINT_LIGHTS && !loots.is_empty() {
             let mut near_loots: Vec<(f32, &LootEntity)> = loots
                 .iter()
@@ -738,7 +804,7 @@ impl VfxSystem {
                 .filter(|(d2, _)| *d2 <= 22.0 * 22.0)
                 .collect();
             near_loots.sort_by(|a, b| a.0.total_cmp(&b.0));
-            for (_, l) in near_loots.into_iter().take(2) {
+            for (_, l) in near_loots.into_iter().take(3) {
                 if out.len() >= MAX_POINT_LIGHTS {
                     break;
                 }

@@ -14,9 +14,9 @@ pub use camera::TopDownCamera;
 pub use instancing::{
     InstanceBatcher, InstanceRaw, JointPaletteGpu, SkinnedDrawCall, StaticDrawBatch,
 };
-pub use lighting::{GlobalLightingUniform, PointLightGpu, MAX_POINT_LIGHTS};
+pub use lighting::{GlobalLightingUniform, PointLightGpu, RenderQualitySettings, MAX_POINT_LIGHTS};
 pub use materials::{GpuMaterial, GpuTexture, MaterialUniform};
-pub use post_processing::PostProcessor;
+pub use post_processing::{PostProcessFrameParams, PostProcessor};
 pub use renderer::{RenderStats, RenderSubmission, Renderer};
 pub use shadows::{
     compute_cascade_matrices, ShadowMapSystem, CASCADE_FAR_DIST, CASCADE_SPLIT_DIST,

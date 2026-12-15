@@ -102,8 +102,11 @@ def make_textured_material(
     metallic=0.0,
     emission=(0.0, 0.0, 0.0),
     emission_strength=0.0,
+    normal_filename=None,
+    orm_filename=None,
+    normal_strength=1.0,
 ):
-    """Create or reuse a Principled BSDF material with a packed sRGB image texture."""
+    """Create or reuse a Principled BSDF material with packed sRGB albedo, optional normal & ORM maps."""
     mat = bpy.data.materials.get(name)
     if mat is None:
         mat = bpy.data.materials.new(name=name)
@@ -111,31 +114,36 @@ def make_textured_material(
     nt = mat.node_tree
     bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
 
-    # Remove stale texture nodes if material is being reconfigured
+    # Remove stale texture/helper nodes if material is being reconfigured
     for node in list(nt.nodes):
-        if node.type == "TEX_IMAGE":
+        if node.type in ("TEX_IMAGE", "NORMAL_MAP", "SEPARATE_COLOR", "SEPXYZ"):
             nt.nodes.remove(node)
 
-    tex_path = os.path.join(TEXTURES_DIR, tex_filename)
-    if not os.path.exists(tex_path):
-        alt_path = os.path.join(ASSETS_DIR, "textures", tex_filename)
-        if os.path.exists(alt_path):
-            tex_path = alt_path
-        else:
-            raise FileNotFoundError(f"Missing texture file: {tex_path}")
+    def _resolve_tex(fname):
+        p = os.path.join(TEXTURES_DIR, fname)
+        if not os.path.exists(p):
+            alt = os.path.join(ASSETS_DIR, "textures", fname)
+            if os.path.exists(alt):
+                p = alt
+            else:
+                raise FileNotFoundError(f"Missing texture file: {p}")
+        return p
 
-    img = bpy.data.images.load(tex_path, check_existing=True)
-    try:
-        img.colorspace_settings.name = "sRGB"
-    except Exception:
-        pass
-    if img.packed_file is None:
-        img.pack()
+    def _load_packed(fname, colorspace="sRGB"):
+        img = bpy.data.images.load(_resolve_tex(fname), check_existing=True)
+        try:
+            img.colorspace_settings.name = colorspace
+        except Exception:
+            pass
+        if img.packed_file is None:
+            img.pack()
+        return img
 
+    img = _load_packed(tex_filename, "sRGB")
     tex_node = nt.nodes.new("ShaderNodeTexImage")
     tex_node.image = img
     tex_node.extension = "REPEAT"
-    tex_node.location = (-320, 260)
+    tex_node.location = (-340, 260)
 
     # Pure white multiplier on Base Color so packed texture displays at true saturation
     bsdf.inputs["Base Color"].default_value = (1.0, 1.0, 1.0, 1.0)
@@ -143,6 +151,47 @@ def make_textured_material(
 
     bsdf.inputs["Metallic"].default_value = float(metallic)
     bsdf.inputs["Roughness"].default_value = float(roughness)
+
+    if normal_filename:
+        n_img = _load_packed(normal_filename, "Non-Color")
+        n_tex = nt.nodes.new("ShaderNodeTexImage")
+        n_tex.image = n_img
+        n_tex.extension = "REPEAT"
+        n_tex.location = (-520, -260)
+        n_map = nt.nodes.new("ShaderNodeNormalMap")
+        n_map.inputs["Strength"].default_value = float(normal_strength)
+        n_map.location = (-240, -260)
+        nt.links.new(n_tex.outputs["Color"], n_map.inputs["Color"])
+        nt.links.new(n_map.outputs["Normal"], bsdf.inputs["Normal"])
+
+    if orm_filename:
+        orm_img = _load_packed(orm_filename, "Non-Color")
+        orm_tex = nt.nodes.new("ShaderNodeTexImage")
+        orm_tex.image = orm_img
+        orm_tex.extension = "REPEAT"
+        orm_tex.location = (-520, -40)
+        sep = nt.nodes.new("ShaderNodeSeparateColor")
+        sep.location = (-260, -40)
+        nt.links.new(orm_tex.outputs["Color"], sep.inputs["Color"])
+        nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
+        nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
+
+        # Connect Red channel (AO) to glTF Material Output node so glTF exporter packs occlusionTexture!
+        gltf_out = None
+        for n in nt.nodes:
+            if n.type == "GROUP" and n.node_tree and "glTF Material Output" in n.node_tree.name:
+                gltf_out = n
+                break
+        if gltf_out is None:
+            ng = bpy.data.node_groups.get("glTF Material Output")
+            if ng is None:
+                ng = bpy.data.node_groups.new("glTF Material Output", "ShaderNodeTree")
+                ng.interface.new_socket(name="Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+            gltf_out = nt.nodes.new("ShaderNodeGroup")
+            gltf_out.node_tree = ng
+            gltf_out.location = (80, -180)
+        if "Occlusion" in gltf_out.inputs:
+            nt.links.new(sep.outputs["Red"], gltf_out.inputs["Occlusion"])
 
     if len(emission) == 3:
         em_rgba = (float(emission[0]), float(emission[1]), float(emission[2]), 1.0)
@@ -181,8 +230,10 @@ def _finalize_bmesh_object(
     uv_scale=1.0,
     smooth=True,
     skip_box_uv=False,
+    skip_recalc_normals=False,
 ):
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    if not skip_recalc_normals:
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     if not skip_box_uv:
         apply_box_uv(bm, scale=uv_scale)
 
@@ -480,6 +531,374 @@ def add_capsule(
         collection=collection,
         uv_scale=uv_scale,
         smooth=smooth,
+    )
+
+
+def _merge_bmesh(dst_bm, src_bm):
+    tmp_mesh = bpy.data.meshes.new("_merge_tmp")
+    src_bm.to_mesh(tmp_mesh)
+    src_bm.free()
+    dst_bm.from_mesh(tmp_mesh)
+    bpy.data.meshes.remove(tmp_mesh)
+
+
+def build_sculpted_arena_ground(
+    name,
+    material,
+    size=66.0,
+    grid=28,
+    uv_tile_repeat=8.0,
+    outer_hill_radius=25.5,
+    hill_height=2.2,
+    seed=11,
+):
+    """Build a subdivided ground mesh flat (z=0) inside playable radius with sculpted outer clay embankments."""
+    import random
+    rng = random.Random(seed)
+    bm = bmesh.new()
+    half = size * 0.5
+    step = size / float(grid)
+
+    verts_grid = []
+    for iy in range(grid + 1):
+        row = []
+        y = -half + iy * step
+        for ix in range(grid + 1):
+            x = -half + ix * step
+            r = math.hypot(x, y)
+            if r <= outer_hill_radius:
+                z = 0.0
+            else:
+                t = min(1.0, (r - outer_hill_radius) / max(size * 0.5 - outer_hill_radius, 1.0))
+                smooth_t = t * t * (3.0 - 2.0 * t)
+                undulate = 0.78 + 0.35 * math.sin(x * 0.31 + seed) * math.cos(y * 0.27 - seed)
+                z = smooth_t * hill_height * undulate + rng.uniform(-0.08, 0.08) * smooth_t
+            v = bm.verts.new((x, y, z))
+            row.append(v)
+        verts_grid.append(row)
+
+    bm.verts.ensure_lookup_table()
+    for iy in range(grid):
+        for ix in range(grid):
+            v00 = verts_grid[iy][ix]
+            v10 = verts_grid[iy][ix + 1]
+            v11 = verts_grid[iy + 1][ix + 1]
+            v01 = verts_grid[iy + 1][ix]
+            bm.faces.new((v00, v10, v11, v01))
+
+    bm.normal_update()
+    for f in bm.faces:
+        if f.normal.z < 0.0:
+            f.normal_flip()
+    bm.normal_update()
+
+    uv_layer = bm.loops.layers.uv.verify()
+    for face in bm.faces:
+        for loop in face.loops:
+            co = loop.vert.co
+            u = ((co.x / size) + 0.5) * uv_tile_repeat
+            v = ((co.y / size) + 0.5) * uv_tile_repeat
+            loop[uv_layer].uv = (u, v)
+
+    return _finalize_bmesh_object(
+        name,
+        bm,
+        material=material,
+        smooth=True,
+        skip_box_uv=True,
+        skip_recalc_normals=True,
+    )
+
+
+def add_clay_bush_cluster(
+    name,
+    center_xy,
+    scale=1.0,
+    material=None,
+    seed=0,
+    z_offset=-0.06,
+):
+    """Sculpt a puffy layered play-doh clay bush cluster from 5 squashed overlapping icospheres."""
+    import random
+    rng = random.Random(seed)
+    bm = bmesh.new()
+    lobe_specs = [
+        (0.0, 0.0, 0.52, 0.68, 1.0, 0.85),
+        (-0.46, 0.18, 0.34, 0.48, 0.95, 0.78),
+        (0.45, -0.15, 0.36, 0.46, 1.0, 0.80),
+        (0.14, 0.44, 0.32, 0.42, 0.92, 0.75),
+        (-0.20, -0.42, 0.30, 0.40, 0.95, 0.74),
+    ]
+    ang = rng.uniform(0.0, math.tau)
+    ca, sa = math.cos(ang), math.sin(ang)
+
+    for ox, oy, oz, rad, sx, sz in lobe_specs:
+        sub = bmesh.new()
+        bmesh.ops.create_icosphere(sub, subdivisions=2, radius=rad * scale)
+        bmesh.ops.scale(
+            sub,
+            vec=(sx * rng.uniform(0.92, 1.08), rng.uniform(0.92, 1.08), sz * rng.uniform(0.88, 1.12)),
+            verts=sub.verts,
+        )
+        rx = (ox * ca - oy * sa) * scale
+        ry = (ox * sa + oy * ca) * scale
+        bmesh.ops.translate(sub, verts=sub.verts, vec=(rx, ry, oz * scale + z_offset))
+        _merge_bmesh(bm, sub)
+
+    return _finalize_bmesh_object(
+        name,
+        bm,
+        location=(center_xy[0], center_xy[1], 0.0),
+        material=material,
+        uv_scale=0.85,
+        smooth=True,
+    )
+
+
+def add_clay_flagstone(
+    name,
+    center_xy,
+    size_xy=(2.2, 1.5),
+    thickness=0.055,
+    rot_z=0.0,
+    material=None,
+    seed=0,
+):
+    """Build a smooth rounded organic 8-sided beveled clay river-stone slab flush on ground."""
+    import random
+    rng = random.Random(seed)
+    bm = bmesh.new()
+    bmesh.ops.create_cone(
+        bm,
+        cap_ends=True,
+        cap_tris=False,
+        segments=8,
+        radius1=0.52,
+        radius2=0.44,
+        depth=thickness,
+    )
+    bmesh.ops.scale(bm, vec=(size_xy[0], size_xy[1], 1.0), verts=bm.verts)
+    # Deterministic per-XY-column organic river-stone wobble so top & bottom edges match
+    col_wobble = {}
+    for v in bm.verts:
+        key = (round(v.co.x, 3), round(v.co.y, 3))
+        if key not in col_wobble:
+            col_wobble[key] = (
+                rng.uniform(-0.07, 0.07) * size_xy[0],
+                rng.uniform(-0.07, 0.07) * size_xy[1],
+            )
+        dx, dy = col_wobble[key]
+        v.co.x += dx
+        v.co.y += dy
+    _safe_bevel(bm, thickness * 0.28, segments=1)
+    return _finalize_bmesh_object(
+        name,
+        bm,
+        location=(center_xy[0], center_xy[1], thickness * 0.14),
+        rotation=(0.0, 0.0, rot_z),
+        material=material,
+        uv_scale=0.55,
+        smooth=True,
+    )
+
+
+def add_clay_boulder_cluster(
+    name,
+    center_xy,
+    scale=1.0,
+    rot_z=0.0,
+    material=None,
+    cap_material=None,
+    seed=0,
+):
+    """Build a sculpted rounded clay boulder cluster for perimeter framing."""
+    import random
+    rng = random.Random(seed)
+    objs = []
+    rocks = [
+        (0.0, 0.0, 0.72, 1.05, 1.22, 0.88),
+        (0.78, -0.35, 0.48, 0.72, 0.92, 0.75),
+        (-0.68, 0.42, 0.42, 0.62, 0.88, 0.70),
+    ]
+    bm = bmesh.new()
+    for ox, oy, oz, rad, sx, sz in rocks:
+        sub = bmesh.new()
+        bmesh.ops.create_icosphere(sub, subdivisions=2, radius=rad * scale)
+        for v in sub.verts:
+            v.co.x *= sx * rng.uniform(0.90, 1.12)
+            v.co.y *= rng.uniform(0.90, 1.12)
+            v.co.z *= sz * rng.uniform(0.88, 1.10)
+            if v.co.z < -0.2 * rad * scale:
+                v.co.z *= 0.45
+        bmesh.ops.translate(sub, verts=sub.verts, vec=(ox * scale, oy * scale, oz * scale))
+        _merge_bmesh(bm, sub)
+
+    objs.append(
+        _finalize_bmesh_object(
+            name,
+            bm,
+            location=(center_xy[0], center_xy[1], 0.0),
+            rotation=(0.0, 0.0, rot_z),
+            material=material,
+            uv_scale=0.45,
+            smooth=True,
+        )
+    )
+    if cap_material is not None:
+        objs.append(
+            add_sphere(
+                f"{name}_Cap",
+                radius=0.82 * scale,
+                subdivisions=2,
+                location=(center_xy[0], center_xy[1], 1.48 * scale),
+                scale=(1.05, 0.92, 0.34),
+                material=cap_material,
+                uv_scale=0.5,
+                smooth=True,
+            )
+        )
+    return objs
+
+
+def add_reflective_water_patch(
+    name,
+    center_xy,
+    radius_xy=(3.2, 2.2),
+    rot_z=0.0,
+    material=None,
+    z_height=0.015,
+    segments=18,
+):
+    """Build a thin organic glossy water/ice/puddle patch at z_height for planar + SSR reflections."""
+    bm = bmesh.new()
+    bmesh.ops.create_cone(
+        bm,
+        cap_ends=True,
+        cap_tris=False,
+        segments=max(8, int(segments)),
+        radius1=1.0,
+        radius2=0.98,
+        depth=0.016,
+    )
+    for v in bm.verts:
+        ang = math.atan2(v.co.y, v.co.x)
+        wobble = 1.0 + 0.14 * math.sin(ang * 3.0 + rot_z) + 0.08 * math.cos(ang * 5.0 - rot_z)
+        v.co.x *= radius_xy[0] * wobble
+        v.co.y *= radius_xy[1] * wobble
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    uv_layer = bm.loops.layers.uv.verify()
+    for face in bm.faces:
+        for loop in face.loops:
+            loop[uv_layer].uv = (loop.vert.co.x * 0.25 + 0.5, loop.vert.co.y * 0.25 + 0.5)
+    return _finalize_bmesh_object(
+        name,
+        bm,
+        location=(center_xy[0], center_xy[1], z_height),
+        rotation=(0.0, 0.0, rot_z),
+        material=material,
+        smooth=True,
+        skip_box_uv=True,
+    )
+
+
+def add_glowing_rune_pentagram(
+    name,
+    center_xy,
+    radius=7.5,
+    material=None,
+    z_height=0.022,
+):
+    """Build a glowing beveled ground pentagram + outer rune ring matching the Dark Forest reference."""
+    bm = bmesh.new()
+    pts = []
+    for i in range(5):
+        a = math.radians(90.0 + i * 72.0)
+        pts.append((radius * math.cos(a), radius * math.sin(a)))
+
+    # 5 star chords (0->2->4->1->3->0)
+    order = [0, 2, 4, 1, 3, 0]
+    for i in range(5):
+        p0 = pts[order[i]]
+        p1 = pts[order[i + 1]]
+        mx = 0.5 * (p0[0] + p1[0])
+        my = 0.5 * (p0[1] + p1[1])
+        length = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+        ang = math.atan2(p1[1] - p0[1], p1[0] - p0[0])
+        bar = bmesh.new()
+        bmesh.ops.create_cube(bar, size=1.0)
+        bmesh.ops.scale(bar, vec=(length, 0.28, 0.032), verts=bar.verts)
+        bmesh.ops.rotate(bar, verts=bar.verts, cent=(0.0, 0.0, 0.0), matrix=Matrix.Rotation(ang, 3, "Z"))
+        bmesh.ops.translate(bar, verts=bar.verts, vec=(mx, my, z_height))
+        _merge_bmesh(bm, bar)
+
+    # Outer segmented ring
+    ring_segs = 20
+    for i in range(ring_segs):
+        a0 = i * (math.tau / ring_segs)
+        a1 = (i + 1) * (math.tau / ring_segs)
+        p0 = (radius * math.cos(a0), radius * math.sin(a0))
+        p1 = (radius * math.cos(a1), radius * math.sin(a1))
+        mx = 0.5 * (p0[0] + p1[0])
+        my = 0.5 * (p0[1] + p1[1])
+        seg_len = math.hypot(p1[0] - p0[0], p1[1] - p0[1]) * 1.06
+        ang = math.atan2(p1[1] - p0[1], p1[0] - p0[0])
+        bar = bmesh.new()
+        bmesh.ops.create_cube(bar, size=1.0)
+        bmesh.ops.scale(bar, vec=(seg_len, 0.24, 0.028), verts=bar.verts)
+        bmesh.ops.rotate(bar, verts=bar.verts, cent=(0.0, 0.0, 0.0), matrix=Matrix.Rotation(ang, 3, "Z"))
+        bmesh.ops.translate(bar, verts=bar.verts, vec=(mx, my, z_height - 0.002))
+        _merge_bmesh(bm, bar)
+
+    return _finalize_bmesh_object(
+        name,
+        bm,
+        location=(center_xy[0], center_xy[1], 0.0),
+        material=material,
+        uv_scale=0.5,
+        smooth=True,
+    )
+
+
+def add_silhouette_dead_tree(
+    name,
+    center_xy,
+    scale=1.0,
+    rot_z=0.0,
+    material=None,
+):
+    """Build a gnarled dark silhouette foreground/perimeter dead tree with twisted branches."""
+    bm = bmesh.new()
+
+    def _add_limb(r1, r2, length, loc, rot_euler):
+        limb = bmesh.new()
+        bmesh.ops.create_cone(
+            limb,
+            cap_ends=True,
+            cap_tris=False,
+            segments=7,
+            radius1=r1 * scale,
+            radius2=r2 * scale,
+            depth=length * scale,
+        )
+        bmesh.ops.rotate(limb, verts=limb.verts, cent=(0.0, 0.0, 0.0), matrix=Euler(rot_euler, "XYZ").to_matrix())
+        bmesh.ops.translate(limb, verts=limb.verts, vec=(loc[0] * scale, loc[1] * scale, loc[2] * scale))
+        _merge_bmesh(bm, limb)
+
+    # Trunk + 4 sweeping gnarled branches
+    _add_limb(0.38, 0.20, 2.8, (0.0, 0.0, 1.35), (0.04, -0.05, 0.0))
+    _add_limb(0.20, 0.06, 2.0, (0.65, 0.20, 2.75), (-0.18, 0.72, 0.2))
+    _add_limb(0.18, 0.05, 1.85, (-0.62, -0.15, 2.65), (0.20, -0.68, -0.3))
+    _add_limb(0.14, 0.04, 1.45, (0.20, 0.65, 3.05), (-0.70, 0.22, 0.1))
+    _add_limb(0.11, 0.03, 1.25, (1.15, 0.35, 3.55), (-0.12, 0.45, 0.3))
+
+    return _finalize_bmesh_object(
+        name,
+        bm,
+        location=(center_xy[0], center_xy[1], 0.0),
+        rotation=(0.0, 0.0, rot_z),
+        material=material,
+        uv_scale=0.6,
+        smooth=True,
     )
 
 

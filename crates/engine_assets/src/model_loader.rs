@@ -110,7 +110,8 @@ impl ModelBoundingSphere {
     }
 }
 
-/// Extracted PBR material properties and optional embedded base color texture.
+/// Extracted PBR material properties and optional embedded base color, normal, metallic-roughness,
+/// and occlusion textures.
 #[derive(Debug, Clone)]
 pub struct MaterialData {
     pub name: Option<String>,
@@ -119,6 +120,12 @@ pub struct MaterialData {
     pub roughness_factor: f32,
     pub emissive_factor: [f32; 3],
     pub base_color_texture: Option<LoadedTexture>,
+    pub normal_texture: Option<LoadedTexture>,
+    pub normal_scale: f32,
+    pub metallic_roughness_texture: Option<LoadedTexture>,
+    pub occlusion_texture: Option<LoadedTexture>,
+    pub occlusion_strength: f32,
+    pub is_reflective_surface: bool,
 }
 
 impl Default for MaterialData {
@@ -130,6 +137,12 @@ impl Default for MaterialData {
             roughness_factor: 0.8,
             emissive_factor: [0.0, 0.0, 0.0],
             base_color_texture: None,
+            normal_texture: None,
+            normal_scale: 1.0,
+            metallic_roughness_texture: None,
+            occlusion_texture: None,
+            occlusion_strength: 1.0,
+            is_reflective_surface: false,
         }
     }
 }
@@ -377,14 +390,44 @@ fn extract_material(material: &gltf::Material<'_>, images: &[gltf::image::Data])
         .base_color_texture()
         .and_then(|info| images.get(info.texture().source().index()))
         .and_then(convert_gltf_image_to_rgba8);
+    let normal_info = material.normal_texture();
+    let normal_scale = normal_info.as_ref().map(|i| i.scale()).unwrap_or(1.0);
+    let normal_texture = normal_info
+        .and_then(|info| images.get(info.texture().source().index()))
+        .and_then(convert_gltf_image_to_rgba8);
+    let metallic_roughness_texture = pbr
+        .metallic_roughness_texture()
+        .and_then(|info| images.get(info.texture().source().index()))
+        .and_then(convert_gltf_image_to_rgba8);
+    let occlusion_info = material.occlusion_texture();
+    let occlusion_strength = occlusion_info.as_ref().map(|i| i.strength()).unwrap_or(1.0);
+    let occlusion_texture = occlusion_info
+        .and_then(|info| images.get(info.texture().source().index()))
+        .and_then(convert_gltf_image_to_rgba8);
+
+    let name_str = material.name().map(ToString::to_string);
+    let name_lower = name_str.as_deref().unwrap_or("").to_ascii_lowercase();
+    let roughness_factor = pbr.roughness_factor();
+    let metallic_factor = pbr.metallic_factor();
+    let is_reflective_surface = name_lower.contains("reflective")
+        || name_lower.contains("water")
+        || name_lower.contains("ice")
+        || name_lower.contains("puddle")
+        || (roughness_factor <= 0.16 && metallic_factor >= 0.05);
 
     MaterialData {
-        name: material.name().map(ToString::to_string),
+        name: name_str,
         base_color_factor: pbr.base_color_factor(),
-        metallic_factor: pbr.metallic_factor(),
-        roughness_factor: pbr.roughness_factor(),
+        metallic_factor,
+        roughness_factor,
         emissive_factor: material.emissive_factor(),
         base_color_texture,
+        normal_texture,
+        normal_scale,
+        metallic_roughness_texture,
+        occlusion_texture,
+        occlusion_strength,
+        is_reflective_surface,
     }
 }
 

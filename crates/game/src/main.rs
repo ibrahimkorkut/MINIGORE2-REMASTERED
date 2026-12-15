@@ -3,7 +3,7 @@
 use anyhow::{bail, Context};
 use engine_assets::{load_manifest_assets, load_texture, AssetManifest};
 use engine_audio::AudioManager;
-use engine_core::{init_logging, run_app, AppRunnerConfig, EngineConfig};
+use engine_core::{init_logging, run_app, AppRunnerConfig, EngineConfig, GraphicsPreset};
 use engine_scene::BiomeId;
 use game::app::{ALL_AUDIO_IDS, CONFIG_PATH, MANIFEST_PATH};
 use game::progression::ProgressionState;
@@ -39,6 +39,7 @@ fn main() -> anyhow::Result<()> {
                 let mut initial_screen: Option<GameScreen> = None;
                 let mut smoke_biome: Option<BiomeId> = None;
                 let mut smoke_hero: Option<CharacterId> = None;
+                let mut smoke_preset: Option<GraphicsPreset> = None;
                 let mut i = 2;
                 while i < args.len() {
                     match args[i].as_str() {
@@ -129,6 +130,19 @@ fn main() -> anyhow::Result<()> {
                             }
                             i += 2;
                         }
+                        "--graphics-preset" => {
+                            if let Some(p) = args.get(i + 1) {
+                                smoke_preset = Some(match p.as_str() {
+                                    "low" => GraphicsPreset::Low,
+                                    "medium" => GraphicsPreset::Medium,
+                                    "high" => GraphicsPreset::High,
+                                    "ultra" => GraphicsPreset::Ultra,
+                                    "rtx" | "rtx_ultra" => GraphicsPreset::RtxUltra,
+                                    other => bail!("Unknown --graphics-preset value: {other}"),
+                                });
+                            }
+                            i += 2;
+                        }
                         _ => i += 1,
                     }
                 }
@@ -138,6 +152,7 @@ fn main() -> anyhow::Result<()> {
                     initial_screen,
                     smoke_biome,
                     smoke_hero,
+                    smoke_preset,
                     screenshot_path,
                 );
             }
@@ -151,7 +166,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    run_windowed_game(None, false, None, None, None, None)
+    run_windowed_game(None, false, None, None, None, None, None)
 }
 
 fn print_usage() {
@@ -160,7 +175,7 @@ fn print_usage() {
     println!("  minigore2_remastered                    Launch full playable game");
     println!("  minigore2_remastered --validate-assets  Validate all GLBs, LODs, clips, textures, WAVs");
     println!("  minigore2_remastered --benchmark-swarm N  Run 300-tick N-zombie simulation benchmark");
-    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--biome NAME] [--hero NAME] [--screenshot PATH]  Render N live wgpu frames and exit");
+    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--biome NAME] [--hero NAME] [--graphics-preset NAME] [--screenshot PATH]  Render N live wgpu frames and exit");
 }
 
 fn run_windowed_game(
@@ -169,9 +184,13 @@ fn run_windowed_game(
     initial_screen: Option<GameScreen>,
     smoke_biome: Option<BiomeId>,
     smoke_hero: Option<CharacterId>,
+    smoke_preset: Option<GraphicsPreset>,
     screenshot_path: Option<std::path::PathBuf>,
 ) -> anyhow::Result<()> {
-    let config = EngineConfig::load_or_default(CONFIG_PATH).sanitized();
+    let mut config = EngineConfig::load_or_default(CONFIG_PATH).sanitized();
+    if let Some(preset) = smoke_preset {
+        config.apply_graphics_preset(preset);
+    }
     let runner_cfg = AppRunnerConfig {
         title: "Minigore 2: Zombies Remastered".to_string(),
         smoke_test_frames,

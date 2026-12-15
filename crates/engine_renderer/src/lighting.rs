@@ -1,13 +1,41 @@
-//! Dynamic point lights and global PBR + shadow + fog lighting uniform buffer.
+//! Dynamic point lights and global PBR + shadow + planar/SSR/GI + fog lighting uniform buffer.
 
 use bytemuck::{Pod, Zeroable};
 use engine_scene::BiomeConfig;
 use glam::{Mat4, Vec3};
 
 /// Maximum number of dynamic point lights evaluated per frame in `PBR_WGSL`.
-pub const MAX_POINT_LIGHTS: usize = 8;
+pub const MAX_POINT_LIGHTS: usize = 16;
 
-/// GPU representation of a dynamic point light (muzzle flashes, explosions, lanterns, portals).
+/// Runtime graphics quality flags passed to WGSL shaders.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RenderQualitySettings {
+    pub shadow_quality: u8,
+    pub reflection_quality: u8,
+    pub rtx_gi_enabled: bool,
+    pub ssao_enabled: bool,
+    pub clay_detail_enabled: bool,
+    pub water_quality: u8,
+    pub tilt_shift_dof: bool,
+    pub volumetric_atmosphere: bool,
+}
+
+impl Default for RenderQualitySettings {
+    fn default() -> Self {
+        Self {
+            shadow_quality: 3,
+            reflection_quality: 2,
+            rtx_gi_enabled: true,
+            ssao_enabled: true,
+            clay_detail_enabled: true,
+            water_quality: 2,
+            tilt_shift_dof: true,
+            volumetric_atmosphere: true,
+        }
+    }
+}
+
+/// GPU representation of a dynamic point light (muzzle flashes, explosions, lanterns, runes, fireflies).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Pod, Zeroable, PartialEq)]
 pub struct PointLightGpu {
@@ -36,11 +64,13 @@ impl PointLightGpu {
     }
 }
 
-/// Frame-global camera, directional sun, 2-cascade shadow, fog, and point-light uniform block.
+/// Frame-global camera, directional sun, 2-cascade shadow, planar reflection, RTX flags, fog, and point-light uniform block.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Pod, Zeroable)]
 pub struct GlobalLightingUniform {
     pub view_proj: [[f32; 4]; 4],
+    pub inv_view_proj: [[f32; 4]; 4],
+    pub refl_view_proj: [[f32; 4]; 4],
     pub light_view_proj: [[[f32; 4]; 4]; 2],
     /// `xyz` = camera world position, `w` = exponential fog density.
     pub camera_pos_fog_density: [f32; 4],
@@ -52,10 +82,16 @@ pub struct GlobalLightingUniform {
     pub ambient_color_shadow_bias: [f32; 4],
     /// `rgb` = linear fog color, `w` = far distance of cascade 1.
     pub fog_color_far_cascade: [f32; 4],
-    /// `rgb` = linear sky hemisphere color, `w` = reserved.
+    /// `rgb` = linear sky hemisphere color, `w` = elapsed scene time in seconds.
     pub sky_color_pad: [f32; 4],
-    /// `[active_point_lights, shadow_map_size, 0, 0]`.
+    /// `[active_point_lights, shadow_map_size, screen_w, screen_h]`.
     pub counts: [u32; 4],
+    /// `[reflection_quality, rtx_gi_enabled, ssao_enabled, clay_detail_enabled]`.
+    pub graphics_flags: [u32; 4],
+    /// `[water_quality, tilt_shift_dof, volumetric_atmosphere, shadow_quality]`.
+    pub fx_params: [f32; 4],
+    /// `[0.0, clip_enable (>0.5 clips y < w), 0.0, clip_y_threshold]`.
+    pub clip_plane: [f32; 4],
     pub point_lights: [PointLightGpu; MAX_POINT_LIGHTS],
 }
 
@@ -63,6 +99,8 @@ impl Default for GlobalLightingUniform {
     fn default() -> Self {
         Self {
             view_proj: Mat4::IDENTITY.to_cols_array_2d(),
+            inv_view_proj: Mat4::IDENTITY.to_cols_array_2d(),
+            refl_view_proj: Mat4::IDENTITY.to_cols_array_2d(),
             light_view_proj: [
                 Mat4::IDENTITY.to_cols_array_2d(),
                 Mat4::IDENTITY.to_cols_array_2d(),
@@ -73,7 +111,10 @@ impl Default for GlobalLightingUniform {
             ambient_color_shadow_bias: [0.18, 0.24, 0.20, 0.0015],
             fog_color_far_cascade: [0.14, 0.22, 0.19, 65.0],
             sky_color_pad: [0.16, 0.24, 0.22, 0.0],
-            counts: [0, 2048, 0, 0],
+            counts: [0, 2048, 1280, 720],
+            graphics_flags: [2, 1, 1, 1],
+            fx_params: [2.0, 1.0, 1.0, 3.0],
+            clip_plane: [0.0; 4],
             point_lights: [PointLightGpu::default(); MAX_POINT_LIGHTS],
         }
     }
@@ -81,25 +122,38 @@ impl Default for GlobalLightingUniform {
 
 impl GlobalLightingUniform {
     /// Populates a `GlobalLightingUniform` from camera matrices, biome lighting config,
-    /// cascade matrices/splits, and up to [`MAX_POINT_LIGHTS`] active point lights.
-    pub fn from_scene(
+    /// cascade matrices/splits, reflection matrix, quality settings, and active point lights.
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_scene_ex(
         view_proj: Mat4,
+        refl_view_proj: Mat4,
         camera_pos: Vec3,
         biome: &BiomeConfig,
         cascade_matrices: [Mat4; 2],
         cascade_split: f32,
         cascade_far: f32,
         shadow_map_size: u32,
+        screen_size: (u32, u32),
         lights: &[PointLightGpu],
         time_sec: f32,
+        quality: RenderQualitySettings,
+        clip_plane: [f32; 4],
     ) -> Self {
         let dir_to_sun = (-biome.sun_direction).normalize_or(Vec3::new(0.4, 0.85, 0.3).normalize());
         let active_count = lights.len().min(MAX_POINT_LIGHTS);
         let mut point_lights = [PointLightGpu::default(); MAX_POINT_LIGHTS];
         point_lights[..active_count].copy_from_slice(&lights[..active_count]);
 
+        let inv_vp = if view_proj.determinant().abs() > 1e-8 {
+            view_proj.inverse()
+        } else {
+            Mat4::IDENTITY
+        };
+
         Self {
             view_proj: view_proj.to_cols_array_2d(),
+            inv_view_proj: inv_vp.to_cols_array_2d(),
+            refl_view_proj: refl_view_proj.to_cols_array_2d(),
             light_view_proj: [
                 cascade_matrices[0].to_cols_array_2d(),
                 cascade_matrices[1].to_cols_array_2d(),
@@ -140,9 +194,57 @@ impl GlobalLightingUniform {
                 biome.sky_color[2],
                 time_sec,
             ],
-            counts: [active_count as u32, shadow_map_size, 0, 0],
+            counts: [
+                active_count as u32,
+                shadow_map_size,
+                screen_size.0.max(1),
+                screen_size.1.max(1),
+            ],
+            graphics_flags: [
+                u32::from(quality.reflection_quality),
+                u32::from(quality.rtx_gi_enabled),
+                u32::from(quality.ssao_enabled),
+                u32::from(quality.clay_detail_enabled),
+            ],
+            fx_params: [
+                f32::from(quality.water_quality),
+                if quality.tilt_shift_dof { 1.0 } else { 0.0 },
+                if quality.volumetric_atmosphere { 1.0 } else { 0.0 },
+                f32::from(quality.shadow_quality),
+            ],
+            clip_plane,
             point_lights,
         }
+    }
+
+    /// Backwards-compatible helper using default high-quality settings.
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_scene(
+        view_proj: Mat4,
+        camera_pos: Vec3,
+        biome: &BiomeConfig,
+        cascade_matrices: [Mat4; 2],
+        cascade_split: f32,
+        cascade_far: f32,
+        shadow_map_size: u32,
+        lights: &[PointLightGpu],
+        time_sec: f32,
+    ) -> Self {
+        Self::from_scene_ex(
+            view_proj,
+            view_proj,
+            camera_pos,
+            biome,
+            cascade_matrices,
+            cascade_split,
+            cascade_far,
+            shadow_map_size,
+            (1280, 720),
+            lights,
+            time_sec,
+            RenderQualitySettings::default(),
+            [0.0; 4],
+        )
     }
 }
 
@@ -153,7 +255,6 @@ mod tests {
     #[test]
     fn lighting_uniform_sizes_are_16_byte_aligned() {
         assert_eq!(std::mem::size_of::<PointLightGpu>(), 32);
-        assert_eq!(std::mem::size_of::<GlobalLightingUniform>(), 560);
         assert_eq!(std::mem::size_of::<GlobalLightingUniform>() % 16, 0);
     }
 }

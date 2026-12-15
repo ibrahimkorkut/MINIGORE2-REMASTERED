@@ -154,6 +154,18 @@ impl TopDownCamera {
         self.proj_matrix(aspect) * self.view_matrix()
     }
 
+    /// Returns a mirrored `proj * view` matrix reflected across horizontal plane `y = plane_y`
+    /// for real-time planar water/ice/puddle reflections.
+    pub fn reflection_view_proj(&self, aspect: f32, plane_y: f32) -> Mat4 {
+        let shake = self.shake_offset();
+        let look_at = self.target + shake * 0.65;
+        let eye = self.position();
+        let mirrored_eye = Vec3::new(eye.x, 2.0 * plane_y - eye.y, eye.z);
+        let mirrored_look = Vec3::new(look_at.x, 2.0 * plane_y - look_at.y, look_at.z);
+        let refl_view = Mat4::look_at_rh(mirrored_eye, mirrored_look, Vec3::Y);
+        self.proj_matrix(aspect) * refl_view
+    }
+
     /// Extracts six normalized inward-pointing view-frustum planes for culling.
     pub fn frustum_planes(&self, aspect: f32) -> FrustumPlanes {
         FrustumPlanes::from_view_proj(self.view_proj(aspect))

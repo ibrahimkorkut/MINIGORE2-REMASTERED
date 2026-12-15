@@ -11,7 +11,7 @@ use egui::{
     Align2, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Pos2, Rect,
     RichText, Rounding, Sense, Shape, Stroke, Ui, Vec2 as EguiVec2,
 };
-use engine_core::EngineConfig;
+use engine_core::{EngineConfig, GraphicsPreset};
 use engine_net::{NetMode, NetRole, NetStatus};
 use engine_scene::{biome_config, BiomeId};
 use std::sync::Arc;
@@ -602,7 +602,7 @@ pub fn draw_ui(
             let return_to = ctx
                 .data(|d| d.get_temp::<GameScreen>(return_screen_id))
                 .unwrap_or(GameScreen::MainMenu);
-            draw_settings(ctx, sim, config, return_to, &mut action);
+            draw_settings(ctx, sim, config, debug_stats, return_to, &mut action);
         }
         GameScreen::Credits => {
             draw_credits(ctx, sim, &mut action);
@@ -1869,69 +1869,264 @@ fn draw_settings(
     ctx: &egui::Context,
     sim: &mut GameSimulation,
     config: &mut EngineConfig,
+    debug_stats: &DebugHudStats,
     return_to: GameScreen,
     action: &mut UiAction,
 ) {
+    let tab_id = egui::Id::new("settings_graphics_tab");
+    let mut is_graphics_tab = ctx.data(|d| d.get_temp::<bool>(tab_id)).unwrap_or(true);
+
     egui::Area::new(egui::Id::new("settings_area"))
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
             plaque_frame().show(ui, |ui| {
-                ui.set_min_width(480.0);
-                ui.label(
-                    RichText::new("SETTINGS")
-                        .font(display_font(28.0))
-                        .color(COLOR_GOLD),
-                );
+                ui.set_min_width(660.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("SETTINGS")
+                            .font(display_font(28.0))
+                            .color(COLOR_GOLD),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let gpu_label = if debug_stats.gpu_name.is_empty() {
+                            format!("{} FPS", debug_stats.fps.round() as u32)
+                        } else {
+                            format!(
+                                "{} • {} • {} FPS",
+                                debug_stats.gpu_name,
+                                debug_stats.gpu_backend,
+                                debug_stats.fps.round() as u32
+                            )
+                        };
+                        ui.label(
+                            RichText::new(gpu_label)
+                                .font(hud_font(14.0))
+                                .color(Color32::from_rgb(172, 224, 198)),
+                        );
+                    });
+                });
+                ui.add_space(6.0);
+
+                ui.horizontal(|ui| {
+                    let gfx_style = if is_graphics_tab {
+                        ArcadeBtnStyle::AmberGold
+                    } else {
+                        ArcadeBtnStyle::Plaque
+                    };
+                    let aud_style = if !is_graphics_tab {
+                        ArcadeBtnStyle::AmberGold
+                    } else {
+                        ArcadeBtnStyle::Plaque
+                    };
+                    if arcade_button(ui, "GRAPHICS & RTX", gfx_style, 210.0, 36.0) {
+                        is_graphics_tab = true;
+                        ctx.data_mut(|d| d.insert_temp(tab_id, true));
+                        action.play_click = true;
+                    }
+                    ui.add_space(8.0);
+                    if arcade_button(ui, "AUDIO & GAME", aud_style, 210.0, 36.0) {
+                        is_graphics_tab = false;
+                        ctx.data_mut(|d| d.insert_temp(tab_id, false));
+                        action.play_click = true;
+                    }
+                });
                 ui.separator();
 
                 let mut changed = false;
-                ui.horizontal(|ui| {
-                    ui.label("Master Volume");
-                    changed |= ui.add(egui::Slider::new(&mut config.master_volume, 0.0..=1.0)).changed();
-                });
-                ui.horizontal(|ui| {
-                    ui.label("SFX Volume   ");
-                    changed |= ui.add(egui::Slider::new(&mut config.sfx_volume, 0.0..=1.0)).changed();
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Music Volume ");
-                    changed |= ui.add(egui::Slider::new(&mut config.music_volume, 0.0..=1.0)).changed();
-                });
-                ui.add_space(6.0);
-                changed |= ui.checkbox(&mut config.bloom_enabled, "HDR Bloom Post-Processing").changed();
-                changed |= ui
-                    .checkbox(&mut config.vsync, "Vertical Sync (VSync - applies on restart)")
-                    .changed();
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.label("Show FPS Counter");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let fps_label = if config.show_fps { "ON" } else { "OFF" };
-                        let fps_style = if config.show_fps {
-                            ArcadeBtnStyle::PlayGreen
-                        } else {
-                            ArcadeBtnStyle::Crimson
-                        };
-                        if arcade_button(ui, fps_label, fps_style, 104.0, 32.0) {
-                            config.show_fps = !config.show_fps;
-                            changed = true;
-                            action.play_click = true;
+
+                if is_graphics_tab {
+                    ui.label(
+                        RichText::new("QUALITY PRESETS")
+                            .font(hud_font(15.0))
+                            .color(COLOR_GOLD),
+                    );
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        for preset in GraphicsPreset::ALL {
+                            let is_active = config.graphics_preset == preset;
+                            let style = if is_active {
+                                if preset == GraphicsPreset::RtxUltra {
+                                    ArcadeBtnStyle::PlayGreen
+                                } else {
+                                    ArcadeBtnStyle::AmberGold
+                                }
+                            } else {
+                                ArcadeBtnStyle::Plaque
+                            };
+                            if arcade_button(ui, preset.label(), style, 122.0, 34.0) {
+                                config.apply_graphics_preset(preset);
+                                changed = true;
+                                action.play_click = true;
+                            }
                         }
                     });
-                });
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.label("Difficulty Scale");
+                    ui.add_space(8.0);
+
+                    let toggle_row = |ui: &mut Ui, label: &str, val: &mut bool, ch: &mut bool, clk: &mut bool| {
+                        ui.horizontal(|ui| {
+                            ui.set_min_width(305.0);
+                            ui.label(RichText::new(label).font(hud_font(15.0)).color(COLOR_IVORY));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let txt = if *val { "ON" } else { "OFF" };
+                                let st = if *val { ArcadeBtnStyle::PlayGreen } else { ArcadeBtnStyle::Crimson };
+                                if arcade_button(ui, txt, st, 112.0, 30.0) {
+                                    *val = !*val;
+                                    *ch = true;
+                                    *clk = true;
+                                }
+                            });
+                        });
+                    };
+
+                    egui::Grid::new("gfx_rtx_grid")
+                        .num_columns(2)
+                        .spacing([20.0, 7.0])
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.set_min_width(305.0);
+                                ui.label(RichText::new("Shadow Quality").font(hud_font(15.0)).color(COLOR_IVORY));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    let label = match config.shadow_quality {
+                                        0 => "OFF",
+                                        1 => "LOW 1K",
+                                        2 => "HIGH 2K",
+                                        _ => "4K SOFT",
+                                    };
+                                    let st = if config.shadow_quality == 0 {
+                                        ArcadeBtnStyle::Crimson
+                                    } else {
+                                        ArcadeBtnStyle::AmberGold
+                                    };
+                                    if arcade_button(ui, label, st, 126.0, 30.0) {
+                                        config.shadow_quality = (config.shadow_quality + 1) % 4;
+                                        changed = true;
+                                        action.play_click = true;
+                                    }
+                                });
+                            });
+                            ui.horizontal(|ui| {
+                                ui.set_min_width(305.0);
+                                ui.label(RichText::new("Reflections").font(hud_font(15.0)).color(COLOR_IVORY));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    let label = match config.reflection_quality {
+                                        0 => "OFF",
+                                        1 => "PLANAR",
+                                        _ => "RTX SSR",
+                                    };
+                                    let st = match config.reflection_quality {
+                                        0 => ArcadeBtnStyle::Crimson,
+                                        1 => ArcadeBtnStyle::AmberGold,
+                                        _ => ArcadeBtnStyle::PlayGreen,
+                                    };
+                                    if arcade_button(ui, label, st, 126.0, 30.0) {
+                                        config.reflection_quality = (config.reflection_quality + 1) % 3;
+                                        changed = true;
+                                        action.play_click = true;
+                                    }
+                                });
+                            });
+                            ui.end_row();
+
+                            toggle_row(ui, "RTX GI Light Bounce", &mut config.rtx_gi_enabled, &mut changed, &mut action.play_click);
+                            toggle_row(ui, "Clay Crevice SSAO", &mut config.ssao_enabled, &mut changed, &mut action.play_click);
+                            ui.end_row();
+
+                            toggle_row(ui, "Clay PBR & Normals", &mut config.clay_detail_enabled, &mut changed, &mut action.play_click);
+                            ui.horizontal(|ui| {
+                                ui.set_min_width(305.0);
+                                ui.label(RichText::new("Water & Puddles").font(hud_font(15.0)).color(COLOR_IVORY));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    let label = match config.water_quality {
+                                        0 => "SIMPLE",
+                                        1 => "RIPPLES",
+                                        _ => "MIRROR",
+                                    };
+                                    let st = if config.water_quality >= 2 {
+                                        ArcadeBtnStyle::PlayGreen
+                                    } else {
+                                        ArcadeBtnStyle::AmberGold
+                                    };
+                                    if arcade_button(ui, label, st, 126.0, 30.0) {
+                                        config.water_quality = (config.water_quality + 1) % 3;
+                                        changed = true;
+                                        action.play_click = true;
+                                    }
+                                });
+                            });
+                            ui.end_row();
+
+                            toggle_row(ui, "Diorama Tilt-Shift DoF", &mut config.tilt_shift_dof, &mut changed, &mut action.play_click);
+                            toggle_row(ui, "Volumetric Mist", &mut config.volumetric_atmosphere, &mut changed, &mut action.play_click);
+                            ui.end_row();
+
+                            toggle_row(ui, "HDR Bloom", &mut config.bloom_enabled, &mut changed, &mut action.play_click);
+                            ui.horizontal(|ui| {
+                                ui.set_min_width(305.0);
+                                ui.label(RichText::new("Anisotropic Filter").font(hud_font(15.0)).color(COLOR_IVORY));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    let label = format!("{}x", config.anisotropic_filtering);
+                                    if arcade_button(ui, &label, ArcadeBtnStyle::AmberGold, 112.0, 30.0) {
+                                        config.anisotropic_filtering = match config.anisotropic_filtering {
+                                            1 => 4,
+                                            4 => 8,
+                                            8 => 16,
+                                            _ => 1,
+                                        };
+                                        changed = true;
+                                        action.play_click = true;
+                                    }
+                                });
+                            });
+                            ui.end_row();
+                        });
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.label("Master Volume");
+                        changed |= ui.add(egui::Slider::new(&mut config.master_volume, 0.0..=1.0)).changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("SFX Volume   ");
+                        changed |= ui.add(egui::Slider::new(&mut config.sfx_volume, 0.0..=1.0)).changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Music Volume ");
+                        changed |= ui.add(egui::Slider::new(&mut config.music_volume, 0.0..=1.0)).changed();
+                    });
+                    ui.add_space(6.0);
                     changed |= ui
-                        .add(egui::Slider::new(&mut config.difficulty_scale, 0.5..=2.5).step_by(0.1))
+                        .checkbox(&mut config.vsync, "Vertical Sync (VSync - applies on restart)")
                         .changed();
-                });
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.label("Show FPS Counter");
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let fps_label = if config.show_fps { "ON" } else { "OFF" };
+                            let fps_style = if config.show_fps {
+                                ArcadeBtnStyle::PlayGreen
+                            } else {
+                                ArcadeBtnStyle::Crimson
+                            };
+                            if arcade_button(ui, fps_label, fps_style, 104.0, 32.0) {
+                                config.show_fps = !config.show_fps;
+                                changed = true;
+                                action.play_click = true;
+                            }
+                        });
+                    });
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.label("Difficulty Scale");
+                        changed |= ui
+                            .add(egui::Slider::new(&mut config.difficulty_scale, 0.5..=2.5).step_by(0.1))
+                            .changed();
+                    });
+                }
 
                 if changed {
                     action.apply_settings = true;
                 }
 
-                ui.add_space(14.0);
+                ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     if arcade_button(ui, "BACK", ArcadeBtnStyle::PlayGreen, 160.0, 40.0) {
                         sim.screen = return_to;

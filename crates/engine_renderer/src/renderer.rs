@@ -1,22 +1,25 @@
-//! Main wgpu 22 forward-PBR, 2-cascade shadow, instancing, skinning, bloom, and egui renderer.
+//! Main wgpu 22 forward-PBR, MRT G-Buffer, planar reflection, 2-cascade shadow, hybrid RTX
+//! (SSAO + SSR + SSGI), instancing, skinning, bloom, Tilt-Shift DoF, and egui renderer.
 
 use crate::camera::TopDownCamera;
 use crate::instancing::{
     create_skinning_bind_group_layout, mesh_vertex_buffer_layout, InstanceBatcher, InstanceRaw,
 };
-use crate::lighting::{GlobalLightingUniform, PointLightGpu};
+use crate::lighting::{GlobalLightingUniform, PointLightGpu, RenderQualitySettings};
 use crate::materials::{
-    create_material_bind_group_layout, GpuMaterial, GpuTexture, MaterialUniform,
+    create_material_bind_group_layout, create_material_sampler, GpuMaterial, GpuTexture,
+    MaterialUniform,
 };
-use crate::post_processing::PostProcessor;
+use crate::post_processing::{PostProcessFrameParams, PostProcessor};
 use crate::shaders::PBR_WGSL;
 use crate::shadows::{
-    ShadowMapSystem, CASCADE_FAR_DIST, CASCADE_SPLIT_DIST, SHADOW_CASCADE_COUNT, SHADOW_MAP_SIZE,
+    ShadowMapSystem, CASCADE_FAR_DIST, CASCADE_SPLIT_DIST, SHADOW_CASCADE_COUNT,
 };
 use crate::ui_overlay::EguiOverlay;
 use anyhow::Context;
 use engine_animation::MAX_JOINTS;
 use engine_assets::{LoadedModel, LoadedTexture};
+use engine_core::EngineConfig;
 use engine_scene::BiomeConfig;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -40,7 +43,7 @@ pub struct RenderSubmission<'a> {
     pub static_instances: &'a [(&'a str, InstanceRaw)],
     /// `(mesh_id, instance, joint_palette)` draws for skeletal-animated characters/bosses.
     pub skinned_draws: &'a [(&'a str, InstanceRaw, &'a [[f32; 16]; MAX_JOINTS])],
-    /// Up to 8 dynamic point lights active this frame.
+    /// Up to 16 dynamic point lights active this frame.
     pub point_lights: &'a [PointLightGpu],
 }
 
@@ -55,8 +58,8 @@ struct GpuModel {
     primitives: Vec<GpuPrimitive>,
 }
 
-/// Full 3D renderer managing `wgpu` surface, PBR + shadow pipelines, asset GPU cache,
-/// post-processing bloom/tone-mapping, and `egui` overlay.
+/// Full 3D renderer managing `wgpu` surface, PBR + planar reflection + shadow + hybrid RTX pipelines,
+/// asset GPU cache, post-processing bloom/tone-mapping/DoF, and `egui` overlay.
 pub struct Renderer {
     window: Arc<Window>,
     surface: wgpu::Surface<'static>,
@@ -69,21 +72,37 @@ pub struct Renderer {
     depth_texture: wgpu::Texture,
     depth_view: wgpu::TextureView,
 
+    planar_refl_tex: wgpu::Texture,
+    planar_refl_view: wgpu::TextureView,
+    planar_refl_depth: wgpu::Texture,
+    planar_refl_depth_view: wgpu::TextureView,
+    _planar_dummy_tex: wgpu::Texture,
+    planar_dummy_view: wgpu::TextureView,
+    planar_refl_sampler: wgpu::Sampler,
+
+    global_bgl: wgpu::BindGroupLayout,
     global_buffer: wgpu::Buffer,
     global_bg: wgpu::BindGroup,
+    planar_global_buffer: wgpu::Buffer,
+    planar_global_bg: wgpu::BindGroup,
 
     material_bgl: wgpu::BindGroupLayout,
+    material_sampler: wgpu::Sampler,
+    anisotropy: u16,
     pbr_pipeline: wgpu::RenderPipeline,
+    planar_refl_pipeline: wgpu::RenderPipeline,
 
     shadows: ShadowMapSystem,
     batcher: InstanceBatcher,
     post: PostProcessor,
     ui_overlay: EguiOverlay,
 
+    quality: RenderQualitySettings,
     textures: HashMap<String, Arc<GpuTexture>>,
     models: HashMap<String, GpuModel>,
     default_white: Arc<GpuTexture>,
     default_flat_normal: Arc<GpuTexture>,
+    default_orm_white: Arc<GpuTexture>,
     time_sec: f32,
     pending_screenshot: Option<std::path::PathBuf>,
     surface_supports_copy_dst: bool,
@@ -167,9 +186,25 @@ impl Renderer {
         surface.configure(&device, &config);
 
         let (depth_texture, depth_view) = create_depth_texture(&device, width, height);
+        let (planar_refl_tex, planar_refl_view, planar_refl_depth, planar_refl_depth_view) =
+            create_planar_targets(&device, width, height);
+        let (_planar_dummy_tex, planar_dummy_view) = create_planar_dummy(&device, &queue);
+        let planar_refl_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("planar_refl_sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
 
         let skinning_bgl = create_skinning_bind_group_layout(&device);
         let material_bgl = create_material_bind_group_layout(&device);
+        let anisotropy = 16u16;
+        let material_sampler = create_material_sampler(&device, "shared_pbr_sampler", anisotropy);
+
         let shadows = ShadowMapSystem::new(&device, &skinning_bgl);
 
         let global_bgl = create_global_bind_group_layout(&device);
@@ -178,21 +213,50 @@ impl Renderer {
             contents: bytemuck::bytes_of(&GlobalLightingUniform::default()),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let global_bg = create_global_bind_group(&device, &global_bgl, &global_buffer, &shadows);
+        let planar_global_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("planar_global_lighting_uniform"),
+            contents: bytemuck::bytes_of(&GlobalLightingUniform::default()),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let global_bg = create_global_bind_group(
+            &device,
+            &global_bgl,
+            &global_buffer,
+            &shadows,
+            &planar_refl_view,
+            &planar_refl_sampler,
+        );
+        let planar_global_bg = create_global_bind_group(
+            &device,
+            &global_bgl,
+            &planar_global_buffer,
+            &shadows,
+            &planar_dummy_view,
+            &planar_refl_sampler,
+        );
 
-        let pbr_pipeline =
-            create_pbr_pipeline(&device, &global_bgl, &skinning_bgl, &material_bgl);
+        let (pbr_pipeline, planar_refl_pipeline) =
+            create_pbr_pipelines(&device, &global_bgl, &skinning_bgl, &material_bgl);
 
         let batcher = InstanceBatcher::new(&device, skinning_bgl);
-        let post = PostProcessor::new(&device, surface_format, width, height, bloom_enabled);
+        let post = PostProcessor::new(
+            &device,
+            surface_format,
+            width,
+            height,
+            bloom_enabled,
+            &depth_view,
+        );
         let ui_overlay = EguiOverlay::new(&device, surface_format, &window);
 
         let default_white = Arc::new(GpuTexture::default_white(&device, &queue));
         let default_flat_normal = Arc::new(GpuTexture::default_flat_normal(&device, &queue));
+        let default_orm_white = Arc::new(GpuTexture::default_orm_white(&device, &queue));
 
         let mut textures = HashMap::new();
         textures.insert("white".to_string(), default_white.clone());
         textures.insert("flat_normal".to_string(), default_flat_normal.clone());
+        textures.insert("orm_white".to_string(), default_orm_white.clone());
 
         Ok(Self {
             window,
@@ -204,33 +268,106 @@ impl Renderer {
             gpu_backend,
             depth_texture,
             depth_view,
+            planar_refl_tex,
+            planar_refl_view,
+            planar_refl_depth,
+            planar_refl_depth_view,
+            _planar_dummy_tex,
+            planar_dummy_view,
+            planar_refl_sampler,
+            global_bgl,
             global_buffer,
             global_bg,
+            planar_global_buffer,
+            planar_global_bg,
             material_bgl,
+            material_sampler,
+            anisotropy,
             pbr_pipeline,
+            planar_refl_pipeline,
             shadows,
             batcher,
             post,
             ui_overlay,
+            quality: RenderQualitySettings::default(),
             textures,
             models: HashMap::new(),
             default_white,
             default_flat_normal,
+            default_orm_white,
             time_sec: 0.0,
             pending_screenshot: None,
             surface_supports_copy_dst,
         })
     }
 
-    /// Convenience constructor reading `vsync` and `bloom_enabled` from `engine_core::EngineConfig`.
+    /// Convenience constructor reading all graphics & RTX options from `engine_core::EngineConfig`.
     pub fn from_engine_config(
         window: Arc<Window>,
-        config: &engine_core::EngineConfig,
+        config: &EngineConfig,
     ) -> anyhow::Result<Self> {
-        Self::new(window, config.vsync, config.bloom_enabled)
+        let mut renderer = Self::new(window, config.vsync, config.bloom_enabled)?;
+        renderer.apply_graphics_config(config);
+        Ok(renderer)
     }
 
-    /// Uploads all mesh primitives and embedded PBR materials of a `LoadedModel` under `id`.
+    /// Applies runtime graphics & RTX configuration changes immediately without restarting.
+    pub fn apply_graphics_config(&mut self, config: &EngineConfig) {
+        self.post.bloom_enabled = config.bloom_enabled;
+        self.quality = RenderQualitySettings {
+            shadow_quality: config.shadow_quality,
+            reflection_quality: config.reflection_quality,
+            rtx_gi_enabled: config.rtx_gi_enabled,
+            ssao_enabled: config.ssao_enabled,
+            clay_detail_enabled: config.clay_detail_enabled,
+            water_quality: config.water_quality,
+            tilt_shift_dof: config.tilt_shift_dof,
+            volumetric_atmosphere: config.volumetric_atmosphere,
+        };
+
+        let target_shadow_size = config.shadow_map_resolution();
+        if self.shadows.resize(&self.device, target_shadow_size) {
+            self.rebuild_global_bind_groups();
+        }
+
+        let target_aniso = u16::from(config.anisotropic_filtering).clamp(1, 16);
+        if target_aniso != self.anisotropy {
+            self.anisotropy = target_aniso;
+            self.material_sampler =
+                create_material_sampler(&self.device, "shared_pbr_sampler", self.anisotropy);
+            for (model_id, model) in &mut self.models {
+                for (idx, prim) in model.primitives.iter_mut().enumerate() {
+                    prim.material.rebuild_with_sampler(
+                        &self.device,
+                        &self.material_bgl,
+                        &format!("{model_id}_prim_{idx}_mat"),
+                        &self.material_sampler,
+                    );
+                }
+            }
+        }
+    }
+
+    fn rebuild_global_bind_groups(&mut self) {
+        self.global_bg = create_global_bind_group(
+            &self.device,
+            &self.global_bgl,
+            &self.global_buffer,
+            &self.shadows,
+            &self.planar_refl_view,
+            &self.planar_refl_sampler,
+        );
+        self.planar_global_bg = create_global_bind_group(
+            &self.device,
+            &self.global_bgl,
+            &self.planar_global_buffer,
+            &self.shadows,
+            &self.planar_dummy_view,
+            &self.planar_refl_sampler,
+        );
+    }
+
+    /// Uploads all mesh primitives and embedded PBR materials (albedo, normal, ORM) under `id`.
     pub fn upload_model(&mut self, id: &str, model: &LoadedModel) {
         let mut gpu_primitives = Vec::with_capacity(model.primitives.len());
 
@@ -256,23 +393,60 @@ impl Renderer {
                 });
 
             let albedo = if let Some(ref tex) = prim.material.base_color_texture {
-                Arc::new(GpuTexture::from_loaded_texture(
+                Arc::new(GpuTexture::from_loaded_texture_ex(
                     &self.device,
                     &self.queue,
                     &format!("{id}_prim_{idx}_albedo"),
                     tex,
                     true,
+                    true,
+                    self.anisotropy,
                 ))
             } else {
                 self.default_white.clone()
             };
 
-            let material = GpuMaterial::new(
+            let normal = if let Some(ref tex) = prim.material.normal_texture {
+                Arc::new(GpuTexture::from_loaded_texture_ex(
+                    &self.device,
+                    &self.queue,
+                    &format!("{id}_prim_{idx}_normal"),
+                    tex,
+                    false,
+                    true,
+                    self.anisotropy,
+                ))
+            } else {
+                self.default_flat_normal.clone()
+            };
+
+            let orm_loaded = combine_orm_textures(
+                prim.material.occlusion_texture.as_ref(),
+                prim.material.metallic_roughness_texture.as_ref(),
+            );
+            let orm = if let Some(ref tex) = orm_loaded {
+                Arc::new(GpuTexture::from_loaded_texture_ex(
+                    &self.device,
+                    &self.queue,
+                    &format!("{id}_prim_{idx}_orm"),
+                    tex,
+                    false,
+                    true,
+                    self.anisotropy,
+                ))
+            } else {
+                self.default_orm_white.clone()
+            };
+
+            let material = GpuMaterial::new_pbr(
                 &self.device,
                 &self.material_bgl,
                 &format!("{id}_prim_{idx}_mat"),
                 MaterialUniform::from(&prim.material),
                 albedo,
+                normal,
+                orm,
+                &self.material_sampler,
             );
 
             gpu_primitives.push(GpuPrimitive {
@@ -293,13 +467,15 @@ impl Renderer {
 
     /// Uploads an RGBA8 texture to the GPU texture cache under `id`.
     pub fn upload_texture(&mut self, id: &str, tex: &LoadedTexture) {
-        let is_srgb = !id.contains("normal");
-        let gpu_tex = Arc::new(GpuTexture::from_loaded_texture(
+        let is_srgb = !id.contains("normal") && !id.contains("orm");
+        let gpu_tex = Arc::new(GpuTexture::from_loaded_texture_ex(
             &self.device,
             &self.queue,
             id,
             tex,
             is_srgb,
+            true,
+            self.anisotropy,
         ));
         self.textures.insert(id.to_string(), gpu_tex);
     }
@@ -351,7 +527,7 @@ impl Renderer {
         &self.default_flat_normal
     }
 
-    /// Sets elapsed scene time in seconds for animated shader effects (drifting cloud shadows).
+    /// Sets elapsed scene time in seconds for animated shader effects (ripples, drifting cloud shadows).
     pub fn set_time_sec(&mut self, time_sec: f32) {
         self.time_sec = time_sec;
     }
@@ -361,7 +537,7 @@ impl Renderer {
         self.pending_screenshot = Some(path.as_ref().to_path_buf());
     }
 
-    /// Handles window resize by reconfiguring the swapchain surface, depth buffer, and post targets.
+    /// Handles window resize by reconfiguring the swapchain surface, depth, planar, and post targets.
     pub fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
             return;
@@ -375,7 +551,17 @@ impl Renderer {
         let (depth_texture, depth_view) = create_depth_texture(&self.device, width, height);
         self.depth_texture = depth_texture;
         self.depth_view = depth_view;
-        self.post.resize(&self.device, &self.queue, width, height);
+
+        let (planar_refl_tex, planar_refl_view, planar_refl_depth, planar_refl_depth_view) =
+            create_planar_targets(&self.device, width, height);
+        self.planar_refl_tex = planar_refl_tex;
+        self.planar_refl_view = planar_refl_view;
+        self.planar_refl_depth = planar_refl_depth;
+        self.planar_refl_depth_view = planar_refl_depth_view;
+
+        self.post
+            .resize(&self.device, &self.queue, width, height, &self.depth_view);
+        self.rebuild_global_bind_groups();
     }
 
     /// Forwards a `winit` event to `egui-winit`. Returns `true` if `egui` consumed the event.
@@ -383,7 +569,8 @@ impl Renderer {
         self.ui_overlay.handle_window_event(&self.window, event)
     }
 
-    /// Renders a complete frame: shadow cascades -> HDR PBR scene -> bloom/ACES composite -> egui overlay.
+    /// Renders a complete frame: shadow cascades -> planar reflection -> HDR PBR + G-Buffer ->
+    /// hybrid RTX (SSAO/SSR/SSGI) -> bloom/ACES/Tilt-Shift DoF -> egui overlay.
     pub fn render_frame(
         &mut self,
         submission: &RenderSubmission<'_>,
@@ -428,7 +615,6 @@ impl Renderer {
             submission.skinned_draws,
         );
 
-        // Update 2-cascade shadow matrices and global PBR lighting uniform.
         let cascade_matrices = self.shadows.update_cascades(
             &self.queue,
             submission.camera,
@@ -436,16 +622,47 @@ impl Renderer {
             submission.biome.sun_direction,
         );
 
-        let global_uniform = GlobalLightingUniform::from_scene(
-            submission.camera.view_proj(aspect),
-            submission.camera.position(),
+        let main_vp = submission.camera.view_proj(aspect);
+        let refl_vp = submission.camera.reflection_view_proj(aspect, 0.015);
+        let cam_pos = submission.camera.position();
+
+        let do_planar =
+            self.quality.reflection_quality >= 1 || self.quality.water_quality >= 2;
+
+        if do_planar {
+            let planar_u = GlobalLightingUniform::from_scene_ex(
+                main_vp,
+                refl_vp,
+                cam_pos,
+                submission.biome,
+                cascade_matrices,
+                CASCADE_SPLIT_DIST,
+                CASCADE_FAR_DIST,
+                self.shadows.map_size,
+                (self.config.width, self.config.height),
+                submission.point_lights,
+                self.time_sec,
+                self.quality,
+                [0.0, 1.0, 0.0, -0.02],
+            );
+            self.queue
+                .write_buffer(&self.planar_global_buffer, 0, bytemuck::bytes_of(&planar_u));
+        }
+
+        let global_uniform = GlobalLightingUniform::from_scene_ex(
+            main_vp,
+            refl_vp,
+            cam_pos,
             submission.biome,
             cascade_matrices,
             CASCADE_SPLIT_DIST,
             CASCADE_FAR_DIST,
-            SHADOW_MAP_SIZE,
+            self.shadows.map_size,
+            (self.config.width, self.config.height),
             submission.point_lights,
             self.time_sec,
+            self.quality,
+            [0.0; 4],
         );
         self.queue
             .write_buffer(&self.global_buffer, 0, bytemuck::bytes_of(&global_uniform));
@@ -460,16 +677,99 @@ impl Renderer {
             || !self.batcher.skinned_draws().is_empty();
 
         // 1. Directional Shadow Map Cascades (0 = near, 1 = far)
-        for cascade_idx in 0..SHADOW_CASCADE_COUNT {
+        if self.quality.shadow_quality > 0 {
+            for cascade_idx in 0..SHADOW_CASCADE_COUNT {
+                let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some(if cascade_idx == 0 {
+                        "shadow_cascade_0_pass"
+                    } else {
+                        "shadow_cascade_1_pass"
+                    }),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.shadows.cascade_views[cascade_idx],
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+
+                if has_geometry {
+                    rpass.set_pipeline(&self.shadows.pipeline);
+                    rpass.set_bind_group(0, self.shadows.cascade_bind_group(cascade_idx), &[]);
+                    rpass.set_vertex_buffer(1, self.batcher.instance_buffer().slice(..));
+
+                    rpass.set_bind_group(1, self.batcher.skinning_bind_group(), &[0]);
+                    for batch in self.batcher.static_batches() {
+                        if let Some(model) = self.models.get(&batch.mesh_id) {
+                            for prim in &model.primitives {
+                                rpass.set_vertex_buffer(0, prim.vertex_buffer.slice(..));
+                                rpass.set_index_buffer(
+                                    prim.index_buffer.slice(..),
+                                    wgpu::IndexFormat::Uint32,
+                                );
+                                rpass.draw_indexed(
+                                    0..prim.index_count,
+                                    0,
+                                    batch.first_instance
+                                        ..(batch.first_instance + batch.instance_count),
+                                );
+                                stats.draw_calls += 1;
+                            }
+                        }
+                    }
+
+                    for draw in self.batcher.skinned_draws() {
+                        if let Some(model) = self.models.get(&draw.mesh_id) {
+                            rpass.set_bind_group(
+                                1,
+                                self.batcher.skinning_bind_group(),
+                                &[draw.palette_offset],
+                            );
+                            for prim in &model.primitives {
+                                rpass.set_vertex_buffer(0, prim.vertex_buffer.slice(..));
+                                rpass.set_index_buffer(
+                                    prim.index_buffer.slice(..),
+                                    wgpu::IndexFormat::Uint32,
+                                );
+                                rpass.draw_indexed(
+                                    0..prim.index_count,
+                                    0,
+                                    draw.instance_index..(draw.instance_index + 1),
+                                );
+                                stats.draw_calls += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let clear_rgb = submission.biome.fog_color;
+
+        // 2. Planar Mirror Reflection Pass (half-res Rgba16Float for water, ice, and rain puddles)
+        if do_planar {
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some(if cascade_idx == 0 {
-                    "shadow_cascade_0_pass"
-                } else {
-                    "shadow_cascade_1_pass"
-                }),
-                color_attachments: &[],
+                label: Some("planar_reflection_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.planar_refl_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: f64::from(submission.biome.fog_color[0] * 0.50),
+                            g: f64::from(submission.biome.fog_color[1] * 0.50),
+                            b: f64::from(submission.biome.fog_color[2] * 0.50),
+                            a: 1.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.shadows.cascade_views[cascade_idx],
+                    view: &self.planar_refl_depth_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,
@@ -481,74 +781,50 @@ impl Renderer {
             });
 
             if has_geometry {
-                rpass.set_pipeline(&self.shadows.pipeline);
-                rpass.set_bind_group(0, self.shadows.cascade_bind_group(cascade_idx), &[]);
-                rpass.set_vertex_buffer(1, self.batcher.instance_buffer().slice(..));
-
-                // Static instanced batches
-                rpass.set_bind_group(1, self.batcher.skinning_bind_group(), &[0]);
-                for batch in self.batcher.static_batches() {
-                    if let Some(model) = self.models.get(&batch.mesh_id) {
-                        for prim in &model.primitives {
-                            rpass.set_vertex_buffer(0, prim.vertex_buffer.slice(..));
-                            rpass.set_index_buffer(
-                                prim.index_buffer.slice(..),
-                                wgpu::IndexFormat::Uint32,
-                            );
-                            rpass.draw_indexed(
-                                0..prim.index_count,
-                                0,
-                                batch.first_instance..(batch.first_instance + batch.instance_count),
-                            );
-                            stats.draw_calls += 1;
-                        }
-                    }
-                }
-
-                // Skinned character/boss draws
-                for draw in self.batcher.skinned_draws() {
-                    if let Some(model) = self.models.get(&draw.mesh_id) {
-                        rpass.set_bind_group(
-                            1,
-                            self.batcher.skinning_bind_group(),
-                            &[draw.palette_offset],
-                        );
-                        for prim in &model.primitives {
-                            rpass.set_vertex_buffer(0, prim.vertex_buffer.slice(..));
-                            rpass.set_index_buffer(
-                                prim.index_buffer.slice(..),
-                                wgpu::IndexFormat::Uint32,
-                            );
-                            rpass.draw_indexed(
-                                0..prim.index_count,
-                                0,
-                                draw.instance_index..(draw.instance_index + 1),
-                            );
-                            stats.draw_calls += 1;
-                        }
-                    }
-                }
+                draw_scene_batches(
+                    &mut rpass,
+                    &self.planar_refl_pipeline,
+                    &self.planar_global_bg,
+                    &self.batcher,
+                    &self.models,
+                    &mut stats,
+                    true,
+                );
             }
         }
 
-        // 2. Main HDR PBR Forward Pass -> Rgba16Float target
-        let clear_rgb = submission.biome.fog_color;
+        // 3. Main HDR PBR + G-Buffer Normal/Roughness MRT Pass
         {
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("hdr_pbr_scene_pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: self.post.hdr_view(),
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(clear_rgb[0]),
-                            g: f64::from(clear_rgb[1]),
-                            b: f64::from(clear_rgb[2]),
-                            a: 1.0,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
+                color_attachments: &[
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: self.post.hdr_view(),
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: f64::from(clear_rgb[0]),
+                                g: f64::from(clear_rgb[1]),
+                                b: f64::from(clear_rgb[2]),
+                                a: 1.0,
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: self.post.gbuf_view(),
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: 0.5,
+                                g: 1.0,
+                                b: 0.5,
+                                a: 1.0,
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                ],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.depth_view,
                     depth_ops: Some(wgpu::Operations {
@@ -562,59 +838,29 @@ impl Renderer {
             });
 
             if has_geometry {
-                rpass.set_pipeline(&self.pbr_pipeline);
-                rpass.set_bind_group(0, &self.global_bg, &[]);
-                rpass.set_vertex_buffer(1, self.batcher.instance_buffer().slice(..));
-
-                // Static instanced batches
-                rpass.set_bind_group(1, self.batcher.skinning_bind_group(), &[0]);
-                for batch in self.batcher.static_batches() {
-                    if let Some(model) = self.models.get(&batch.mesh_id) {
-                        for prim in &model.primitives {
-                            rpass.set_bind_group(2, &prim.material.bind_group, &[]);
-                            rpass.set_vertex_buffer(0, prim.vertex_buffer.slice(..));
-                            rpass.set_index_buffer(
-                                prim.index_buffer.slice(..),
-                                wgpu::IndexFormat::Uint32,
-                            );
-                            rpass.draw_indexed(
-                                0..prim.index_count,
-                                0,
-                                batch.first_instance..(batch.first_instance + batch.instance_count),
-                            );
-                            stats.draw_calls += 1;
-                            stats.triangle_count += (prim.index_count / 3) * batch.instance_count;
-                        }
-                    }
-                }
-
-                // Skinned character/boss draws
-                for draw in self.batcher.skinned_draws() {
-                    if let Some(model) = self.models.get(&draw.mesh_id) {
-                        rpass.set_bind_group(
-                            1,
-                            self.batcher.skinning_bind_group(),
-                            &[draw.palette_offset],
-                        );
-                        for prim in &model.primitives {
-                            rpass.set_bind_group(2, &prim.material.bind_group, &[]);
-                            rpass.set_vertex_buffer(0, prim.vertex_buffer.slice(..));
-                            rpass.set_index_buffer(
-                                prim.index_buffer.slice(..),
-                                wgpu::IndexFormat::Uint32,
-                            );
-                            rpass.draw_indexed(
-                                0..prim.index_count,
-                                0,
-                                draw.instance_index..(draw.instance_index + 1),
-                            );
-                            stats.draw_calls += 1;
-                            stats.triangle_count += prim.index_count / 3;
-                        }
-                    }
-                }
+                draw_scene_batches(
+                    &mut rpass,
+                    &self.pbr_pipeline,
+                    &self.global_bg,
+                    &self.batcher,
+                    &self.models,
+                    &mut stats,
+                    false,
+                );
             }
         }
+
+        let post_params = PostProcessFrameParams {
+            view_proj: main_vp,
+            camera_pos: cam_pos,
+            sky_color: submission.biome.sky_color,
+            time_sec: self.time_sec,
+            ssao_enabled: self.quality.ssao_enabled,
+            ssr_enabled: self.quality.reflection_quality >= 2,
+            ssgi_enabled: self.quality.rtx_gi_enabled,
+            tilt_shift_dof: self.quality.tilt_shift_dof,
+            volumetric_atmosphere: self.quality.volumetric_atmosphere,
+        };
 
         let capture_path = self.pending_screenshot.take();
         if let Some(ref png_path) = capture_path {
@@ -634,15 +880,14 @@ impl Renderer {
             });
             let cap_view = cap_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
-            // 3. Bloom Extract + Separable Blur + ACES Tone Mapping + Color Grading -> Capture Texture
-            self.post.execute(
+            self.post.execute_with_rtx(
                 &self.queue,
                 &mut encoder,
                 &cap_view,
                 &submission.biome.color_grading,
+                &post_params,
             );
 
-            // 4. egui HUD / Menu Overlay -> Capture Texture
             self.ui_overlay.render(
                 &self.device,
                 &self.queue,
@@ -675,11 +920,12 @@ impl Renderer {
                     },
                 );
             } else {
-                self.post.execute(
+                self.post.execute_with_rtx(
                     &self.queue,
                     &mut encoder,
                     &surface_view,
                     &submission.biome.color_grading,
+                    &post_params,
                 );
             }
 
@@ -765,15 +1011,14 @@ impl Renderer {
                 tracing::info!("Saved GPU screenshot to {}", png_path.display());
             }
         } else {
-            // 3. Bloom Extract + Separable Blur + ACES Tone Mapping + Color Grading -> Swapchain
-            self.post.execute(
+            self.post.execute_with_rtx(
                 &self.queue,
                 &mut encoder,
                 &surface_view,
                 &submission.biome.color_grading,
+                &post_params,
             );
 
-            // 4. egui HUD / Menu Overlay -> Swapchain
             self.ui_overlay.render(
                 &self.device,
                 &self.queue,
@@ -793,6 +1038,87 @@ impl Renderer {
     }
 }
 
+fn draw_scene_batches<'a>(
+    rpass: &mut wgpu::RenderPass<'a>,
+    pipeline: &'a wgpu::RenderPipeline,
+    global_bg: &'a wgpu::BindGroup,
+    batcher: &'a InstanceBatcher,
+    models: &'a HashMap<String, GpuModel>,
+    stats: &mut RenderStats,
+    skip_reflective: bool,
+) {
+    rpass.set_pipeline(pipeline);
+    rpass.set_bind_group(0, global_bg, &[]);
+    rpass.set_vertex_buffer(1, batcher.instance_buffer().slice(..));
+
+    rpass.set_bind_group(1, batcher.skinning_bind_group(), &[0]);
+    for batch in batcher.static_batches() {
+        if let Some(model) = models.get(&batch.mesh_id) {
+            for prim in &model.primitives {
+                if skip_reflective && prim.material.uniform.roughness_params[3] >= 0.5 {
+                    continue;
+                }
+                rpass.set_bind_group(2, &prim.material.bind_group, &[]);
+                rpass.set_vertex_buffer(0, prim.vertex_buffer.slice(..));
+                rpass.set_index_buffer(prim.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                rpass.draw_indexed(
+                    0..prim.index_count,
+                    0,
+                    batch.first_instance..(batch.first_instance + batch.instance_count),
+                );
+                stats.draw_calls += 1;
+                stats.triangle_count += (prim.index_count / 3) * batch.instance_count;
+            }
+        }
+    }
+
+    for draw in batcher.skinned_draws() {
+        if let Some(model) = models.get(&draw.mesh_id) {
+            rpass.set_bind_group(1, batcher.skinning_bind_group(), &[draw.palette_offset]);
+            for prim in &model.primitives {
+                rpass.set_bind_group(2, &prim.material.bind_group, &[]);
+                rpass.set_vertex_buffer(0, prim.vertex_buffer.slice(..));
+                rpass.set_index_buffer(prim.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                rpass.draw_indexed(
+                    0..prim.index_count,
+                    0,
+                    draw.instance_index..(draw.instance_index + 1),
+                );
+                stats.draw_calls += 1;
+                stats.triangle_count += prim.index_count / 3;
+            }
+        }
+    }
+}
+
+fn combine_orm_textures(
+    occlusion: Option<&LoadedTexture>,
+    metallic_roughness: Option<&LoadedTexture>,
+) -> Option<LoadedTexture> {
+    match (occlusion, metallic_roughness) {
+        (None, None) => None,
+        (None, Some(mr)) => Some(mr.clone()),
+        (Some(occ), None) => {
+            let mut rgba8 = occ.rgba8.clone();
+            for px in rgba8.chunks_exact_mut(4) {
+                px[1] = 255;
+                px[2] = 255;
+                px[3] = 255;
+            }
+            LoadedTexture::from_rgba8(occ.width, occ.height, rgba8).ok()
+        }
+        (Some(occ), Some(mr)) => {
+            let mut rgba8 = mr.rgba8.clone();
+            if occ.width == mr.width && occ.height == mr.height {
+                for (m_px, o_px) in rgba8.chunks_exact_mut(4).zip(occ.rgba8.chunks_exact(4)) {
+                    m_px[0] = o_px[0];
+                }
+            }
+            LoadedTexture::from_rgba8(mr.width, mr.height, rgba8).ok()
+        }
+    }
+}
+
 fn create_depth_texture(
     device: &wgpu::Device,
     width: u32,
@@ -809,11 +1135,98 @@ fn create_depth_texture(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Depth32Float,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     });
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     (texture, view)
+}
+
+fn create_planar_targets(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+) -> (
+    wgpu::Texture,
+    wgpu::TextureView,
+    wgpu::Texture,
+    wgpu::TextureView,
+) {
+    let half_w = (width / 2).max(1);
+    let half_h = (height / 2).max(1);
+    let refl_tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("planar_refl_tex"),
+        size: wgpu::Extent3d {
+            width: half_w,
+            height: half_h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let refl_view = refl_tex.create_view(&wgpu::TextureViewDescriptor::default());
+
+    let depth_tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("planar_refl_depth"),
+        size: wgpu::Extent3d {
+            width: half_w,
+            height: half_h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Depth32Float,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
+    (refl_tex, refl_view, depth_tex, depth_view)
+}
+
+fn create_planar_dummy(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+) -> (wgpu::Texture, wgpu::TextureView) {
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("planar_dummy_tex"),
+        size: wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        wgpu::ImageCopyTexture {
+            texture: &tex,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &[0u8; 8],
+        wgpu::ImageDataLayout {
+            offset: 0,
+            bytes_per_row: Some(8),
+            rows_per_image: Some(1),
+        },
+        wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+    );
+    let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+    (tex, view)
 }
 
 pub(crate) fn create_global_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
@@ -848,6 +1261,22 @@ pub(crate) fn create_global_bind_group_layout(device: &wgpu::Device) -> wgpu::Bi
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                 count: None,
             },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    multisampled: false,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 4,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
         ],
     })
 }
@@ -857,6 +1286,8 @@ pub(crate) fn create_global_bind_group(
     layout: &wgpu::BindGroupLayout,
     global_buffer: &wgpu::Buffer,
     shadows: &ShadowMapSystem,
+    planar_refl_view: &wgpu::TextureView,
+    planar_refl_sampler: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("global_lighting_bind_group"),
@@ -874,16 +1305,24 @@ pub(crate) fn create_global_bind_group(
                 binding: 2,
                 resource: wgpu::BindingResource::Sampler(&shadows.comparison_sampler),
             },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(planar_refl_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::Sampler(planar_refl_sampler),
+            },
         ],
     })
 }
 
-pub(crate) fn create_pbr_pipeline(
+pub(crate) fn create_pbr_pipelines(
     device: &wgpu::Device,
     global_bgl: &wgpu::BindGroupLayout,
     skinning_bgl: &wgpu::BindGroupLayout,
     material_bgl: &wgpu::BindGroupLayout,
-) -> wgpu::RenderPipeline {
+) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("pbr_shader"),
         source: wgpu::ShaderSource::Wgsl(PBR_WGSL.into()),
@@ -895,8 +1334,8 @@ pub(crate) fn create_pbr_pipeline(
         push_constant_ranges: &[],
     });
 
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("pbr_hdr_pipeline"),
+    let main_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("pbr_hdr_mrt_pipeline"),
         layout: Some(&layout),
         vertex: wgpu::VertexState {
             module: &shader,
@@ -907,11 +1346,18 @@ pub(crate) fn create_pbr_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: &shader,
             entry_point: "fs_main",
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba16Float,
-                blend: Some(wgpu::BlendState::REPLACE),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &[
+                Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+                Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+            ],
             compilation_options: wgpu::PipelineCompilationOptions::default(),
         }),
         primitive: wgpu::PrimitiveState {
@@ -933,12 +1379,55 @@ pub(crate) fn create_pbr_pipeline(
         multisample: wgpu::MultisampleState::default(),
         multiview: None,
         cache: None,
-    })
+    });
+
+    let planar_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("pbr_planar_refl_pipeline"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: "vs_planar_refl",
+            buffers: &[mesh_vertex_buffer_layout(), InstanceRaw::buffer_layout()],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: "fs_planar_refl",
+            targets: &[Some(wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba16Float,
+                blend: Some(wgpu::BlendState::REPLACE),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            strip_index_format: None,
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: None,
+            polygon_mode: wgpu::PolygonMode::Fill,
+            unclipped_depth: false,
+            conservative: false,
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: true,
+            depth_compare: wgpu::CompareFunction::Less,
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        multiview: None,
+        cache: None,
+    });
+
+    (main_pipeline, planar_pipeline)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shadows::SHADOW_MAP_SIZE;
 
     #[test]
     fn headless_wgpu_pipelines_compile_and_validate() {
@@ -951,7 +1440,6 @@ mod tests {
             compatible_surface: None,
             force_fallback_adapter: false,
         })) else {
-            // Gracefully skip in headless CI without any GPU or software adapter.
             return;
         };
 
@@ -967,17 +1455,25 @@ mod tests {
             return;
         };
 
+        let (_depth_tex, depth_view) = create_depth_texture(&device, 320, 240);
+        let (_refl_tex, refl_view, _refl_depth, refl_depth_view) =
+            create_planar_targets(&device, 320, 240);
+        let (_dummy_tex, dummy_view) = create_planar_dummy(&device, &queue);
+        let refl_sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
+
         let skinning_bgl = create_skinning_bind_group_layout(&device);
         let material_bgl = create_material_bind_group_layout(&device);
         let global_bgl = create_global_bind_group_layout(&device);
         let shadows = ShadowMapSystem::new(&device, &skinning_bgl);
-        let pbr_pipeline = create_pbr_pipeline(&device, &global_bgl, &skinning_bgl, &material_bgl);
+        let (pbr_pipeline, planar_pipeline) =
+            create_pbr_pipelines(&device, &global_bgl, &skinning_bgl, &material_bgl);
         let post = PostProcessor::new(
             &device,
             wgpu::TextureFormat::Bgra8UnormSrgb,
             320,
             240,
             true,
+            &depth_view,
         );
         let white = Arc::new(GpuTexture::default_white(&device, &queue));
         let mut batcher = InstanceBatcher::new(&device, skinning_bgl);
@@ -987,7 +1483,22 @@ mod tests {
             contents: bytemuck::bytes_of(&GlobalLightingUniform::default()),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let global_bg = create_global_bind_group(&device, &global_bgl, &global_buf, &shadows);
+        let global_bg = create_global_bind_group(
+            &device,
+            &global_bgl,
+            &global_buf,
+            &shadows,
+            &refl_view,
+            &refl_sampler,
+        );
+        let planar_bg = create_global_bind_group(
+            &device,
+            &global_bgl,
+            &global_buf,
+            &shadows,
+            &dummy_view,
+            &refl_sampler,
+        );
 
         let verts = [
             engine_assets::Vertex {
@@ -1056,7 +1567,6 @@ mod tests {
         );
         queue.write_buffer(&global_buf, 0, bytemuck::bytes_of(&global_u));
 
-        let (_depth_tex, depth_view) = create_depth_texture(&device, 320, 240);
         let out_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("test_out"),
             size: wgpu::Extent3d {
@@ -1100,15 +1610,57 @@ mod tests {
 
         {
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("test_pbr"),
+                label: Some("test_planar"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: post.hdr_view(),
+                    view: &refl_view,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &refl_depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            rpass.set_pipeline(&planar_pipeline);
+            rpass.set_bind_group(0, &planar_bg, &[]);
+            rpass.set_vertex_buffer(1, batcher.instance_buffer().slice(..));
+            rpass.set_bind_group(2, &mat.bind_group, &[]);
+            rpass.set_vertex_buffer(0, vb.slice(..));
+            rpass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+            rpass.set_bind_group(1, batcher.skinning_bind_group(), &[0]);
+            rpass.draw_indexed(0..3, 0, 0..1);
+        }
+
+        {
+            let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("test_pbr"),
+                color_attachments: &[
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: post.hdr_view(),
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                    Some(wgpu::RenderPassColorAttachment {
+                        view: post.gbuf_view(),
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    }),
+                ],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &depth_view,
                     depth_ops: Some(wgpu::Operations {
@@ -1136,7 +1688,18 @@ mod tests {
             rpass.draw_indexed(0..3, 0, 1..2);
         }
 
-        post.execute(&queue, &mut encoder, &out_view, &biome.color_grading);
+        let post_params = PostProcessFrameParams {
+            view_proj: cam.view_proj(320.0 / 240.0),
+            camera_pos: cam.position(),
+            ..Default::default()
+        };
+        post.execute_with_rtx(
+            &queue,
+            &mut encoder,
+            &out_view,
+            &biome.color_grading,
+            &post_params,
+        );
         queue.submit(Some(encoder.finish()));
         device.poll(wgpu::Maintain::Wait);
     }

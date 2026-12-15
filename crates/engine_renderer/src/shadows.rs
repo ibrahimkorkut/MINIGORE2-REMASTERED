@@ -1,4 +1,4 @@
-//! 2-cascade directional shadow map (`Depth32Float`, 2048x2048x2) with orthographic frustum fitting.
+//! 2-cascade directional shadow map (`Depth32Float`, configurable 512..4096) with orthographic frustum fitting.
 
 use crate::camera::TopDownCamera;
 use crate::instancing::{mesh_vertex_buffer_layout, InstanceRaw};
@@ -20,6 +20,7 @@ struct ShadowPassUniform {
 /// Manages the 2-cascade `Depth32Float` shadow texture array, comparison sampler,
 /// per-cascade uniforms, and depth-only shadow render pipeline.
 pub struct ShadowMapSystem {
+    pub map_size: u32,
     pub texture: wgpu::Texture,
     pub array_view: wgpu::TextureView,
     pub cascade_views: [wgpu::TextureView; SHADOW_CASCADE_COUNT],
@@ -32,45 +33,17 @@ pub struct ShadowMapSystem {
 impl ShadowMapSystem {
     /// Allocates the 2048x2048x2 `Depth32Float` shadow map array and compiles the shadow pipeline.
     pub fn new(device: &wgpu::Device, skinning_bind_group_layout: &wgpu::BindGroupLayout) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("directional_shadow_map_array"),
-            size: wgpu::Extent3d {
-                width: SHADOW_MAP_SIZE,
-                height: SHADOW_MAP_SIZE,
-                depth_or_array_layers: SHADOW_CASCADE_COUNT as u32,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
+        Self::with_size(device, skinning_bind_group_layout, SHADOW_MAP_SIZE)
+    }
 
-        let array_view = texture.create_view(&wgpu::TextureViewDescriptor {
-            label: Some("shadow_map_array_view"),
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            base_array_layer: 0,
-            array_layer_count: Some(SHADOW_CASCADE_COUNT as u32),
-            ..Default::default()
-        });
-
-        let cascade_views = [
-            texture.create_view(&wgpu::TextureViewDescriptor {
-                label: Some("shadow_cascade_0_view"),
-                dimension: Some(wgpu::TextureViewDimension::D2),
-                base_array_layer: 0,
-                array_layer_count: Some(1),
-                ..Default::default()
-            }),
-            texture.create_view(&wgpu::TextureViewDescriptor {
-                label: Some("shadow_cascade_1_view"),
-                dimension: Some(wgpu::TextureViewDimension::D2),
-                base_array_layer: 1,
-                array_layer_count: Some(1),
-                ..Default::default()
-            }),
-        ];
+    /// Allocates a `map_size x map_size x 2` `Depth32Float` shadow map array.
+    pub fn with_size(
+        device: &wgpu::Device,
+        skinning_bind_group_layout: &wgpu::BindGroupLayout,
+        map_size: u32,
+    ) -> Self {
+        let map_size = map_size.clamp(512, 4096);
+        let (texture, array_view, cascade_views) = create_shadow_textures(device, map_size);
 
         let comparison_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("shadow_comparison_sampler"),
@@ -167,6 +140,7 @@ impl ShadowMapSystem {
         });
 
         Self {
+            map_size,
             texture,
             array_view,
             cascade_views,
@@ -175,6 +149,21 @@ impl ShadowMapSystem {
             bind_groups,
             pipeline,
         }
+    }
+
+    /// Reallocates the shadow map array if `new_size` differs from `self.map_size`.
+    /// Returns `true` if textures were recreated (caller must rebuild `global_bg`).
+    pub fn resize(&mut self, device: &wgpu::Device, new_size: u32) -> bool {
+        let clamped = new_size.clamp(512, 4096);
+        if clamped == self.map_size {
+            return false;
+        }
+        self.map_size = clamped;
+        let (texture, array_view, cascade_views) = create_shadow_textures(device, clamped);
+        self.texture = texture;
+        self.array_view = array_view;
+        self.cascade_views = cascade_views;
+        true
     }
 
     /// Computes texel-snapped orthographic light-space matrices for both cascades and writes
@@ -186,7 +175,7 @@ impl ShadowMapSystem {
         aspect: f32,
         sun_direction: Vec3,
     ) -> [Mat4; SHADOW_CASCADE_COUNT] {
-        let matrices = compute_cascade_matrices(camera, aspect, sun_direction);
+        let matrices = compute_cascade_matrices_for_size(camera, aspect, sun_direction, self.map_size);
         for (i, mat) in matrices.iter().enumerate() {
             let uniform = ShadowPassUniform {
                 light_view_proj: mat.to_cols_array_2d(),
@@ -201,12 +190,73 @@ impl ShadowMapSystem {
     }
 }
 
-/// Computes two texel-snapped orthographic `light_view_proj` matrices fitted to the near and far
-/// camera sub-frusta.
+fn create_shadow_textures(
+    device: &wgpu::Device,
+    map_size: u32,
+) -> (
+    wgpu::Texture,
+    wgpu::TextureView,
+    [wgpu::TextureView; SHADOW_CASCADE_COUNT],
+) {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("directional_shadow_map_array"),
+        size: wgpu::Extent3d {
+            width: map_size,
+            height: map_size,
+            depth_or_array_layers: SHADOW_CASCADE_COUNT as u32,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Depth32Float,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+
+    let array_view = texture.create_view(&wgpu::TextureViewDescriptor {
+        label: Some("shadow_map_array_view"),
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        base_array_layer: 0,
+        array_layer_count: Some(SHADOW_CASCADE_COUNT as u32),
+        ..Default::default()
+    });
+
+    let cascade_views = [
+        texture.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("shadow_cascade_0_view"),
+            dimension: Some(wgpu::TextureViewDimension::D2),
+            base_array_layer: 0,
+            array_layer_count: Some(1),
+            ..Default::default()
+        }),
+        texture.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("shadow_cascade_1_view"),
+            dimension: Some(wgpu::TextureViewDimension::D2),
+            base_array_layer: 1,
+            array_layer_count: Some(1),
+            ..Default::default()
+        }),
+    ];
+
+    (texture, array_view, cascade_views)
+}
+
+/// Computes two texel-snapped orthographic `light_view_proj` matrices using `SHADOW_MAP_SIZE`.
 pub fn compute_cascade_matrices(
     camera: &TopDownCamera,
     aspect: f32,
     sun_direction: Vec3,
+) -> [Mat4; SHADOW_CASCADE_COUNT] {
+    compute_cascade_matrices_for_size(camera, aspect, sun_direction, SHADOW_MAP_SIZE)
+}
+
+/// Computes two texel-snapped orthographic `light_view_proj` matrices fitted to the near and far
+/// camera sub-frusta for a specific shadow map resolution.
+pub fn compute_cascade_matrices_for_size(
+    camera: &TopDownCamera,
+    aspect: f32,
+    sun_direction: Vec3,
+    map_size: u32,
 ) -> [Mat4; SHADOW_CASCADE_COUNT] {
     let dir_to_sun = (-sun_direction).normalize_or(Vec3::new(0.4, 0.85, 0.3).normalize());
     let near = camera.near.max(0.1);
@@ -219,8 +269,8 @@ pub fn compute_cascade_matrices(
     let fov_rad = camera.fov_y_deg.clamp(20.0, 110.0).to_radians();
 
     [
-        fit_cascade_matrix(cam_view, fov_rad, safe_aspect, ranges[0].0, ranges[0].1, dir_to_sun),
-        fit_cascade_matrix(cam_view, fov_rad, safe_aspect, ranges[1].0, ranges[1].1, dir_to_sun),
+        fit_cascade_matrix(cam_view, fov_rad, safe_aspect, ranges[0].0, ranges[0].1, dir_to_sun, map_size),
+        fit_cascade_matrix(cam_view, fov_rad, safe_aspect, ranges[1].0, ranges[1].1, dir_to_sun, map_size),
     ]
 }
 
@@ -231,6 +281,7 @@ fn fit_cascade_matrix(
     z_near: f32,
     z_far: f32,
     dir_to_sun: Vec3,
+    map_size: u32,
 ) -> Mat4 {
     let sub_proj = Mat4::perspective_rh(fov_rad, aspect, z_near, z_far);
     let inv_vp = (sub_proj * cam_view).inverse();
@@ -255,7 +306,6 @@ fn fit_cascade_matrix(
     for c in corners {
         radius = radius.max((c - center).length());
     }
-    // Round radius slightly to avoid constant projection scale jitter.
     radius = (radius * 4.0).ceil() / 4.0;
     radius = radius.max(4.0);
 
@@ -270,7 +320,7 @@ fn fit_cascade_matrix(
     let light_view = Mat4::look_at_rh(light_eye, center, up);
 
     // Snap orthographic center to shadow-map texel grid to prevent shadow swimming.
-    let texel_world = (radius * 2.0) / SHADOW_MAP_SIZE as f32;
+    let texel_world = (radius * 2.0) / map_size.max(512) as f32;
     let center_ls = light_view.transform_point3(center);
     let snapped_x = (center_ls.x / texel_world).round() * texel_world;
     let snapped_y = (center_ls.y / texel_world).round() * texel_world;
