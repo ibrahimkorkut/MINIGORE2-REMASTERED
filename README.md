@@ -14,7 +14,11 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 
 ## Key Features
 
-- **10 Playable Heroes with Unique Passives & `[F]` Signature Skills (`V1.4`)**:
+- **All 26 Playable Heroes, Real 3D `*Beast` Forms & Authentic Audio (`V1.5`)**:
+  - Unlocked the complete **26-hero Minigore 2 roster** (including *Uncle Jerry*, *Grandpa*, *Grandma*, *Kid Gore*, *Hook Champ*, *Sensei Evan*, *Enviro-Bear*, *Easter Bunny*, *Fly Lord*, *Friendly Furry*, *Undead Jenny*, *Zombieville*, *White Suit Gore*, *Xmas John*, *Evan Hsu*, *Baby Penguin*) with 6-column scrollable portrait selection and unique passives/`[F]` active skills.
+  - **Authentic 3D Beast Transformations**: Activating 3-Clover Rage swaps your hero's skeleton and mesh into their real sculpted **`*Beast` 3D model** (*JohnGoreBeast*, *EnviroBearBeast*, *SantaBeast*, etc.) with a glowing rage aura instead of merely scaling up.
+  - **Complete Original Audio & Character Voices**: Integrated all **5 original OGG biome music tracks** (*Menu*, *SunnyLake*, *FrozenPlains*, *Graveyard*, *NightForest*), **60 character voice lines** (`JohnGore`, `JerryGore`, `Santa`, `EasterBunny`, `EnviroBear`) with smart cooldown throttling, and **30 expanded OGG SFX**.
+- **10 Playable Heroes Base + `[F]` Signature Skills (`V1.4`)**:
   - Expanded the hero roster to **10 rigged Minigore 2 archetypes** (*John Gore*, *Shadow Ninja*, *Battle Santa*, *Jenny Hunter*, *Ranger Warden*, *Gangster Gore*, *Sir Paladin*, *Zombie Gore*, *Hex Scarecrow*, *Emperor Penguin*) with `5×2` 3D portrait selection, 3 free starters + 7 gold-unlockable heroes.
   - Each hero brings a distinct **Passive Trait** (armor regen, lifesteal on kill, `-35%` dash CD, `+35%` gold, dread aura, frostbite chill) and a colored **`[F]` Signature Active Skill** with HUD cooldown bar and custom burst VFX.
 - **Minigore Perimeter Fences & Continuing Clay Horizons (`V1.3`)**:
@@ -38,7 +42,7 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
   - Dynamic squad HP bars, teammate tactical radar markers, and wave scaling (`1.0 + 0.45 * (players - 1)`).
 - **Modern Forward PBR Vulkan Renderer**:
   - Cook-Torrance GGX shading, 2-cascade `2048×2048` PCF shadows, GPU skinning (`64` joints), GPU instancing, frustum culling, LOD0/LOD1 switching, 8 dynamic point lights, HDR bloom, ACES tonemapping, and rain/fog atmosphere effects.
-- **10 Playable Heroes**: *John Gore*, *Shadow Ninja*, *Battle Santa*, *Jenny Hunter*, *Ranger Warden*, *Gangster Gore*, *Sir Paladin*, *Zombie Gore*, *Hex Scarecrow*, and *Emperor Penguin* — each with unique HP/speed/damage/crit/armor stats, passive traits, and `[F]` active abilities.
+- **26 Playable Heroes**: Complete Minigore 2 hero roster — *John Gore*, *Jenny Hunter*, *Ranger Warden*, *Shadow Ninja*, *Sir Paladin*, *Battle Santa*, *Gangster Gore*, *Zombie Gore*, *Hex Scarecrow*, *Emperor Penguin*, *Grandpa*, *Grandma*, *Uncle Jerry*, *Kid Gore*, *Hook Champ*, *Sensei Evan*, *Enviro-Bear*, *Easter Bunny*, *Fly Lord*, *Friendly Furry*, *Undead Jenny*, *Zombieville*, *White Suit Gore*, *Xmas John*, *Evan Hsu*, and *Baby Penguin* — each with unique stats, passive trait, `[F]` active skill, and real 3D `*Beast` transformation.
 - **6 Upgradeable Weapons (Lv. 1–5)**: *Dual Pistol*, *Pump Shotgun*, *Assault Rifle*, *Vulcan Minigun*, *Grenade Launcher*, and *Ripper Chainsaw* (plus permanent hero passives in the Armory Shop).
 - **16+ Enemy Archetypes & 4 Giant Bosses**: Zombie hordes + iconic *Pork Guard*, *Pork Druid*, *Chef Minion*, *Furry Imp*, *Grim Reaper*, *Moose*, *Penguin*, *Bunny Beast*, and bosses (*Lumberjack Titan*, *Necromancer Lord*, *Frankenstein*, *Winter General*).
 - **3D Tactile Arcade UI**: Embedded Blender 5.2 hero/weapon/passive portraits and live Vulkan stage map thumbnails across every selection and upgrade screen, Clover Rage (`3 Clovers`), explosive barrel chains, spatial 3D audio, tactical radar minimap, and `F3` performance profiler.
@@ -46,6 +50,15 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 ---
 
 ## Screenshots
+
+### V1.5 Complete 26-Hero Roster & Real 3D `*Beast` Forms
+| 26-Hero Scrollable Roster & Portraits | John Gore Beast Form (`JohnGoreBeast`) |
+|---|---|
+| ![26-Hero Select V1.5](documentation/v15_hero_select.png) | ![JohnGoreBeast V1.5](documentation/v15_john_beast.png) |
+
+| Enviro-Bear Beast Form (`EnviroBearBeast`, Snowy Wilderness) |
+|---|
+| ![EnviroBearBeast V1.5](documentation/v15_bear_beast.png) |
 
 ### V1.4 10-Hero Roster & `[F]` Signature Skills
 | 5×2 Hero Select & Trait Inspector | Shadow Ninja — `[F] Shadow Slash` (Dark Forest RTX) |

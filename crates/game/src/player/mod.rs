@@ -144,8 +144,13 @@ impl PlayerState {
 
     #[inline]
     pub fn damage_multiplier(&self) -> f32 {
-        let active_dmg = if self.character == CharacterId::JohnHero && self.ability_active_timer > 0.0 {
-            1.25
+        let active_dmg = if self.ability_active_timer > 0.0 {
+            match self.character {
+                CharacterId::JohnHero => 1.25,
+                CharacterId::EvanHsu => 1.35,
+                CharacterId::WhiteGangsterGore => 1.20,
+                _ => 1.0,
+            }
         } else {
             1.0
         };
@@ -164,6 +169,8 @@ impl PlayerState {
             match self.character {
                 CharacterId::JohnHero => 1.45,
                 CharacterId::GangsterGore => 1.85,
+                CharacterId::WhiteGangsterGore => 1.75,
+                CharacterId::EvanHsu => 1.55,
                 _ => 1.0,
             }
         } else {
@@ -179,7 +186,10 @@ impl PlayerState {
 
     #[inline]
     pub fn has_infinite_ammo_buff(&self) -> bool {
-        self.character == CharacterId::GangsterGore && self.ability_active_timer > 0.0
+        matches!(
+            self.character,
+            CharacterId::GangsterGore | CharacterId::WhiteGangsterGore
+        ) && self.ability_active_timer > 0.0
     }
 
     #[inline]

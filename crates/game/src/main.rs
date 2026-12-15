@@ -5,7 +5,7 @@ use engine_assets::{load_manifest_assets, load_texture, AssetManifest};
 use engine_audio::AudioManager;
 use engine_core::{init_logging, run_app, AppRunnerConfig, EngineConfig, GraphicsPreset};
 use engine_scene::BiomeId;
-use game::app::{ALL_AUDIO_IDS, CONFIG_PATH, MANIFEST_PATH};
+use game::app::{AudioManifestEntry, ALL_AUDIO_IDS, AUDIO_MANIFEST_PATH, CONFIG_PATH, MANIFEST_PATH};
 use game::progression::ProgressionState;
 use game::{CharacterId, GameScreen, GameSimulation, MinigoreApp, WeaponId};
 use glam::{Vec2, Vec3};
@@ -42,6 +42,7 @@ fn main() -> anyhow::Result<()> {
                 let mut smoke_preset: Option<GraphicsPreset> = None;
                 let mut smoke_near_fence = false;
                 let mut smoke_trigger_ability = false;
+                let mut smoke_rage = false;
                 let mut i = 2;
                 while i < args.len() {
                     match args[i].as_str() {
@@ -134,6 +135,22 @@ fn main() -> anyhow::Result<()> {
                                     "zombie" => CharacterId::ZombieGore,
                                     "scarecrow" => CharacterId::ScarecrowHex,
                                     "penguin" => CharacterId::EmperorPenguin,
+                                    "grandpa" => CharacterId::Grandpa,
+                                    "grandma" => CharacterId::Grandma,
+                                    "jerry" => CharacterId::JerryGore,
+                                    "kid" => CharacterId::KidGore,
+                                    "hookchamp" => CharacterId::HookChamp,
+                                    "sensei" => CharacterId::SenseiEvan,
+                                    "envirobear" => CharacterId::EnviroBear,
+                                    "easterbunny" => CharacterId::EasterBunny,
+                                    "flylord" => CharacterId::FlyLord,
+                                    "furry" => CharacterId::FriendlyFurry,
+                                    "undeadjenny" => CharacterId::UndeadJenny,
+                                    "zombieville" => CharacterId::Zombieville,
+                                    "whitegangster" => CharacterId::WhiteGangsterGore,
+                                    "xmasgore" => CharacterId::XmasGore,
+                                    "evanhsu" => CharacterId::EvanHsu,
+                                    "minipenguin" => CharacterId::MiniPenguin,
                                     other => bail!("Unknown --hero value: {other}"),
                                 });
                             }
@@ -160,6 +177,10 @@ fn main() -> anyhow::Result<()> {
                             smoke_trigger_ability = true;
                             i += 1;
                         }
+                        "--smoke-rage" => {
+                            smoke_rage = true;
+                            i += 1;
+                        }
                         _ => i += 1,
                     }
                 }
@@ -172,6 +193,7 @@ fn main() -> anyhow::Result<()> {
                     smoke_preset,
                     smoke_near_fence,
                     smoke_trigger_ability,
+                    smoke_rage,
                     screenshot_path,
                 );
             }
@@ -185,7 +207,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    run_windowed_game(None, false, None, None, None, None, false, false, None)
+    run_windowed_game(None, false, None, None, None, None, false, false, false, None)
 }
 
 fn print_usage() {
@@ -206,6 +228,7 @@ fn run_windowed_game(
     smoke_preset: Option<GraphicsPreset>,
     smoke_near_fence: bool,
     smoke_trigger_ability: bool,
+    smoke_rage: bool,
     screenshot_path: Option<std::path::PathBuf>,
 ) -> anyhow::Result<()> {
     let mut config = EngineConfig::load_or_default(CONFIG_PATH).sanitized();
@@ -225,7 +248,8 @@ fn run_windowed_game(
     )
     .with_smoke_hero(smoke_hero)
     .with_smoke_near_fence(smoke_near_fence)
-    .with_smoke_trigger_ability(smoke_trigger_ability);
+    .with_smoke_trigger_ability(smoke_trigger_ability)
+    .with_smoke_rage(smoke_rage);
     run_app(app, config, runner_cfg)
 }
 
@@ -303,7 +327,7 @@ fn validate_all_assets() -> anyhow::Result<()> {
         }
     }
 
-    // Validate all 19 WAVs in assets/audio/
+    // Validate all 19 WAVs + audio_manifest.json OGGs in assets/audio/
     let mut audio = AudioManager::new_headless();
     let mut audio_loaded = 0usize;
     for id in ALL_AUDIO_IDS {
@@ -317,6 +341,29 @@ fn validate_all_assets() -> anyhow::Result<()> {
         }
     }
 
+    let mut ogg_loaded = 0usize;
+    let mut ogg_expected = 0usize;
+    let audio_manifest_path = Path::new(AUDIO_MANIFEST_PATH);
+    if audio_manifest_path.exists() {
+        let raw = fs::read_to_string(audio_manifest_path)
+            .context("Failed to read assets/audio/audio_manifest.json")?;
+        let entries: Vec<AudioManifestEntry> = serde_json::from_str(&raw)
+            .context("Failed to parse assets/audio/audio_manifest.json")?;
+        ogg_expected = entries.len();
+        for entry in &entries {
+            let p = Path::new(&entry.path);
+            match audio.load_sound(&entry.id, p) {
+                Ok(()) if audio.has_sound(&entry.id) => {
+                    ogg_loaded += 1;
+                }
+                Ok(()) => missing.push(format!("ogg not cached: {}", p.display())),
+                Err(err) => missing.push(format!("ogg {}: {err}", p.display())),
+            }
+        }
+    } else {
+        missing.push(format!("missing audio manifest: {}", audio_manifest_path.display()));
+    }
+
     let expected_lod0 = manifest.models.len().max(58);
     let expected_lod1 = manifest.models.iter().filter(|m| m.lod1.is_some()).count().max(30);
     println!("=== ASSET VALIDATION SUMMARY ===");
@@ -325,6 +372,7 @@ fn validate_all_assets() -> anyhow::Result<()> {
     println!("Animation clips: {clip_count} verified");
     println!("Textures (.png): {tex_loaded}/{} loaded", tex_files.len());
     println!("Audio (.wav):    {audio_loaded}/{} loaded", ALL_AUDIO_IDS.len());
+    println!("Audio (.ogg):    {ogg_loaded}/{ogg_expected} loaded");
 
     if lod0_count != expected_lod0 {
         missing.push(format!("expected {expected_lod0} LOD0 models, got {lod0_count}"));
@@ -338,6 +386,9 @@ fn validate_all_assets() -> anyhow::Result<()> {
     if audio_loaded != 19 {
         missing.push(format!("expected 19 WAV files, got {audio_loaded}"));
     }
+    if ogg_expected == 0 || ogg_loaded != ogg_expected {
+        missing.push(format!("expected {ogg_expected} OGG files, got {ogg_loaded}"));
+    }
 
     if !missing.is_empty() {
         for err in &missing {
@@ -346,7 +397,7 @@ fn validate_all_assets() -> anyhow::Result<()> {
         bail!("Asset validation failed with {} issue(s)", missing.len());
     }
 
-    println!("VALIDATION_PASSED: All {lod0_count} models, {lod1_count} LOD1 variants, animations, {tex_loaded} textures, and 19 WAVs loaded cleanly.");
+    println!("VALIDATION_PASSED: All {lod0_count} models, {lod1_count} LOD1 variants, animations, {tex_loaded} textures, 19 WAVs, and {ogg_loaded} OGGs loaded cleanly.");
     Ok(())
 }
 

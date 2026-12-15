@@ -3,7 +3,10 @@
 
 use crate::save::{load_profile, save_profile};
 use crate::simulation::{biome_from_idx, biome_to_idx, character_to_idx, GameSimulation};
-use crate::types::{AudioTrigger, BossKind, CharacterId, GameMode, GameScreen, WeaponId, ZombieKind};
+use crate::types::{
+    AudioTrigger, BossKind, CharacterId, GameMode, GameScreen, VoiceEvent, VoicePack, WeaponId,
+    ZombieKind,
+};
 use crate::ui::{apply_theme, draw_ui, DebugHudStats, OnlineUiState, UiAction, UiCommand};
 use crate::vfx::{
     build_vfx_cube_model, build_vfx_decal_model_with_tex, build_vfx_glow_model,
@@ -28,6 +31,14 @@ use winit::window::Window;
 pub const CONFIG_PATH: &str = "minigore2_config.toml";
 pub const SAVE_PATH: &str = "minigore2_save.json";
 pub const MANIFEST_PATH: &str = "assets/asset_manifest.json";
+pub const AUDIO_MANIFEST_PATH: &str = "assets/audio/audio_manifest.json";
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct AudioManifestEntry {
+    pub id: String,
+    pub path: String,
+    pub kind: String,
+}
 
 /// All 19 WAV sound IDs stored under `assets/audio/<id>.wav`.
 pub const ALL_AUDIO_IDS: [&str; 19] = [
@@ -55,7 +66,10 @@ pub const ALL_AUDIO_IDS: [&str; 19] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MusicTrack {
     Menu,
-    Combat,
+    SunnyLake,
+    FrozenPlains,
+    Graveyard,
+    NightForest,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -97,9 +111,12 @@ pub struct MinigoreApp {
     smoke_hero: Option<CharacterId>,
     smoke_near_fence: bool,
     smoke_trigger_ability: bool,
+    smoke_rage: bool,
     smoke_test_frames: Option<u32>,
     screenshot_path: Option<std::path::PathBuf>,
     last_aim_world: Vec3,
+    vox_cooldown: f32,
+    vox_counter: usize,
     total_fps_samples: f64,
     total_fps_frames: u64,
     pending_fixed_input: PendingFixedInput,
@@ -188,9 +205,12 @@ impl MinigoreApp {
             smoke_hero: None,
             smoke_near_fence: false,
             smoke_trigger_ability: false,
+            smoke_rage: false,
             smoke_test_frames,
             screenshot_path,
             last_aim_world: Vec3::new(0.0, 0.0, 5.0),
+            vox_cooldown: 0.0,
+            vox_counter: 0,
             total_fps_samples: 0.0,
             total_fps_frames: 0,
             pending_fixed_input: PendingFixedInput::default(),
@@ -216,6 +236,11 @@ impl MinigoreApp {
 
     pub fn with_smoke_trigger_ability(mut self, trigger: bool) -> Self {
         self.smoke_trigger_ability = trigger;
+        self
+    }
+
+    pub fn with_smoke_rage(mut self, rage: bool) -> Self {
+        self.smoke_rage = rage;
         self
     }
 
@@ -260,23 +285,102 @@ impl MinigoreApp {
                 tracing::warn!("Failed to load audio {}: {err}", path.display());
             }
         }
+        let manifest_path = root.join(AUDIO_MANIFEST_PATH);
+        if let Ok(raw) = std::fs::read_to_string(&manifest_path) {
+            if let Ok(entries) = serde_json::from_str::<Vec<AudioManifestEntry>>(&raw) {
+                for entry in entries {
+                    let full = root.join(&entry.path);
+                    if let Err(err) = self.audio.load_sound(&entry.id, &full) {
+                        tracing::warn!("Failed to load OGG {}: {err}", full.display());
+                    }
+                }
+            }
+        }
         self.audio
             .set_volumes(config.master_volume, config.sfx_volume, config.music_volume);
     }
 
     fn sync_music(&mut self) {
         let desired = match self.sim.screen {
-            GameScreen::Playing | GameScreen::Paused => MusicTrack::Combat,
+            GameScreen::Playing | GameScreen::Paused | GameScreen::LevelUp => {
+                match self.sim.active_scene().biome.id {
+                    BiomeId::SnowyWilderness => MusicTrack::FrozenPlains,
+                    BiomeId::Graveyard | BiomeId::BossArena => MusicTrack::Graveyard,
+                    BiomeId::DarkForest => MusicTrack::NightForest,
+                    BiomeId::Forest | BiomeId::Desert | BiomeId::AbandonedVillage => {
+                        MusicTrack::SunnyLake
+                    }
+                }
+            }
             _ => MusicTrack::Menu,
         };
         if self.active_music != Some(desired) {
             self.active_music = Some(desired);
-            let id = match desired {
-                MusicTrack::Menu => "bgm_menu",
-                MusicTrack::Combat => "bgm_combat",
+            let (ogg_id, wav_fallback) = match desired {
+                MusicTrack::Menu => ("music_menu", "bgm_menu"),
+                MusicTrack::SunnyLake => ("music_sunny_lake", "bgm_combat"),
+                MusicTrack::FrozenPlains => ("music_frozen_plains", "bgm_combat"),
+                MusicTrack::Graveyard => ("music_graveyard", "bgm_combat"),
+                MusicTrack::NightForest => ("music_night_forest", "bgm_combat"),
             };
-            self.audio.play_music(id, 0.75);
+            let track_id = if self.audio.has_sound(ogg_id) {
+                ogg_id
+            } else {
+                wav_fallback
+            };
+            self.audio.play_music(track_id, 0.72);
         }
+    }
+
+    fn select_vox_id(&mut self, pack: VoicePack, event: VoiceEvent) -> &'static str {
+        let pool: &[&'static str] = match pack {
+            VoicePack::JohnGore => match event {
+                VoiceEvent::Start => &["vox_john_start_1", "vox_john_start_2", "vox_john_start_3"],
+                VoiceEvent::KillStreak => &[
+                    "vox_john_kill_1",
+                    "vox_john_kill_2",
+                    "vox_john_kill_3",
+                    "vox_john_kill_4",
+                    "vox_john_kill_5",
+                    "vox_john_kill_6",
+                ],
+                VoiceEvent::Beast => &["vox_john_beast_1", "vox_john_beast_2", "vox_john_beast_3"],
+                VoiceEvent::Boss => &["vox_john_boss_1", "vox_john_boss_2", "vox_john_boss_3"],
+                VoiceEvent::Hit => &["vox_john_hit_1", "vox_john_hit_2", "vox_john_hit_3"],
+                VoiceEvent::Death => &["vox_john_death_1"],
+            },
+            VoicePack::Santa => match event {
+                VoiceEvent::Start => &["vox_santa_start_1", "vox_santa_start_2"],
+                VoiceEvent::KillStreak => &["vox_santa_kill_1", "vox_santa_kill_2", "vox_santa_kill_3"],
+                VoiceEvent::Beast => &["vox_santa_beast_1", "vox_santa_beast_2", "vox_santa_beast_3"],
+                VoiceEvent::Boss => &["vox_santa_boss_1"],
+                VoiceEvent::Hit => &["vox_santa_hit_1", "vox_santa_hit_2"],
+                VoiceEvent::Death => &["vox_santa_death_1"],
+            },
+            VoicePack::JerryGore => match event {
+                VoiceEvent::Start => &["vox_jerry_start_1", "vox_jerry_start_2"],
+                VoiceEvent::KillStreak => &["vox_jerry_kill_1", "vox_jerry_kill_2", "vox_jerry_kill_3"],
+                VoiceEvent::Beast => &["vox_jerry_beast_1", "vox_jerry_beast_2"],
+                VoiceEvent::Boss => &["vox_jerry_boss_1", "vox_jerry_boss_2"],
+                VoiceEvent::Hit => &["vox_jerry_hit_1", "vox_jerry_hit_2"],
+                VoiceEvent::Death => &["vox_jerry_death_1"],
+            },
+            VoicePack::EasterBunny => match event {
+                VoiceEvent::Start => &["vox_bunny_start_1"],
+                VoiceEvent::KillStreak => &["vox_bunny_kill_1"],
+                VoiceEvent::Beast => &["vox_bunny_beast_1"],
+                VoiceEvent::Boss => &["vox_bunny_boss_1"],
+                VoiceEvent::Hit | VoiceEvent::Death => &["vox_bunny_hit_1"],
+            },
+            VoicePack::EnviroBear => &[
+                "vox_bear_roar_1",
+                "vox_bear_roar_2",
+                "vox_bear_roar_3",
+            ],
+        };
+        let pick = pool[self.vox_counter % pool.len()];
+        self.vox_counter = self.vox_counter.wrapping_add(1);
+        pick
     }
 
     fn dispatch_audio_triggers(&mut self, triggers: Vec<AudioTrigger>) {
@@ -310,11 +414,42 @@ impl MinigoreApp {
                 AudioTrigger::PlayerHit => self.audio.play_sfx("player_hit", 0.9),
                 AudioTrigger::CoinPickup => self.audio.play_sfx("coin_pickup", 0.75),
                 AudioTrigger::MedkitPickup => self.audio.play_sfx("medkit_pickup", 0.85),
-                AudioTrigger::RageActivate => self.audio.play_sfx("rage_activate", 1.0),
+                AudioTrigger::RageActivate => {
+                    self.audio.play_sfx("rage_activate", 1.0);
+                    if self.audio.has_sound("sfx_beast_roar") {
+                        self.audio.play_sfx("sfx_beast_roar", 0.9);
+                    }
+                }
                 AudioTrigger::BossRoar(pos) => {
                     self.audio.play_sfx_3d("boss_roar", pos, listener, 55.0);
                 }
                 AudioTrigger::UiClick => self.audio.play_sfx("ui_click", 0.7),
+                AudioTrigger::HeroAbility => {
+                    let id = if self.audio.has_sound("sfx_hero_ability") {
+                        "sfx_hero_ability"
+                    } else {
+                        "rage_activate"
+                    };
+                    self.audio.play_sfx(id, 0.92);
+                }
+                AudioTrigger::ExtraSfx(id) => {
+                    if self.audio.has_sound(id) {
+                        self.audio.play_sfx(id, 0.90);
+                    }
+                }
+                AudioTrigger::VoiceLine(pack, ev) => {
+                    let priority = matches!(
+                        ev,
+                        VoiceEvent::Beast | VoiceEvent::Boss | VoiceEvent::Death
+                    );
+                    if priority || self.vox_cooldown <= 0.0 {
+                        let id = self.select_vox_id(pack, ev);
+                        if self.audio.has_sound(id) {
+                            self.audio.play_sfx(id, 0.95);
+                            self.vox_cooldown = if priority { 2.0 } else { 4.2 };
+                        }
+                    }
+                }
             }
         }
     }
@@ -802,6 +937,10 @@ impl GameApp for MinigoreApp {
                 let mut ability_out = crate::combat::CombatStepOutput::default();
                 self.sim.activate_hero_ability(&mut ability_out);
             }
+            if self.smoke_rage {
+                self.sim.player_mut().clovers = 3;
+                self.sim.player_mut().try_activate_rage();
+            }
             if self.initial_screen == Some(GameScreen::LevelUp) {
                 self.sim.setup_levelup_showcase();
             }
@@ -911,6 +1050,7 @@ impl GameApp for MinigoreApp {
     }
 
     fn on_update(&mut self, ctx: &mut EngineContext) {
+        self.vox_cooldown = (self.vox_cooldown - ctx.time.dt).max(0.0);
         self.online_ui.copied_feedback_timer =
             (self.online_ui.copied_feedback_timer - ctx.time.dt).max(0.0);
         self.poll_net_events();
@@ -1153,13 +1293,23 @@ impl GameApp for MinigoreApp {
                     | GameScreen::MissionVictory
                     | GameScreen::GameOver
             );
+            let is_beast = !in_menu_showcase && player.is_raging();
             let hero_mesh = if in_menu_showcase {
                 self.sim.selected_character.mesh_id()
+            } else if is_beast {
+                player.character.beast_mesh_id()
             } else {
                 player.character.mesh_id()
             };
             let hero_yaw = if in_menu_showcase { 0.18 } else { player.yaw };
-            let p_scale = if in_menu_showcase { 1.0 } else { player.model_scale() };
+            let p_scale = if in_menu_showcase {
+                1.0
+            } else if is_beast {
+                // *Beast GLBs are natively tall (~2.35m); add a subtle pulse scale rather than 1.35x double-scaling.
+                1.06 + 0.04 * ((ctx.time.elapsed as f32) * 8.0).sin().abs()
+            } else {
+                player.model_scale()
+            };
             let p_pos = if in_menu_showcase { Vec3::ZERO } else { player.position };
             let p_mat = if !in_menu_showcase && player.is_downed() {
                 Mat4::from_translation(p_pos + Vec3::Y * 0.14)
@@ -1173,8 +1323,8 @@ impl GameApp for MinigoreApp {
             };
             let p_tint = if !in_menu_showcase && player.is_downed() {
                 [1.35, 0.35, 0.25, 1.0]
-            } else if player.is_raging() && !in_menu_showcase {
-                [1.35, 0.72, 0.62, 1.0]
+            } else if is_beast {
+                [1.22, 0.88, 0.82, 1.0]
             } else {
                 [1.0, 1.0, 1.0, 1.0]
             };
@@ -1182,11 +1332,23 @@ impl GameApp for MinigoreApp {
                 0.0
             } else if player.is_downed() {
                 0.35 + 0.35 * ((ctx.time.elapsed as f32) * 5.0).sin().abs()
+            } else if is_beast {
+                (player.hit_flash * 4.0).max(0.18)
             } else {
                 (player.hit_flash * 4.0).min(1.8)
             };
             let palette = self.evaluate_skin_palette(hero_mesh, &self.player_anim);
             skinned_entries.push((hero_mesh, InstanceRaw::new(p_mat, p_tint, p_flash), palette));
+
+            if is_beast {
+                let pulse = 2.05 + 0.22 * ((ctx.time.elapsed as f32) * 7.5).sin();
+                let aura_mat = Mat4::from_translation(Vec3::new(p_pos.x, 0.04, p_pos.z))
+                    * Mat4::from_scale(Vec3::splat(pulse));
+                static_instances.push((
+                    MESH_VFX_GLOW,
+                    InstanceRaw::new(aura_mat, [1.0, 0.35, 0.12, 0.92], 0.85),
+                ));
+            }
 
             if !in_menu_showcase && player.is_downed() {
                 let pulse = 1.45 + 0.35 * ((ctx.time.elapsed as f32) * 5.5).sin();
@@ -1247,8 +1409,13 @@ impl GameApp for MinigoreApp {
                         continue;
                     }
                     let pp = &peer.player;
-                    let c_mesh = pp.character.mesh_id();
-                    let c_scale = pp.model_scale();
+                    let c_beast = pp.is_raging();
+                    let c_mesh = if c_beast {
+                        pp.character.beast_mesh_id()
+                    } else {
+                        pp.character.mesh_id()
+                    };
+                    let c_scale = if c_beast { 1.06 } else { pp.model_scale() };
                     let c_pos = pp.position;
                     let c_mat = if pp.is_downed() {
                         Mat4::from_translation(c_pos + Vec3::Y * 0.14)

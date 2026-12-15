@@ -17,16 +17,8 @@ use engine_scene::{biome_config, BiomeId};
 use std::sync::Arc;
 
 struct UiThumbnails {
-    hero_john: egui::TextureHandle,
-    hero_jenny: egui::TextureHandle,
-    hero_warden: egui::TextureHandle,
-    hero_ninja: egui::TextureHandle,
-    hero_knight: egui::TextureHandle,
-    hero_santa: egui::TextureHandle,
-    hero_gangster: egui::TextureHandle,
-    hero_zombie: egui::TextureHandle,
-    hero_scarecrow: egui::TextureHandle,
-    hero_penguin: egui::TextureHandle,
+    heroes: std::collections::HashMap<CharacterId, egui::TextureHandle>,
+    hero_fallback: egui::TextureHandle,
     weapon_pistol: egui::TextureHandle,
     weapon_shotgun: egui::TextureHandle,
     weapon_assault_rifle: egui::TextureHandle,
@@ -55,23 +47,50 @@ fn load_thumb(ctx: &egui::Context, name: &str, bytes: &[u8]) -> egui::TextureHan
     ctx.load_texture(name, color_img, egui::TextureOptions::LINEAR)
 }
 
+fn load_thumb_from_disk_or_fallback(
+    ctx: &egui::Context,
+    name: &str,
+    rel_file: &str,
+    fallback: &[u8],
+) -> egui::TextureHandle {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    for ancestor in cwd.ancestors() {
+        let candidate = ancestor.join("assets/ui/thumbs").join(rel_file);
+        if candidate.is_file() {
+            if let Ok(bytes) = std::fs::read(&candidate) {
+                if let Ok(img) = image::load_from_memory(&bytes) {
+                    let rgba = img.to_rgba8();
+                    let size = [rgba.width() as usize, rgba.height() as usize];
+                    let color_img = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+                    return ctx.load_texture(name, color_img, egui::TextureOptions::LINEAR);
+                }
+            }
+        }
+    }
+    load_thumb(ctx, name, fallback)
+}
+
 impl UiThumbnails {
     fn get(ctx: &egui::Context) -> Arc<Self> {
         let id = egui::Id::new("ui_thumbnails");
         if let Some(cached) = ctx.data(|d| d.get_temp::<Arc<Self>>(id)) {
             return cached;
         }
+        let fallback_bytes = include_bytes!("../../../../assets/ui/thumbs/hero_john.png");
+        let hero_fallback = load_thumb(ctx, "thumb_hero_fallback", fallback_bytes);
+        let mut heroes = std::collections::HashMap::new();
+        for ch in CharacterId::all() {
+            let tex = load_thumb_from_disk_or_fallback(
+                ctx,
+                &format!("thumb_hero_{:?}", ch),
+                ch.thumb_file(),
+                fallback_bytes,
+            );
+            heroes.insert(ch, tex);
+        }
         let thumbs = Arc::new(Self {
-            hero_john: load_thumb(ctx, "thumb_hero_john", include_bytes!("../../../../assets/ui/thumbs/hero_john.png")),
-            hero_jenny: load_thumb(ctx, "thumb_hero_jenny", include_bytes!("../../../../assets/ui/thumbs/hero_jenny.png")),
-            hero_warden: load_thumb(ctx, "thumb_hero_warden", include_bytes!("../../../../assets/ui/thumbs/hero_warden.png")),
-            hero_ninja: load_thumb(ctx, "thumb_hero_ninja", include_bytes!("../../../../assets/ui/thumbs/hero_ninja.png")),
-            hero_knight: load_thumb(ctx, "thumb_hero_knight", include_bytes!("../../../../assets/ui/thumbs/hero_knight.png")),
-            hero_santa: load_thumb(ctx, "thumb_hero_santa", include_bytes!("../../../../assets/ui/thumbs/hero_santa.png")),
-            hero_gangster: load_thumb(ctx, "thumb_hero_gangster", include_bytes!("../../../../assets/ui/thumbs/hero_gangster.png")),
-            hero_zombie: load_thumb(ctx, "thumb_hero_zombie", include_bytes!("../../../../assets/ui/thumbs/hero_zombie.png")),
-            hero_scarecrow: load_thumb(ctx, "thumb_hero_scarecrow", include_bytes!("../../../../assets/ui/thumbs/hero_scarecrow.png")),
-            hero_penguin: load_thumb(ctx, "thumb_hero_penguin", include_bytes!("../../../../assets/ui/thumbs/hero_penguin.png")),
+            heroes,
+            hero_fallback,
             weapon_pistol: load_thumb(ctx, "thumb_wpn_pistol", include_bytes!("../../../../assets/ui/thumbs/weapon_pistol.png")),
             weapon_shotgun: load_thumb(ctx, "thumb_wpn_shotgun", include_bytes!("../../../../assets/ui/thumbs/weapon_shotgun.png")),
             weapon_assault_rifle: load_thumb(ctx, "thumb_wpn_rifle", include_bytes!("../../../../assets/ui/thumbs/weapon_assault_rifle.png")),
@@ -95,18 +114,7 @@ impl UiThumbnails {
     }
 
     fn hero(&self, ch: CharacterId) -> &egui::TextureHandle {
-        match ch {
-            CharacterId::JohnHero => &self.hero_john,
-            CharacterId::JennyHunter => &self.hero_jenny,
-            CharacterId::RangerWarden => &self.hero_warden,
-            CharacterId::NinjaShadow => &self.hero_ninja,
-            CharacterId::KnightPaladin => &self.hero_knight,
-            CharacterId::SantaClaus => &self.hero_santa,
-            CharacterId::GangsterGore => &self.hero_gangster,
-            CharacterId::ZombieGore => &self.hero_zombie,
-            CharacterId::ScarecrowHex => &self.hero_scarecrow,
-            CharacterId::EmperorPenguin => &self.hero_penguin,
-        }
+        self.heroes.get(&ch).unwrap_or(&self.hero_fallback)
     }
 
     fn weapon(&self, w: WeaponId) -> &egui::TextureHandle {
@@ -1358,85 +1366,91 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
             plaque_frame().show(ui, |ui| {
-                ui.set_min_width(880.0);
-                ui.set_max_width(900.0);
-                draw_screen_header(ui, "SELECT HERO  (10 ARCHETYPES)", sim.progression().gold);
+                ui.set_min_width(920.0);
+                ui.set_max_width(940.0);
+                draw_screen_header(ui, "SELECT HERO  (26 ARCHETYPES · BEAST FORMS)", sim.progression().gold);
 
-                // 5x2 compact hero portrait grid
+                // 6-column scrollable portrait roster for all 26 authentic Minigore 2 heroes
                 let all = CharacterId::all();
-                for row in all.chunks(5) {
-                    ui.columns(5, |cols| {
-                        for (col_idx, &ch) in row.iter().enumerate() {
-                            let ui = &mut cols[col_idx];
-                            let unlocked = sim.progression().is_character_unlocked(ch);
-                            let equipped = sim.selected_character == ch;
-                            let is_focused = focused == ch;
-                            let ab_col = ch.ability_color();
-                            let accent = Color32::from_rgb(
-                                (ab_col[0] * 255.0) as u8,
-                                (ab_col[1] * 255.0) as u8,
-                                (ab_col[2] * 255.0) as u8,
-                            );
+                egui::ScrollArea::vertical()
+                    .id_salt("hero_roster_scroll")
+                    .max_height(292.0)
+                    .show(ui, |ui| {
+                        for row in all.chunks(6) {
+                            ui.columns(6, |cols| {
+                                for (col_idx, &ch) in row.iter().enumerate() {
+                                    let ui = &mut cols[col_idx];
+                                    let unlocked = sim.progression().is_character_unlocked(ch);
+                                    let equipped = sim.selected_character == ch;
+                                    let is_focused = focused == ch;
+                                    let ab_col = ch.ability_color();
+                                    let accent = Color32::from_rgb(
+                                        (ab_col[0] * 255.0) as u8,
+                                        (ab_col[1] * 255.0) as u8,
+                                        (ab_col[2] * 255.0) as u8,
+                                    );
 
-                            let bg = if equipped {
-                                Color32::from_rgb(44, 56, 36)
-                            } else if is_focused {
-                                Color32::from_rgb(56, 40, 28)
-                            } else {
-                                COLOR_PLAQUE_ALT
-                            };
-                            let stroke = if equipped {
-                                Stroke::new(2.5_f32, COLOR_CLOVER_GREEN)
-                            } else if is_focused {
-                                Stroke::new(2.5_f32, COLOR_GOLD)
-                            } else {
-                                Stroke::new(1.5_f32, COLOR_BORDER)
-                            };
+                                    let bg = if equipped {
+                                        Color32::from_rgb(44, 56, 36)
+                                    } else if is_focused {
+                                        Color32::from_rgb(56, 40, 28)
+                                    } else {
+                                        COLOR_PLAQUE_ALT
+                                    };
+                                    let stroke = if equipped {
+                                        Stroke::new(2.5_f32, COLOR_CLOVER_GREEN)
+                                    } else if is_focused {
+                                        Stroke::new(2.5_f32, COLOR_GOLD)
+                                    } else {
+                                        Stroke::new(1.5_f32, COLOR_BORDER)
+                                    };
 
-                            let resp = Frame::none()
-                                .fill(bg)
-                                .stroke(stroke)
-                                .rounding(Rounding::same(8.0))
-                                .inner_margin(Margin::symmetric(6.0, 6.0))
-                                .show(ui, |ui| {
-                                    ui.vertical_centered(|ui| {
-                                        draw_thumb_box(
-                                            ui,
-                                            thumbs.hero(ch),
-                                            EguiVec2::splat(72.0),
-                                            equipped || is_focused,
-                                            !unlocked,
-                                        );
-                                        ui.add_space(4.0);
-                                        ui.label(
-                                            RichText::new(ch.short_name())
-                                                .font(display_font(14.5))
-                                                .color(if is_focused || equipped { COLOR_GOLD } else { COLOR_IVORY }),
-                                        );
-                                        if equipped {
-                                            ui.label(RichText::new("EQUIPPED").size(10.5).color(COLOR_CLOVER_GREEN));
-                                        } else if unlocked {
-                                            ui.label(RichText::new(ch.ability_name()).size(10.5).color(accent));
-                                        } else {
-                                            ui.label(RichText::new(format!("{}G", ch.unlock_cost())).size(10.5).color(COLOR_GOLD));
+                                    let resp = Frame::none()
+                                        .fill(bg)
+                                        .stroke(stroke)
+                                        .rounding(Rounding::same(8.0))
+                                        .inner_margin(Margin::symmetric(5.0, 5.0))
+                                        .show(ui, |ui| {
+                                            ui.vertical_centered(|ui| {
+                                                draw_thumb_box(
+                                                    ui,
+                                                    thumbs.hero(ch),
+                                                    EguiVec2::splat(60.0),
+                                                    equipped || is_focused,
+                                                    !unlocked,
+                                                );
+                                                ui.add_space(3.0);
+                                                ui.label(
+                                                    RichText::new(ch.short_name())
+                                                        .font(display_font(13.0))
+                                                        .color(if is_focused || equipped { COLOR_GOLD } else { COLOR_IVORY }),
+                                                );
+                                                if equipped {
+                                                    ui.label(RichText::new("EQUIPPED").size(10.0).color(COLOR_CLOVER_GREEN));
+                                                } else if unlocked {
+                                                    ui.label(RichText::new(ch.ability_name()).size(10.0).color(accent));
+                                                } else {
+                                                    ui.label(RichText::new(format!("{}G", ch.unlock_cost())).size(10.0).color(COLOR_GOLD));
+                                                }
+                                            });
+                                        })
+                                        .response
+                                        .interact(Sense::click());
+
+                                    if resp.clicked() {
+                                        focused = ch;
+                                        ctx.data_mut(|d| d.insert_temp(preview_id, ch));
+                                        if unlocked {
+                                            sim.selected_character = ch;
                                         }
-                                    });
-                                })
-                                .response
-                                .interact(Sense::click());
-
-                            if resp.clicked() {
-                                focused = ch;
-                                ctx.data_mut(|d| d.insert_temp(preview_id, ch));
-                                if unlocked {
-                                    sim.selected_character = ch;
+                                        action.play_click = true;
+                                    }
                                 }
-                                action.play_click = true;
-                            }
+                            });
+                            ui.add_space(5.0);
                         }
                     });
-                    ui.add_space(6.0);
-                }
+                ui.add_space(6.0);
 
                 // Detailed trait & [F] Signature Skill inspector for the focused hero
                 let unlocked = sim.progression().is_character_unlocked(focused);

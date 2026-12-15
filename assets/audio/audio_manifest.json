@@ -1,0 +1,477 @@
+[
+  {
+    "id": "music_menu",
+    "path": "assets/audio/music/menu.ogg",
+    "kind": "music"
+  },
+  {
+    "id": "music_sunny_lake",
+    "path": "assets/audio/music/sunny_lake.ogg",
+    "kind": "music"
+  },
+  {
+    "id": "music_frozen_plains",
+    "path": "assets/audio/music/frozen_plains.ogg",
+    "kind": "music"
+  },
+  {
+    "id": "music_graveyard",
+    "path": "assets/audio/music/graveyard.ogg",
+    "kind": "music"
+  },
+  {
+    "id": "music_night_forest",
+    "path": "assets/audio/music/night_forest.ogg",
+    "kind": "music"
+  },
+  {
+    "id": "vox_john_start_1",
+    "path": "assets/audio/vox/vox_john_start_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_start_2",
+    "path": "assets/audio/vox/vox_john_start_2.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_start_3",
+    "path": "assets/audio/vox/vox_john_start_3.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_kill_1",
+    "path": "assets/audio/vox/vox_john_kill_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_kill_2",
+    "path": "assets/audio/vox/vox_john_kill_2.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_kill_3",
+    "path": "assets/audio/vox/vox_john_kill_3.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_kill_4",
+    "path": "assets/audio/vox/vox_john_kill_4.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_kill_5",
+    "path": "assets/audio/vox/vox_john_kill_5.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_kill_6",
+    "path": "assets/audio/vox/vox_john_kill_6.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_beast_1",
+    "path": "assets/audio/vox/vox_john_beast_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_beast_2",
+    "path": "assets/audio/vox/vox_john_beast_2.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_beast_3",
+    "path": "assets/audio/vox/vox_john_beast_3.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_boss_1",
+    "path": "assets/audio/vox/vox_john_boss_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_boss_2",
+    "path": "assets/audio/vox/vox_john_boss_2.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_boss_3",
+    "path": "assets/audio/vox/vox_john_boss_3.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_hit_1",
+    "path": "assets/audio/vox/vox_john_hit_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_hit_2",
+    "path": "assets/audio/vox/vox_john_hit_2.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_hit_3",
+    "path": "assets/audio/vox/vox_john_hit_3.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_death_1",
+    "path": "assets/audio/vox/vox_john_death_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_story_night",
+    "path": "assets/audio/vox/vox_john_story_night.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_story_undead",
+    "path": "assets/audio/vox/vox_john_story_undead.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_story_cossack",
+    "path": "assets/audio/vox/vox_john_story_cossack.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_story_zoo",
+    "path": "assets/audio/vox/vox_john_story_zoo.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_story_bleeds",
+    "path": "assets/audio/vox/vox_john_story_bleeds.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_story_wife",
+    "path": "assets/audio/vox/vox_john_story_wife.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_john_story_super",
+    "path": "assets/audio/vox/vox_john_story_super.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_santa_start_1",
+    "path": "assets/audio/vox/vox_santa_start_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_santa_start_2",
+    "path": "assets/audio/vox/vox_santa_start_2.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_santa_kill_1",
+    "path": "assets/audio/vox/vox_santa_kill_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_santa_kill_2",
+    "path": "assets/audio/vox/vox_santa_kill_2.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_santa_kill_3",
+    "path": "assets/audio/vox/vox_santa_kill_3.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_santa_beast_1",
+    "path": "assets/audio/vox/vox_santa_beast_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_santa_beast_2",
+    "path": "assets/audio/vox/vox_santa_beast_2.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_santa_beast_3",
+    "path": "assets/audio/vox/vox_santa_beast_3.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_santa_boss_1",
+    "path": "assets/audio/vox/vox_santa_boss_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_santa_clover_1",
+    "path": "assets/audio/vox/vox_santa_clover_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_santa_clover_2",
+    "path": "assets/audio/vox/vox_santa_clover_2.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_santa_hit_1",
+    "path": "assets/audio/vox/vox_santa_hit_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_santa_hit_2",
+    "path": "assets/audio/vox/vox_santa_hit_2.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_santa_death_1",
+    "path": "assets/audio/vox/vox_santa_death_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_jerry_start_1",
+    "path": "assets/audio/vox/vox_jerry_start_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_jerry_start_2",
+    "path": "assets/audio/vox/vox_jerry_start_2.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_jerry_kill_1",
+    "path": "assets/audio/vox/vox_jerry_kill_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_jerry_kill_2",
+    "path": "assets/audio/vox/vox_jerry_kill_2.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_jerry_kill_3",
+    "path": "assets/audio/vox/vox_jerry_kill_3.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_jerry_beast_1",
+    "path": "assets/audio/vox/vox_jerry_beast_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_jerry_beast_2",
+    "path": "assets/audio/vox/vox_jerry_beast_2.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_jerry_boss_1",
+    "path": "assets/audio/vox/vox_jerry_boss_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_jerry_boss_2",
+    "path": "assets/audio/vox/vox_jerry_boss_2.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_jerry_hit_1",
+    "path": "assets/audio/vox/vox_jerry_hit_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_jerry_hit_2",
+    "path": "assets/audio/vox/vox_jerry_hit_2.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_jerry_death_1",
+    "path": "assets/audio/vox/vox_jerry_death_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_bunny_start_1",
+    "path": "assets/audio/vox/vox_bunny_start_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_bunny_kill_1",
+    "path": "assets/audio/vox/vox_bunny_kill_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_bunny_beast_1",
+    "path": "assets/audio/vox/vox_bunny_beast_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_bunny_boss_1",
+    "path": "assets/audio/vox/vox_bunny_boss_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_bunny_hit_1",
+    "path": "assets/audio/vox/vox_bunny_hit_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_bear_roar_1",
+    "path": "assets/audio/vox/vox_bear_roar_1.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_bear_roar_2",
+    "path": "assets/audio/vox/vox_bear_roar_2.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "vox_bear_roar_3",
+    "path": "assets/audio/vox/vox_bear_roar_3.ogg",
+    "kind": "vox"
+  },
+  {
+    "id": "sfx_axe_1",
+    "path": "assets/audio/sfx/sfx_axe_1.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_axe_2",
+    "path": "assets/audio/sfx/sfx_axe_2.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_hammer_1",
+    "path": "assets/audio/sfx/sfx_hammer_1.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_hammer_2",
+    "path": "assets/audio/sfx/sfx_hammer_2.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_sword_1",
+    "path": "assets/audio/sfx/sfx_sword_1.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_sword_2",
+    "path": "assets/audio/sfx/sfx_sword_2.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_chainsaw_splat",
+    "path": "assets/audio/sfx/sfx_chainsaw_splat.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_melee_whoosh",
+    "path": "assets/audio/sfx/sfx_melee_whoosh.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_sheep_launch_1",
+    "path": "assets/audio/sfx/sfx_sheep_launch_1.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_sheep_launch_2",
+    "path": "assets/audio/sfx/sfx_sheep_launch_2.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_sheep_explode_1",
+    "path": "assets/audio/sfx/sfx_sheep_explode_1.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_super_shotgun",
+    "path": "assets/audio/sfx/sfx_super_shotgun.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_m60_shot",
+    "path": "assets/audio/sfx/sfx_m60_shot.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_bomb_fuse",
+    "path": "assets/audio/sfx/sfx_bomb_fuse.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_clover_pickup",
+    "path": "assets/audio/sfx/sfx_clover_pickup.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_item_pickup",
+    "path": "assets/audio/sfx/sfx_item_pickup.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_mega_loot",
+    "path": "assets/audio/sfx/sfx_mega_loot.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_chest_open",
+    "path": "assets/audio/sfx/sfx_chest_open.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_level_up",
+    "path": "assets/audio/sfx/sfx_level_up.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_hero_ability",
+    "path": "assets/audio/sfx/sfx_hero_ability.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_beast_roar",
+    "path": "assets/audio/sfx/sfx_beast_roar.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_boss_fall",
+    "path": "assets/audio/sfx/sfx_boss_fall.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_metusalem_voice",
+    "path": "assets/audio/sfx/sfx_metusalem_voice.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_metusalem_death",
+    "path": "assets/audio/sfx/sfx_metusalem_death.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_grim_voice",
+    "path": "assets/audio/sfx/sfx_grim_voice.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_penguin_chirp",
+    "path": "assets/audio/sfx/sfx_penguin_chirp.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_menu_unlock",
+    "path": "assets/audio/sfx/sfx_menu_unlock.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_menu_deny",
+    "path": "assets/audio/sfx/sfx_menu_deny.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_challenge_complete",
+    "path": "assets/audio/sfx/sfx_challenge_complete.ogg",
+    "kind": "sfx"
+  },
+  {
+    "id": "sfx_thunder",
+    "path": "assets/audio/sfx/sfx_thunder.ogg",
+    "kind": "sfx"
+  }
+]

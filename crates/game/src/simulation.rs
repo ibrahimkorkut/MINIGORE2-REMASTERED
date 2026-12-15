@@ -15,8 +15,8 @@ use crate::player::{PlayerState, REVIVE_DURATION_SECS, REVIVE_RADIUS};
 use crate::progression::ProgressionState;
 use crate::roguelike::{RunBuildState, RunPassiveKind, RunUpgradeChoice};
 use crate::types::{
-    AudioTrigger, BossKind, CharacterId, GameMode, GameScreen, LootKind, VfxEvent, WeaponId,
-    ZombieKind,
+    AudioTrigger, BossKind, CharacterId, GameMode, GameScreen, LootKind, VfxEvent, VoiceEvent,
+    WeaponId, ZombieKind,
 };
 use crate::weapons::{load_weapon_table_or_default, WeaponInventory};
 use engine_core::InputState;
@@ -210,6 +210,10 @@ impl GameSimulation {
         self.mission = MissionState::for_biome_and_mode(biome, mode);
         self.wave_director = WaveDirector::new_with_mode(biome, self.mission.target_waves, mode, 1);
         self.rebuild_world_physics_and_barrels();
+        self.pending_audio.push(AudioTrigger::VoiceLine(
+            character.voice_pack(),
+            VoiceEvent::Start,
+        ));
 
         self.screen = GameScreen::Playing;
     }
@@ -610,6 +614,10 @@ impl GameSimulation {
         self.pending_audio.extend(player_events.audio);
         if player_events.triggered_rage {
             self.screen_shake_trauma = (self.screen_shake_trauma + 0.4).min(1.0);
+            self.pending_audio.push(AudioTrigger::VoiceLine(
+                self.player.character.voice_pack(),
+                VoiceEvent::Beast,
+            ));
         }
 
         // ScarecrowHex passive Dread Aura: chills enemies within 5m.
@@ -759,6 +767,10 @@ impl GameSimulation {
                 if dealt > 0.0 {
                     self.challenge_tracker.on_damage_taken();
                     self.pending_audio.push(AudioTrigger::PlayerHit);
+                    self.pending_audio.push(AudioTrigger::VoiceLine(
+                        self.player.character.voice_pack(),
+                        VoiceEvent::Hit,
+                    ));
                     self.screen_shake_trauma = (self.screen_shake_trauma + 0.25).min(1.0);
                 }
             }
@@ -940,6 +952,12 @@ impl GameSimulation {
         for kill in combat_out.kills {
             self.combo.register_kill();
             let mult = self.combo.multiplier();
+            if matches!(self.combo.count, 10 | 25) || (self.combo.count >= 50 && self.combo.count % 50 == 0) {
+                self.pending_audio.push(AudioTrigger::VoiceLine(
+                    self.player.character.voice_pack(),
+                    VoiceEvent::KillStreak,
+                ));
+            }
 
             if let Some(zi) = kill.zombie_index {
                 let kind = self.zombies[zi].kind;
@@ -1050,6 +1068,10 @@ impl GameSimulation {
         }
         if loot_out.rage_activated {
             self.screen_shake_trauma = (self.screen_shake_trauma + 0.4).min(1.0);
+            self.pending_audio.push(AudioTrigger::VoiceLine(
+                self.player.character.voice_pack(),
+                VoiceEvent::Beast,
+            ));
         }
         if loot_out.victory_chest_collected && self.game_mode == GameMode::Campaign {
             self.mission.on_victory_chest_collected();
@@ -1104,6 +1126,10 @@ impl GameSimulation {
                 self.bosses.push(BossEntity::new(id, bkind, bpos, scale));
                 self.mission.on_boss_spawned();
                 self.pending_audio.push(AudioTrigger::BossRoar(bpos));
+                self.pending_audio.push(AudioTrigger::VoiceLine(
+                    self.player.character.voice_pack(),
+                    VoiceEvent::Boss,
+                ));
             }
         }
 
@@ -1125,6 +1151,10 @@ impl GameSimulation {
         // Check team wipe: GameOver triggers only when zero connected players remain standing.
         if !any_standing_now && self.mission.status != MissionStatus::Failed {
             self.mission.on_player_died();
+            self.pending_audio.push(AudioTrigger::VoiceLine(
+                self.player.character.voice_pack(),
+                VoiceEvent::Death,
+            ));
             self.screen = GameScreen::GameOver;
         }
     }
@@ -1490,7 +1520,10 @@ impl GameSimulation {
                 slot.mag_ammo = (slot.mag_ammo + 1).min(slot.max_mag);
             }
 
-            let chill_duration = if actor.character == CharacterId::EmperorPenguin {
+            let chill_duration = if matches!(
+                actor.character,
+                CharacterId::EmperorPenguin | CharacterId::MiniPenguin
+            ) {
                 2.0
             } else {
                 0.0
@@ -1745,8 +1778,228 @@ impl GameSimulation {
             }
             CharacterId::EmperorPenguin => {
                 aoe_damage(&mut self.zombies, &mut self.bosses, p_pos, 8.5, 60.0 * dmg_mult, 5.5, false, Some((3.5, 0.30)), combat_out);
-                self.pending_audio.push(AudioTrigger::RageActivate);
+                self.pending_audio.push(AudioTrigger::HeroAbility);
                 8.5
+            }
+            CharacterId::Grandpa | CharacterId::EasterBunny => {
+                let count = 6;
+                for i in 0..count {
+                    let ang = (i as f32) * std::f32::consts::TAU / (count as f32) + 0.15;
+                    let dir = Vec3::new(ang.cos(), 0.0, ang.sin());
+                    let origin = p_pos + Vec3::Y * 1.1;
+                    let id = self.alloc_id();
+                    self.projectiles.push(Projectile {
+                        id,
+                        owner: ProjectileOwner::Player,
+                        kind: ProjectileKind::Grenade,
+                        pos: origin,
+                        prev_pos: origin,
+                        vel: Vec3::new(dir.x * 10.0, 5.4, dir.z * 10.0),
+                        radius: 0.26,
+                        damage: 90.0 * dmg_mult,
+                        knockback: 8.5,
+                        is_crit: false,
+                        is_explosive: true,
+                        explosion_radius: 4.0 * ch.explosion_radius_mult(),
+                        pierce_remaining: 0,
+                        cluster_bomblets: 0,
+                        ttl: 0.90,
+                        color,
+                        gravity: 14.5,
+                        chill_duration: 0.0,
+                        chill_slow_mult: 1.0,
+                        alive: true,
+                    });
+                }
+                self.pending_audio.push(AudioTrigger::WeaponFire(WeaponId::GrenadeLauncher));
+                5.5
+            }
+            CharacterId::Grandma | CharacterId::FriendlyFurry => {
+                self.player.heal(if ch == CharacterId::Grandma { 25.0 } else { 30.0 });
+                aoe_damage(&mut self.zombies, &mut self.bosses, p_pos, 7.0, 70.0 * dmg_mult, 12.0, false, None, combat_out);
+                self.pending_audio.push(AudioTrigger::HeroAbility);
+                7.0
+            }
+            CharacterId::JerryGore => {
+                let aim = self.player.aim_direction();
+                let base_yaw = aim.x.atan2(aim.z);
+                let muzzle = p_pos + Vec3::Y * 1.0;
+                for k in -5_i32..=5_i32 {
+                    let ang = base_yaw + (k as f32) * 0.14;
+                    let dir = Vec3::new(ang.sin(), 0.0, ang.cos());
+                    let id = self.alloc_id();
+                    self.projectiles.push(Projectile {
+                        id,
+                        owner: ProjectileOwner::Player,
+                        kind: ProjectileKind::Bullet,
+                        pos: muzzle + dir * 0.55,
+                        prev_pos: muzzle,
+                        vel: dir * 34.0,
+                        radius: 0.16,
+                        damage: 34.0 * dmg_mult,
+                        knockback: 6.5,
+                        is_crit: true,
+                        is_explosive: false,
+                        explosion_radius: 0.0,
+                        pierce_remaining: 1,
+                        cluster_bomblets: 0,
+                        ttl: 0.65,
+                        color,
+                        gravity: 0.0,
+                        chill_duration: 0.0,
+                        chill_slow_mult: 1.0,
+                        alive: true,
+                    });
+                }
+                self.pending_audio.push(AudioTrigger::WeaponFire(WeaponId::Shotgun));
+                5.0
+            }
+            CharacterId::KidGore => {
+                self.player.invuln_timer = self.player.invuln_timer.max(1.0);
+                aoe_damage(&mut self.zombies, &mut self.bosses, p_pos, 5.2, 82.0 * dmg_mult, 8.0, true, None, combat_out);
+                self.pending_audio.push(AudioTrigger::HeroAbility);
+                5.2
+            }
+            CharacterId::HookChamp => {
+                let slot = self.weapons.active_slot_mut();
+                slot.mag_ammo = slot.max_mag;
+                aoe_damage(&mut self.zombies, &mut self.bosses, p_pos, 7.0, 62.0 * dmg_mult, -7.0, false, Some((2.0, 0.5)), combat_out);
+                self.pending_audio.push(AudioTrigger::HeroAbility);
+                7.0
+            }
+            CharacterId::SenseiEvan => {
+                let aim = self.player.aim_direction();
+                let base_yaw = aim.x.atan2(aim.z);
+                let muzzle = p_pos + Vec3::Y * 1.0;
+                for k in -3_i32..=3_i32 {
+                    let ang = base_yaw + (k as f32) * 0.16;
+                    let dir = Vec3::new(ang.sin(), 0.0, ang.cos());
+                    let id = self.alloc_id();
+                    self.projectiles.push(Projectile {
+                        id,
+                        owner: ProjectileOwner::Player,
+                        kind: ProjectileKind::Bullet,
+                        pos: muzzle + dir * 0.55,
+                        prev_pos: muzzle,
+                        vel: dir * 42.0,
+                        radius: 0.18,
+                        damage: 55.0 * dmg_mult,
+                        knockback: 4.0,
+                        is_crit: true,
+                        is_explosive: false,
+                        explosion_radius: 0.0,
+                        pierce_remaining: 3,
+                        cluster_bomblets: 0,
+                        ttl: 0.90,
+                        color,
+                        gravity: 0.0,
+                        chill_duration: 0.0,
+                        chill_slow_mult: 1.0,
+                        alive: true,
+                    });
+                }
+                self.pending_audio.push(AudioTrigger::HeroAbility);
+                4.5
+            }
+            CharacterId::EnviroBear => {
+                self.player.max_armor = self.player.max_armor.max(50.0);
+                self.player.armor = (self.player.armor + 50.0).min(self.player.max_armor);
+                aoe_damage(&mut self.zombies, &mut self.bosses, p_pos, 8.0, 88.0 * dmg_mult, 12.5, false, None, combat_out);
+                self.pending_audio.push(AudioTrigger::ExtraSfx("sfx_beast_roar"));
+                8.0
+            }
+            CharacterId::FlyLord => {
+                aoe_damage(&mut self.zombies, &mut self.bosses, p_pos, 8.0, 52.0 * dmg_mult, 6.0, false, Some((3.5, 0.40)), combat_out);
+                self.pending_audio.push(AudioTrigger::HeroAbility);
+                8.0
+            }
+            CharacterId::UndeadJenny => {
+                let aim = self.player.aim_direction();
+                let base_yaw = aim.x.atan2(aim.z);
+                let muzzle = p_pos + Vec3::Y * 1.0;
+                for k in -3_i32..=3_i32 {
+                    let ang = base_yaw + (k as f32) * 0.19;
+                    let dir = Vec3::new(ang.sin(), 0.0, ang.cos());
+                    let id = self.alloc_id();
+                    self.projectiles.push(Projectile {
+                        id,
+                        owner: ProjectileOwner::Player,
+                        kind: ProjectileKind::Bullet,
+                        pos: muzzle + dir * 0.55,
+                        prev_pos: muzzle,
+                        vel: dir * 35.0,
+                        radius: 0.18,
+                        damage: 46.0 * dmg_mult,
+                        knockback: 4.5,
+                        is_crit: true,
+                        is_explosive: false,
+                        explosion_radius: 0.0,
+                        pierce_remaining: 2,
+                        cluster_bomblets: 0,
+                        ttl: 0.85,
+                        color,
+                        gravity: 0.0,
+                        chill_duration: 0.0,
+                        chill_slow_mult: 1.0,
+                        alive: true,
+                    });
+                }
+                self.player.heal(16.0);
+                self.pending_audio.push(AudioTrigger::HeroAbility);
+                5.0
+            }
+            CharacterId::Zombieville => {
+                self.player.heal(22.0);
+                aoe_damage(&mut self.zombies, &mut self.bosses, p_pos, 7.2, 74.0 * dmg_mult, 7.0, false, Some((2.5, 0.60)), combat_out);
+                self.pending_audio.push(AudioTrigger::MedkitPickup);
+                7.2
+            }
+            CharacterId::WhiteGangsterGore | CharacterId::EvanHsu => {
+                self.player.ability_active_timer = if ch == CharacterId::WhiteGangsterGore { 5.0 } else { 4.5 };
+                let slot = self.weapons.active_slot_mut();
+                slot.mag_ammo = slot.max_mag;
+                self.pending_audio.push(AudioTrigger::HeroAbility);
+                4.5
+            }
+            CharacterId::XmasGore => {
+                self.player.max_armor = self.player.max_armor.max(25.0);
+                self.player.armor = (self.player.armor + 15.0).min(self.player.max_armor);
+                for i in 0..4 {
+                    let ang = (i as f32) * std::f32::consts::TAU / 4.0 + 0.4;
+                    let dir = Vec3::new(ang.cos(), 0.0, ang.sin());
+                    let origin = p_pos + Vec3::Y * 1.1;
+                    let id = self.alloc_id();
+                    self.projectiles.push(Projectile {
+                        id,
+                        owner: ProjectileOwner::Player,
+                        kind: ProjectileKind::Grenade,
+                        pos: origin,
+                        prev_pos: origin,
+                        vel: Vec3::new(dir.x * 8.5, 5.4, dir.z * 8.5),
+                        radius: 0.25,
+                        damage: 98.0 * dmg_mult,
+                        knockback: 8.5,
+                        is_crit: false,
+                        is_explosive: true,
+                        explosion_radius: 4.0 * ch.explosion_radius_mult(),
+                        pierce_remaining: 0,
+                        cluster_bomblets: 0,
+                        ttl: 0.85,
+                        color,
+                        gravity: 14.5,
+                        chill_duration: 0.0,
+                        chill_slow_mult: 1.0,
+                        alive: true,
+                    });
+                }
+                self.pending_audio.push(AudioTrigger::WeaponFire(WeaponId::GrenadeLauncher));
+                5.5
+            }
+            CharacterId::MiniPenguin => {
+                self.player.invuln_timer = self.player.invuln_timer.max(0.85);
+                aoe_damage(&mut self.zombies, &mut self.bosses, p_pos, 7.5, 55.0 * dmg_mult, 6.0, false, Some((3.5, 0.25)), combat_out);
+                self.pending_audio.push(AudioTrigger::ExtraSfx("sfx_penguin_chirp"));
+                7.5
             }
         };
 
@@ -2599,17 +2852,19 @@ mod tests {
     }
 
     #[test]
-    fn all_ten_heroes_instantiate_roundtrip_idx_and_activate_abilities() {
+    fn all_twentysix_heroes_instantiate_roundtrip_idx_and_activate_abilities() {
         let prog = ProgressionState::default();
-        assert_eq!(CharacterId::all().len(), 10);
+        assert_eq!(CharacterId::all().len(), 26);
         assert!(prog.is_character_unlocked(CharacterId::JohnHero));
         assert!(prog.is_character_unlocked(CharacterId::NinjaShadow));
         assert!(prog.is_character_unlocked(CharacterId::SantaClaus));
         assert!(!prog.is_character_unlocked(CharacterId::EmperorPenguin));
+        assert!(!prog.is_character_unlocked(CharacterId::EnviroBear));
 
         for (expected_idx, ch) in CharacterId::all().into_iter().enumerate() {
             assert_eq!(character_to_idx(ch) as usize, expected_idx);
             assert_eq!(character_from_idx(expected_idx as u8), Some(ch));
+            assert!(ch.beast_mesh_id().ends_with("_beast"));
 
             let mut sim = GameSimulation::default();
             sim.start_new_run(BiomeId::Forest, ch, WeaponId::Pistol);
