@@ -39,6 +39,8 @@ pub struct ZombieEntity {
     pub exploded: bool,
     pub speed_scale: f32,
     pub damage_scale: f32,
+    pub slow_timer: f32,
+    pub slow_mult: f32,
 }
 
 impl ZombieEntity {
@@ -66,7 +68,22 @@ impl ZombieEntity {
             exploded: false,
             speed_scale: speed_scale.max(0.5),
             damage_scale: damage_scale.max(0.5),
+            slow_timer: 0.0,
+            slow_mult: 1.0,
         }
+    }
+
+    /// Applies or refreshes a movement-speed chill/hex slow debuff on this zombie.
+    #[inline]
+    pub fn apply_slow(&mut self, duration: f32, speed_mult: f32) {
+        if duration <= 0.0 {
+            return;
+        }
+        let clamped_mult = speed_mult.clamp(0.20, 1.0);
+        if self.slow_timer <= 0.0 || clamped_mult < self.slow_mult {
+            self.slow_mult = clamped_mult;
+        }
+        self.slow_timer = self.slow_timer.max(duration);
     }
 
     #[inline]
@@ -74,11 +91,13 @@ impl ZombieEntity {
         self.state != ZombieAiState::Dead && self.hp > 0.0
     }
 
-    /// Returns an orange emissive glow for `Explosive` zombies so the renderer can highlight them.
+    /// Returns an orange emissive glow for `Explosive` zombies or icy blue tint when chilled/slowed.
     #[inline]
     pub fn emissive_tint(&self) -> [f32; 3] {
         if self.kind == ZombieKind::Explosive && self.is_alive() {
             [1.0, 0.42, 0.06]
+        } else if self.slow_timer > 0.0 && self.is_alive() {
+            [0.16, 0.56, 0.92]
         } else {
             [0.0, 0.0, 0.0]
         }
@@ -225,6 +244,12 @@ pub fn step_zombie_swarm_multi(
         z.attack_cooldown = (z.attack_cooldown - dt).max(0.0);
         z.ranged_cooldown = (z.ranged_cooldown - dt).max(0.0);
         z.lunge_timer = (z.lunge_timer - dt).max(0.0);
+        if z.slow_timer > 0.0 {
+            z.slow_timer = (z.slow_timer - dt).max(0.0);
+            if z.slow_timer <= 0.0 {
+                z.slow_mult = 1.0;
+            }
+        }
 
         if !z.is_alive() {
             z.death_timer = (z.death_timer - dt).max(0.0);
@@ -296,7 +321,12 @@ pub fn step_zombie_swarm_multi(
             };
             z.yaw = dir_xz.x.atan2(dir_xz.y);
 
-            let base_speed = z.kind.base_speed() * z.speed_scale;
+            let slow_factor = if z.slow_timer > 0.0 {
+                z.slow_mult.clamp(0.20, 1.0)
+            } else {
+                1.0
+            };
+            let base_speed = z.kind.base_speed() * z.speed_scale * slow_factor;
 
             // Distinct zombie class behaviors.
             let desired_vel = match z.kind {

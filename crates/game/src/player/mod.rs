@@ -47,6 +47,8 @@ pub struct PlayerState {
     pub hit_flash: f32,
     pub clovers: u8,
     pub rage_active_timer: f32,
+    pub ability_cooldown: f32,
+    pub ability_active_timer: f32,
     pub downed: bool,
     pub downed_timer: f32,
     pub revive_progress: f32,
@@ -62,6 +64,7 @@ impl PlayerState {
         max_armor: f32,
     ) -> Self {
         let max_hp = character.base_hp() + bonus_max_hp;
+        let total_armor = max_armor + character.base_armor();
         Self {
             character,
             position: Vec3::new(0.0, 0.0, 0.0),
@@ -69,8 +72,8 @@ impl PlayerState {
             velocity: Vec3::ZERO,
             hp: max_hp,
             max_hp,
-            armor: max_armor,
-            max_armor,
+            armor: total_armor,
+            max_armor: total_armor,
             speed: character.base_speed() + bonus_speed,
             radius: 0.45,
             half_height: 0.55,
@@ -81,6 +84,8 @@ impl PlayerState {
             hit_flash: 0.0,
             clovers: 0,
             rage_active_timer: 0.0,
+            ability_cooldown: 0.0,
+            ability_active_timer: 0.0,
             downed: false,
             downed_timer: 0.0,
             revive_progress: 0.0,
@@ -139,7 +144,13 @@ impl PlayerState {
 
     #[inline]
     pub fn damage_multiplier(&self) -> f32 {
+        let active_dmg = if self.character == CharacterId::JohnHero && self.ability_active_timer > 0.0 {
+            1.25
+        } else {
+            1.0
+        };
         self.character.damage_mult()
+            * active_dmg
             * if self.is_raging() {
                 RAGE_DAMAGE_MULT
             } else {
@@ -149,11 +160,26 @@ impl PlayerState {
 
     #[inline]
     pub fn fire_rate_multiplier(&self) -> f32 {
-        if self.is_raging() {
-            RAGE_FIRE_RATE_MULT
+        let active_rate = if self.ability_active_timer > 0.0 {
+            match self.character {
+                CharacterId::JohnHero => 1.45,
+                CharacterId::GangsterGore => 1.85,
+                _ => 1.0,
+            }
         } else {
             1.0
-        }
+        };
+        active_rate
+            * if self.is_raging() {
+                RAGE_FIRE_RATE_MULT
+            } else {
+                1.0
+            }
+    }
+
+    #[inline]
+    pub fn has_infinite_ammo_buff(&self) -> bool {
+        self.character == CharacterId::GangsterGore && self.ability_active_timer > 0.0
     }
 
     #[inline]
@@ -201,7 +227,7 @@ impl PlayerState {
             return 0.0;
         }
 
-        let mut remaining = amount;
+        let mut remaining = amount * (1.0 - self.character.damage_reduction());
         if self.armor > 0.0 {
             let absorbed = remaining.min(self.armor);
             self.armor -= absorbed;
@@ -315,6 +341,13 @@ impl PlayerState {
         self.invuln_timer = (self.invuln_timer - dt).max(0.0);
         self.hit_flash = (self.hit_flash - dt).max(0.0);
         self.rage_active_timer = (self.rage_active_timer - dt).max(0.0);
+        self.ability_cooldown = (self.ability_cooldown - dt).max(0.0);
+        self.ability_active_timer = (self.ability_active_timer - dt).max(0.0);
+
+        let armor_regen = self.character.armor_regen_per_sec();
+        if armor_regen > 0.0 && self.max_armor > 0.0 && self.armor < self.max_armor {
+            self.armor = (self.armor + armor_regen * dt).min(self.max_armor);
+        }
 
         self.aim_at_world(aim_world);
 
@@ -338,7 +371,7 @@ impl PlayerState {
             };
             self.dash_dir = dir.normalize_or_zero();
             self.dash_timer = DASH_DURATION_SECS;
-            self.dash_cooldown = DASH_COOLDOWN_SECS;
+            self.dash_cooldown = DASH_COOLDOWN_SECS * self.character.dash_cooldown_mult();
             self.invuln_timer = self.invuln_timer.max(DASH_DURATION_SECS + 0.08);
             events.dashed = true;
         }

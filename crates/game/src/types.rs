@@ -9,6 +9,13 @@ pub enum CharacterId {
     JohnHero,
     JennyHunter,
     RangerWarden,
+    NinjaShadow,
+    KnightPaladin,
+    SantaClaus,
+    GangsterGore,
+    ZombieGore,
+    ScarecrowHex,
+    EmperorPenguin,
 }
 
 impl Default for CharacterId {
@@ -18,11 +25,18 @@ impl Default for CharacterId {
 }
 
 impl CharacterId {
-    pub const fn all() -> [CharacterId; 3] {
+    pub const fn all() -> [CharacterId; 10] {
         [
             CharacterId::JohnHero,
             CharacterId::JennyHunter,
             CharacterId::RangerWarden,
+            CharacterId::NinjaShadow,
+            CharacterId::KnightPaladin,
+            CharacterId::SantaClaus,
+            CharacterId::GangsterGore,
+            CharacterId::ZombieGore,
+            CharacterId::ScarecrowHex,
+            CharacterId::EmperorPenguin,
         ]
     }
 
@@ -31,6 +45,13 @@ impl CharacterId {
             CharacterId::JohnHero => "john_hero",
             CharacterId::JennyHunter => "jenny_hunter",
             CharacterId::RangerWarden => "ranger_warden",
+            CharacterId::NinjaShadow => "ninja_hero",
+            CharacterId::KnightPaladin => "knight_hero",
+            CharacterId::SantaClaus => "santa_hero",
+            CharacterId::GangsterGore => "gangster_hero",
+            CharacterId::ZombieGore => "zombie_hero",
+            CharacterId::ScarecrowHex => "scarecrow_hero",
+            CharacterId::EmperorPenguin => "penguin_hero",
         }
     }
 
@@ -39,6 +60,28 @@ impl CharacterId {
             CharacterId::JohnHero => "John Gore",
             CharacterId::JennyHunter => "Jenny Hunter",
             CharacterId::RangerWarden => "Ranger Warden",
+            CharacterId::NinjaShadow => "Shadow Ninja",
+            CharacterId::KnightPaladin => "Sir Paladin",
+            CharacterId::SantaClaus => "Battle Santa",
+            CharacterId::GangsterGore => "Gangster Gore",
+            CharacterId::ZombieGore => "Zombie Gore",
+            CharacterId::ScarecrowHex => "Hex Scarecrow",
+            CharacterId::EmperorPenguin => "Emperor Penguin",
+        }
+    }
+
+    pub const fn short_name(self) -> &'static str {
+        match self {
+            CharacterId::JohnHero => "JOHN GORE",
+            CharacterId::JennyHunter => "JENNY",
+            CharacterId::RangerWarden => "WARDEN",
+            CharacterId::NinjaShadow => "NINJA",
+            CharacterId::KnightPaladin => "KNIGHT",
+            CharacterId::SantaClaus => "SANTA",
+            CharacterId::GangsterGore => "GANGSTER",
+            CharacterId::ZombieGore => "ZOMBIE G.",
+            CharacterId::ScarecrowHex => "SCARECROW",
+            CharacterId::EmperorPenguin => "PENGUIN",
         }
     }
 
@@ -47,6 +90,13 @@ impl CharacterId {
             CharacterId::JohnHero => 120.0,
             CharacterId::JennyHunter => 100.0,
             CharacterId::RangerWarden => 140.0,
+            CharacterId::NinjaShadow => 105.0,
+            CharacterId::KnightPaladin => 165.0,
+            CharacterId::SantaClaus => 130.0,
+            CharacterId::GangsterGore => 115.0,
+            CharacterId::ZombieGore => 135.0,
+            CharacterId::ScarecrowHex => 115.0,
+            CharacterId::EmperorPenguin => 125.0,
         }
     }
 
@@ -55,14 +105,28 @@ impl CharacterId {
             CharacterId::JohnHero => 7.2,
             CharacterId::JennyHunter => 8.4,
             CharacterId::RangerWarden => 6.8,
+            CharacterId::NinjaShadow => 8.8,
+            CharacterId::KnightPaladin => 6.5,
+            CharacterId::SantaClaus => 7.0,
+            CharacterId::GangsterGore => 7.5,
+            CharacterId::ZombieGore => 7.1,
+            CharacterId::ScarecrowHex => 7.6,
+            CharacterId::EmperorPenguin => 7.3,
         }
     }
 
     pub const fn damage_mult(self) -> f32 {
         match self {
-            CharacterId::JohnHero => 1.0,
+            CharacterId::JohnHero => 1.00,
             CharacterId::JennyHunter => 1.08,
-            CharacterId::RangerWarden => 1.15,
+            CharacterId::RangerWarden => 1.12,
+            CharacterId::NinjaShadow => 1.06,
+            CharacterId::KnightPaladin => 1.10,
+            CharacterId::SantaClaus => 1.04,
+            CharacterId::GangsterGore => 1.08,
+            CharacterId::ZombieGore => 1.14,
+            CharacterId::ScarecrowHex => 1.06,
+            CharacterId::EmperorPenguin => 1.05,
         }
     }
 
@@ -71,22 +135,205 @@ impl CharacterId {
             CharacterId::JohnHero => 0.08,
             CharacterId::JennyHunter => 0.18,
             CharacterId::RangerWarden => 0.12,
+            CharacterId::NinjaShadow => 0.22,
+            CharacterId::KnightPaladin => 0.10,
+            CharacterId::SantaClaus => 0.10,
+            CharacterId::GangsterGore => 0.14,
+            CharacterId::ZombieGore => 0.10,
+            CharacterId::ScarecrowHex => 0.15,
+            CharacterId::EmperorPenguin => 0.14,
+        }
+    }
+
+    pub const fn base_armor(self) -> f32 {
+        match self {
+            CharacterId::RangerWarden => 35.0,
+            CharacterId::KnightPaladin => 30.0,
+            _ => 0.0,
+        }
+    }
+
+    pub const fn armor_regen_per_sec(self) -> f32 {
+        match self {
+            CharacterId::RangerWarden => 2.5,
+            _ => 0.0,
+        }
+    }
+
+    pub const fn damage_reduction(self) -> f32 {
+        match self {
+            CharacterId::KnightPaladin => 0.20,
+            _ => 0.0,
+        }
+    }
+
+    pub const fn reload_speed_mult(self) -> f32 {
+        match self {
+            CharacterId::JohnHero => 1.15,
+            CharacterId::GangsterGore => 1.25,
+            _ => 1.0,
+        }
+    }
+
+    pub const fn dash_cooldown_mult(self) -> f32 {
+        match self {
+            CharacterId::NinjaShadow => 0.65,
+            _ => 1.0,
+        }
+    }
+
+    pub const fn gold_mult(self) -> f32 {
+        match self {
+            CharacterId::GangsterGore => 1.35,
+            _ => 1.0,
+        }
+    }
+
+    pub const fn magnet_mult(self) -> f32 {
+        match self {
+            CharacterId::SantaClaus => 1.35,
+            _ => 1.0,
+        }
+    }
+
+    pub const fn explosion_radius_mult(self) -> f32 {
+        match self {
+            CharacterId::SantaClaus => 1.20,
+            _ => 1.0,
+        }
+    }
+
+    pub const fn projectile_speed_mult(self) -> f32 {
+        match self {
+            CharacterId::JennyHunter => 1.15,
+            _ => 1.0,
+        }
+    }
+
+    pub const fn lifesteal_on_kill(self) -> f32 {
+        match self {
+            CharacterId::ZombieGore => 4.0,
+            _ => 0.0,
         }
     }
 
     pub const fn description(self) -> &'static str {
         match self {
             CharacterId::JohnHero => "Balanced survivalist with steady firepower and solid grit.",
-            CharacterId::JennyHunter => "Agile tracker with blistering movement speed and high crit chance.",
-            CharacterId::RangerWarden => "Heavy-armored frontier veteran built to weather relentless hordes.",
+            CharacterId::JennyHunter => "Agile tracker with blistering speed, sharp crits, and fast rounds.",
+            CharacterId::RangerWarden => "Heavy-armored frontier veteran with self-repairing plating.",
+            CharacterId::NinjaShadow => "Lightning-fast assassin built for chaining crits and rapid dashes.",
+            CharacterId::KnightPaladin => "Armored juggernaut who shrugs off blows and crushes hordes.",
+            CharacterId::SantaClaus => "Demolitions jolly giant hauling bombs and extra loot.",
+            CharacterId::GangsterGore => "Trigger-happy mobster stacking fast reloads and bonus gold.",
+            CharacterId::ZombieGore => "Feral brawler who feeds on every kill to stay in the fight.",
+            CharacterId::ScarecrowHex => "Cursed guardian whose dread aura slows approaching swarms.",
+            CharacterId::EmperorPenguin => "Regal cryo tactician whose frostbite shots chill every foe.",
+        }
+    }
+
+    pub const fn passive_title(self) -> &'static str {
+        match self {
+            CharacterId::JohnHero => "Veteran Grit",
+            CharacterId::JennyHunter => "High Velocity",
+            CharacterId::RangerWarden => "Self-Repair Armor",
+            CharacterId::NinjaShadow => "Shadow Step",
+            CharacterId::KnightPaladin => "Iron Bulwark",
+            CharacterId::SantaClaus => "Jolly Arsenal",
+            CharacterId::GangsterGore => "Mobster Hustle",
+            CharacterId::ZombieGore => "Undead Feast",
+            CharacterId::ScarecrowHex => "Dread Aura",
+            CharacterId::EmperorPenguin => "Frostbite Rounds",
+        }
+    }
+
+    pub const fn passive_desc(self) -> &'static str {
+        match self {
+            CharacterId::JohnHero => "+15% faster reload speed across all weapons.",
+            CharacterId::JennyHunter => "+15% projectile speed and +18% base critical chance.",
+            CharacterId::RangerWarden => "Starts with +35 Armor and regenerates 2.5 Armor/s.",
+            CharacterId::NinjaShadow => "-35% Dash cooldown and +22% base critical chance.",
+            CharacterId::KnightPaladin => "+30 starting Armor and -20% all incoming damage.",
+            CharacterId::SantaClaus => "+35% loot magnet range and +20% explosion radius.",
+            CharacterId::GangsterGore => "+35% gold from coins/kills and +25% reload speed.",
+            CharacterId::ZombieGore => "Restores +4 HP on every zombie kill.",
+            CharacterId::ScarecrowHex => "Nearby enemies within 5m are slowed by 25%.",
+            CharacterId::EmperorPenguin => "Weapon hits chill enemies by 30% speed for 2.0s.",
+        }
+    }
+
+    pub const fn ability_name(self) -> &'static str {
+        match self {
+            CharacterId::JohnHero => "Adrenaline Rush",
+            CharacterId::JennyHunter => "Fan Barrage",
+            CharacterId::RangerWarden => "Iron Bastion",
+            CharacterId::NinjaShadow => "Shadow Slash",
+            CharacterId::KnightPaladin => "Holy Shockwave",
+            CharacterId::SantaClaus => "Present Barrage",
+            CharacterId::GangsterGore => "Bullet Storm",
+            CharacterId::ZombieGore => "Blood Nova",
+            CharacterId::ScarecrowHex => "Crow Storm",
+            CharacterId::EmperorPenguin => "Glacial Burst",
+        }
+    }
+
+    pub const fn ability_desc(self) -> &'static str {
+        match self {
+            CharacterId::JohnHero => "4.5s +45% fire rate, +25% damage & instant mag refill.",
+            CharacterId::JennyHunter => "Fires a 9-shot piercing high-crit fan volley forward.",
+            CharacterId::RangerWarden => "Restores +45 Armor and blasts enemies back in 6.5m.",
+            CharacterId::NinjaShadow => "0.75s i-frames + guaranteed-crit slash wave in 5.5m.",
+            CharacterId::KnightPaladin => "Heals +20 HP and slams & staggers foes within 7.5m.",
+            CharacterId::SantaClaus => "Tosses 5 explosive gift grenades around the arena.",
+            CharacterId::GangsterGore => "4.0s infinite magazine ammo + +85% fire rate.",
+            CharacterId::ZombieGore => "Blood burst in 6.5m healing 30% of damage dealt.",
+            CharacterId::ScarecrowHex => "Hex burst in 8.0m slowing all enemies by 50% for 4s.",
+            CharacterId::EmperorPenguin => "Cryo blast in 8.5m deep-chilling foes by 70% for 3.5s.",
+        }
+    }
+
+    pub const fn ability_cooldown(self) -> f32 {
+        match self {
+            CharacterId::JohnHero => 11.0,
+            CharacterId::JennyHunter => 9.0,
+            CharacterId::RangerWarden => 12.0,
+            CharacterId::NinjaShadow => 8.0,
+            CharacterId::KnightPaladin => 13.0,
+            CharacterId::SantaClaus => 11.0,
+            CharacterId::GangsterGore => 12.0,
+            CharacterId::ZombieGore => 10.0,
+            CharacterId::ScarecrowHex => 11.0,
+            CharacterId::EmperorPenguin => 12.0,
+        }
+    }
+
+    pub const fn ability_color(self) -> [f32; 3] {
+        match self {
+            CharacterId::JohnHero => [1.0, 0.82, 0.22],
+            CharacterId::JennyHunter => [0.22, 0.94, 0.48],
+            CharacterId::RangerWarden => [0.22, 0.84, 1.0],
+            CharacterId::NinjaShadow => [0.72, 0.30, 1.0],
+            CharacterId::KnightPaladin => [1.0, 0.88, 0.45],
+            CharacterId::SantaClaus => [1.0, 0.28, 0.22],
+            CharacterId::GangsterGore => [1.0, 0.68, 0.14],
+            CharacterId::ZombieGore => [0.92, 0.14, 0.24],
+            CharacterId::ScarecrowHex => [0.55, 0.96, 0.22],
+            CharacterId::EmperorPenguin => [0.38, 0.90, 1.0],
         }
     }
 
     pub const fn unlock_cost(self) -> u32 {
         match self {
             CharacterId::JohnHero => 0,
+            CharacterId::NinjaShadow => 0,
+            CharacterId::SantaClaus => 0,
             CharacterId::JennyHunter => 350,
-            CharacterId::RangerWarden => 650,
+            CharacterId::RangerWarden => 550,
+            CharacterId::GangsterGore => 600,
+            CharacterId::KnightPaladin => 750,
+            CharacterId::ZombieGore => 850,
+            CharacterId::ScarecrowHex => 950,
+            CharacterId::EmperorPenguin => 1150,
         }
     }
 }
@@ -725,5 +972,10 @@ pub enum VfxEvent {
     },
     HitSpark {
         pos: Vec3,
+    },
+    HeroAbility {
+        pos: Vec3,
+        radius: f32,
+        color: [f32; 3],
     },
 }

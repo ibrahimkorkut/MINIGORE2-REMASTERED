@@ -66,7 +66,11 @@ impl Default for ProgressionState {
             gold: 0,
             total_kills: 0,
             highest_wave: 0,
-            unlocked_characters: vec![CharacterId::JohnHero],
+            unlocked_characters: vec![
+                CharacterId::JohnHero,
+                CharacterId::NinjaShadow,
+                CharacterId::SantaClaus,
+            ],
             unlocked_weapons: vec![WeaponId::Pistol, WeaponId::Shotgun],
             weapon_levels: [1; 6],
             player_upgrade_levels: PlayerUpgradeLevels::default(),

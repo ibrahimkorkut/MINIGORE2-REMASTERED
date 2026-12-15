@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "blender_version": "5.2",
-  "total_assets": 51,
+  "total_assets": 58,
   "assets": [
     {
       "id": "john_hero",
@@ -53,6 +53,153 @@
       "poly_count": 415,
       "poly_count_lod0": 415,
       "poly_count_lod1": 186,
+      "bones": 14,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Shoot",
+        "Reload",
+        "Attack",
+        "Hit",
+        "Death",
+        "Special"
+      ]
+    },
+    {
+      "id": "ninja_hero",
+      "category": "characters",
+      "lod0": "assets/characters/ninja_hero_lod0.glb",
+      "lod1": "assets/characters/ninja_hero_lod1.glb",
+      "poly_count": 392,
+      "poly_count_lod0": 392,
+      "poly_count_lod1": 176,
+      "bones": 14,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Shoot",
+        "Reload",
+        "Attack",
+        "Hit",
+        "Death",
+        "Special"
+      ]
+    },
+    {
+      "id": "knight_hero",
+      "category": "characters",
+      "lod0": "assets/characters/knight_hero_lod0.glb",
+      "lod1": "assets/characters/knight_hero_lod1.glb",
+      "poly_count": 1104,
+      "poly_count_lod0": 1104,
+      "poly_count_lod1": 496,
+      "bones": 14,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Shoot",
+        "Reload",
+        "Attack",
+        "Hit",
+        "Death",
+        "Special"
+      ]
+    },
+    {
+      "id": "santa_hero",
+      "category": "characters",
+      "lod0": "assets/characters/santa_hero_lod0.glb",
+      "lod1": "assets/characters/santa_hero_lod1.glb",
+      "poly_count": 494,
+      "poly_count_lod0": 494,
+      "poly_count_lod1": 222,
+      "bones": 14,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Shoot",
+        "Reload",
+        "Attack",
+        "Hit",
+        "Death",
+        "Special"
+      ]
+    },
+    {
+      "id": "gangster_hero",
+      "category": "characters",
+      "lod0": "assets/characters/gangster_hero_lod0.glb",
+      "lod1": "assets/characters/gangster_hero_lod1.glb",
+      "poly_count": 724,
+      "poly_count_lod0": 724,
+      "poly_count_lod1": 325,
+      "bones": 14,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Shoot",
+        "Reload",
+        "Attack",
+        "Hit",
+        "Death",
+        "Special"
+      ]
+    },
+    {
+      "id": "zombie_hero",
+      "category": "characters",
+      "lod0": "assets/characters/zombie_hero_lod0.glb",
+      "lod1": "assets/characters/zombie_hero_lod1.glb",
+      "poly_count": 712,
+      "poly_count_lod0": 712,
+      "poly_count_lod1": 319,
+      "bones": 14,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Shoot",
+        "Reload",
+        "Attack",
+        "Hit",
+        "Death",
+        "Special"
+      ]
+    },
+    {
+      "id": "scarecrow_hero",
+      "category": "characters",
+      "lod0": "assets/characters/scarecrow_hero_lod0.glb",
+      "lod1": "assets/characters/scarecrow_hero_lod1.glb",
+      "poly_count": 3320,
+      "poly_count_lod0": 3320,
+      "poly_count_lod1": 1494,
+      "bones": 14,
+      "animations": [
+        "Idle",
+        "Walk",
+        "Run",
+        "Shoot",
+        "Reload",
+        "Attack",
+        "Hit",
+        "Death",
+        "Special"
+      ]
+    },
+    {
+      "id": "penguin_hero",
+      "category": "characters",
+      "lod0": "assets/characters/penguin_hero_lod0.glb",
+      "lod1": "assets/characters/penguin_hero_lod1.glb",
+      "poly_count": 267,
+      "poly_count_lod0": 267,
+      "poly_count_lod1": 120,
       "bones": 14,
       "animations": [
         "Idle",

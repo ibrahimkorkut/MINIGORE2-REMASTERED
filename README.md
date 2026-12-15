@@ -14,6 +14,9 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 
 ## Key Features
 
+- **10 Playable Heroes with Unique Passives & `[F]` Signature Skills (`V1.4`)**:
+  - Expanded the hero roster to **10 rigged Minigore 2 archetypes** (*John Gore*, *Shadow Ninja*, *Battle Santa*, *Jenny Hunter*, *Ranger Warden*, *Gangster Gore*, *Sir Paladin*, *Zombie Gore*, *Hex Scarecrow*, *Emperor Penguin*) with `5×2` 3D portrait selection, 3 free starters + 7 gold-unlockable heroes.
+  - Each hero brings a distinct **Passive Trait** (armor regen, lifesteal on kill, `-35%` dash CD, `+35%` gold, dread aura, frostbite chill) and a colored **`[F]` Signature Active Skill** with HUD cooldown bar and custom burst VFX.
 - **Minigore Perimeter Fences & Continuing Clay Horizons (`V1.3`)**:
   - Continuous tapered double-rail wooden perimeter fences flush with `Rapier3D` arena boundaries and post-move dash safety clamps across all 7 biomes.
   - Expanded `160m × 160m` sculpted terrain and 360-degree exterior diorama forests, bushes, boulders, and hills continuing seamlessly past every fence into fog.
@@ -35,7 +38,7 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
   - Dynamic squad HP bars, teammate tactical radar markers, and wave scaling (`1.0 + 0.45 * (players - 1)`).
 - **Modern Forward PBR Vulkan Renderer**:
   - Cook-Torrance GGX shading, 2-cascade `2048×2048` PCF shadows, GPU skinning (`64` joints), GPU instancing, frustum culling, LOD0/LOD1 switching, 8 dynamic point lights, HDR bloom, ACES tonemapping, and rain/fog atmosphere effects.
-- **3 Playable Heroes**: *John Gore*, *Jenny Hunter*, and *Ranger Warden* with unique base HP, movement speed, damage multipliers, and crit chances.
+- **10 Playable Heroes**: *John Gore*, *Shadow Ninja*, *Battle Santa*, *Jenny Hunter*, *Ranger Warden*, *Gangster Gore*, *Sir Paladin*, *Zombie Gore*, *Hex Scarecrow*, and *Emperor Penguin* — each with unique HP/speed/damage/crit/armor stats, passive traits, and `[F]` active abilities.
 - **6 Upgradeable Weapons (Lv. 1–5)**: *Dual Pistol*, *Pump Shotgun*, *Assault Rifle*, *Vulcan Minigun*, *Grenade Launcher*, and *Ripper Chainsaw* (plus permanent hero passives in the Armory Shop).
 - **16+ Enemy Archetypes & 4 Giant Bosses**: Zombie hordes + iconic *Pork Guard*, *Pork Druid*, *Chef Minion*, *Furry Imp*, *Grim Reaper*, *Moose*, *Penguin*, *Bunny Beast*, and bosses (*Lumberjack Titan*, *Necromancer Lord*, *Frankenstein*, *Winter General*).
 - **3D Tactile Arcade UI**: Embedded Blender 5.2 hero/weapon/passive portraits and live Vulkan stage map thumbnails across every selection and upgrade screen, Clover Rage (`3 Clovers`), explosive barrel chains, spatial 3D audio, tactical radar minimap, and `F3` performance profiler.
@@ -43,6 +46,15 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 ---
 
 ## Screenshots
+
+### V1.4 10-Hero Roster & `[F]` Signature Skills
+| 5×2 Hero Select & Trait Inspector | Shadow Ninja — `[F] Shadow Slash` (Dark Forest RTX) |
+|---|---|
+| ![10-Hero Select V1.4](documentation/v14_hero_select.png) | ![Shadow Ninja Ability V1.4](documentation/v14_ninja_ability.png) |
+
+| Emperor Penguin — `[F] Glacial Burst` (Snow RTX) |
+|---|
+| ![Emperor Penguin Ability V1.4](documentation/v14_penguin_ability.png) |
 
 ### V1.3 Perimeter Fences & Extended Clay Horizons
 | Whispering Forest — Tapered Fence & Outer Pines | Dark Forest — Fenced Puddle Reflections & Mist |
@@ -96,6 +108,7 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 | `Left Click` / Right Trigger | Fire Active Weapon |
 | `R` | Reload |
 | `Shift` / `Space` | Combat Dash (brief i-frames) |
+| `F` | Hero Signature Active Skill |
 | `Q` / `Space` | Activate 10s **Clover Rage** (at 3/3 Clovers) |
 | Hold `E` (2.5s) | Revive Downed Co-op Teammate |
 | `1`–`3` (on Level Up) | Pick Roguelike Upgrade / Evolution Card |

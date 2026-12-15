@@ -42,6 +42,8 @@ pub struct Projectile {
     pub ttl: f32,
     pub color: [f32; 3],
     pub gravity: f32,
+    pub chill_duration: f32,
+    pub chill_slow_mult: f32,
     pub alive: bool,
 }
 
@@ -590,6 +592,9 @@ pub fn step_projectiles_coop(
                                 proj.is_crit,
                                 false,
                             );
+                            if proj.chill_duration > 0.0 && !killed {
+                                z.apply_slow(proj.chill_duration, proj.chill_slow_mult);
+                            }
                             out.audio.push(AudioTrigger::ZombieHit(z.pos));
                             out.vfx.push(VfxEvent::BloodBurst {
                                 pos: Vec3::new(z.pos.x, 1.0, z.pos.z),
@@ -644,6 +649,9 @@ pub fn step_projectiles_coop(
                         } else {
                             let (_, killed, enrage) =
                                 b.apply_damage(proj.damage, dir, proj.knockback);
+                            if proj.chill_duration > 0.0 && !killed {
+                                b.apply_slow(proj.chill_duration, proj.chill_slow_mult);
+                            }
                             out.vfx.push(VfxEvent::HitSpark {
                                 pos: Vec3::new(proj.pos.x, 1.1, proj.pos.z),
                             });
@@ -731,6 +739,8 @@ pub fn step_projectiles_coop(
                 ttl: 0.55,
                 color: [1.0, 0.38, 0.12],
                 gravity: 14.5,
+                chill_duration: 0.0,
+                chill_slow_mult: 1.0,
                 alive: true,
             });
         }
@@ -783,6 +793,8 @@ mod tests {
             ttl: 1.0,
             color: [1.0, 1.0, 0.5],
             gravity: 0.0,
+            chill_duration: 0.0,
+            chill_slow_mult: 1.0,
             alive: true,
         }];
 

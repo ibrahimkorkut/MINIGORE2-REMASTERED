@@ -154,6 +154,9 @@ impl VfxSystem {
                 VfxEvent::HitSpark { pos } => {
                     self.spawn_hit_spark(pos);
                 }
+                VfxEvent::HeroAbility { pos, radius, color } => {
+                    self.spawn_hero_ability_burst(pos, radius, color);
+                }
             }
         }
     }
@@ -473,6 +476,51 @@ impl VfxSystem {
                 },
             );
         }
+    }
+
+    fn spawn_hero_ability_burst(&mut self, pos: Vec3, radius: f32, color: [f32; 3]) {
+        let count = 28u32;
+        let ring_r = radius.clamp(2.5, 9.0);
+        for i in 0..count {
+            let angle = (i as f32) * std::f32::consts::TAU / (count as f32);
+            let dir = Vec3::new(angle.cos(), 0.0, angle.sin());
+            let radial_speed = ring_r * 2.15;
+            let vel = Vec3::new(dir.x * radial_speed, self.rng.gen_range(1.2..4.2), dir.z * radial_speed);
+            let ttl = self.rng.gen_range(0.32..0.52);
+            Self::push_particle_vec(
+                &mut self.particles,
+                Particle {
+                    kind: ParticleKind::HitSpark,
+                    mesh_id: MESH_VFX_CUBE,
+                    pos: pos + Vec3::Y * 0.65 + dir * 0.45,
+                    vel,
+                    gravity: -6.5,
+                    drag: 2.6,
+                    yaw: angle,
+                    pitch: 0.35,
+                    scale_start: Vec3::splat(0.32),
+                    scale_end: Vec3::splat(0.04),
+                    color: [color[0], color[1], color[2], 1.0],
+                    hit_flash: 2.6,
+                    age: 0.0,
+                    ttl,
+                },
+            );
+        }
+        self.push_decal(
+            Vec3::new(pos.x, 0.029, pos.z),
+            (ring_r * 0.45).clamp(0.9, 2.8),
+            [color[0] * 0.75, color[1] * 0.75, color[2] * 0.75, 0.85],
+            3.5,
+        );
+        self.push_light(TransientLight {
+            pos: pos + Vec3::Y * 1.1,
+            range: ring_r * 1.9,
+            color,
+            intensity: 14.0,
+            age: 0.0,
+            ttl: 0.42,
+        });
     }
 
     /// Advances particles, decals, transient lights, and biome weather motes around `player_pos`.

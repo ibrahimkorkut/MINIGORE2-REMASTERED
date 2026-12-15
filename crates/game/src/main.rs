@@ -41,6 +41,7 @@ fn main() -> anyhow::Result<()> {
                 let mut smoke_hero: Option<CharacterId> = None;
                 let mut smoke_preset: Option<GraphicsPreset> = None;
                 let mut smoke_near_fence = false;
+                let mut smoke_trigger_ability = false;
                 let mut i = 2;
                 while i < args.len() {
                     match args[i].as_str() {
@@ -126,6 +127,13 @@ fn main() -> anyhow::Result<()> {
                                     "john" => CharacterId::JohnHero,
                                     "jenny" => CharacterId::JennyHunter,
                                     "warden" => CharacterId::RangerWarden,
+                                    "ninja" => CharacterId::NinjaShadow,
+                                    "knight" => CharacterId::KnightPaladin,
+                                    "santa" => CharacterId::SantaClaus,
+                                    "gangster" => CharacterId::GangsterGore,
+                                    "zombie" => CharacterId::ZombieGore,
+                                    "scarecrow" => CharacterId::ScarecrowHex,
+                                    "penguin" => CharacterId::EmperorPenguin,
                                     other => bail!("Unknown --hero value: {other}"),
                                 });
                             }
@@ -148,6 +156,10 @@ fn main() -> anyhow::Result<()> {
                             smoke_near_fence = true;
                             i += 1;
                         }
+                        "--smoke-trigger-ability" => {
+                            smoke_trigger_ability = true;
+                            i += 1;
+                        }
                         _ => i += 1,
                     }
                 }
@@ -159,6 +171,7 @@ fn main() -> anyhow::Result<()> {
                     smoke_hero,
                     smoke_preset,
                     smoke_near_fence,
+                    smoke_trigger_ability,
                     screenshot_path,
                 );
             }
@@ -172,7 +185,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    run_windowed_game(None, false, None, None, None, None, false, None)
+    run_windowed_game(None, false, None, None, None, None, false, false, None)
 }
 
 fn print_usage() {
@@ -181,7 +194,7 @@ fn print_usage() {
     println!("  minigore2_remastered                    Launch full playable game");
     println!("  minigore2_remastered --validate-assets  Validate all GLBs, LODs, clips, textures, WAVs");
     println!("  minigore2_remastered --benchmark-swarm N  Run 300-tick N-zombie simulation benchmark");
-    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--biome NAME] [--hero NAME] [--graphics-preset NAME] [--smoke-near-fence] [--screenshot PATH]  Render N live wgpu frames and exit");
+    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--biome NAME] [--hero NAME] [--graphics-preset NAME] [--smoke-near-fence] [--smoke-trigger-ability] [--screenshot PATH]  Render N live wgpu frames and exit");
 }
 
 fn run_windowed_game(
@@ -192,6 +205,7 @@ fn run_windowed_game(
     smoke_hero: Option<CharacterId>,
     smoke_preset: Option<GraphicsPreset>,
     smoke_near_fence: bool,
+    smoke_trigger_ability: bool,
     screenshot_path: Option<std::path::PathBuf>,
 ) -> anyhow::Result<()> {
     let mut config = EngineConfig::load_or_default(CONFIG_PATH).sanitized();
@@ -210,7 +224,8 @@ fn run_windowed_game(
         screenshot_path,
     )
     .with_smoke_hero(smoke_hero)
-    .with_smoke_near_fence(smoke_near_fence);
+    .with_smoke_near_fence(smoke_near_fence)
+    .with_smoke_trigger_ability(smoke_trigger_ability);
     run_app(app, config, runner_cfg)
 }
 
@@ -302,18 +317,20 @@ fn validate_all_assets() -> anyhow::Result<()> {
         }
     }
 
+    let expected_lod0 = manifest.models.len().max(58);
+    let expected_lod1 = manifest.models.iter().filter(|m| m.lod1.is_some()).count().max(30);
     println!("=== ASSET VALIDATION SUMMARY ===");
     println!("Models (LOD0):   {lod0_count}/{} loaded", manifest.models.len());
-    println!("Models (LOD1):   {lod1_count}/23 loaded");
+    println!("Models (LOD1):   {lod1_count}/{expected_lod1} loaded");
     println!("Animation clips: {clip_count} verified");
     println!("Textures (.png): {tex_loaded}/{} loaded", tex_files.len());
     println!("Audio (.wav):    {audio_loaded}/{} loaded", ALL_AUDIO_IDS.len());
 
-    if lod0_count != 51 {
-        missing.push(format!("expected 51 LOD0 models, got {lod0_count}"));
+    if lod0_count != expected_lod0 {
+        missing.push(format!("expected {expected_lod0} LOD0 models, got {lod0_count}"));
     }
-    if lod1_count != 23 {
-        missing.push(format!("expected 23 LOD1 models, got {lod1_count}"));
+    if lod1_count != expected_lod1 {
+        missing.push(format!("expected {expected_lod1} LOD1 models, got {lod1_count}"));
     }
     if tex_loaded < 33 {
         missing.push(format!("expected at least 33 PNG textures, got {tex_loaded}"));
@@ -329,7 +346,7 @@ fn validate_all_assets() -> anyhow::Result<()> {
         bail!("Asset validation failed with {} issue(s)", missing.len());
     }
 
-    println!("VALIDATION_PASSED: All 51 models, 23 LOD1 variants, animations, {tex_loaded} textures, and 19 WAVs loaded cleanly.");
+    println!("VALIDATION_PASSED: All {lod0_count} models, {lod1_count} LOD1 variants, animations, {tex_loaded} textures, and 19 WAVs loaded cleanly.");
     Ok(())
 }
 

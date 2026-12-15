@@ -74,6 +74,8 @@ pub struct BossEntity {
     pub leap_origin: Vec3,
     pub leap_target: Vec3,
     pub cycle_index: u32,
+    pub slow_timer: f32,
+    pub slow_mult: f32,
 }
 
 impl BossEntity {
@@ -99,7 +101,21 @@ impl BossEntity {
             leap_origin: Vec3::ZERO,
             leap_target: Vec3::ZERO,
             cycle_index: 0,
+            slow_timer: 0.0,
+            slow_mult: 1.0,
         }
+    }
+
+    #[inline]
+    pub fn apply_slow(&mut self, duration: f32, speed_mult: f32) {
+        if duration <= 0.0 {
+            return;
+        }
+        let clamped_mult = speed_mult.clamp(0.35, 1.0);
+        if self.slow_timer <= 0.0 || clamped_mult < self.slow_mult {
+            self.slow_mult = clamped_mult;
+        }
+        self.slow_timer = self.slow_timer.max(duration);
     }
 
     #[inline]
@@ -167,6 +183,12 @@ impl BossEntity {
         let mut out = BossStepOutput::default();
         self.anim_time += dt;
         self.hit_flash = (self.hit_flash - dt).max(0.0);
+        if self.slow_timer > 0.0 {
+            self.slow_timer = (self.slow_timer - dt).max(0.0);
+            if self.slow_timer <= 0.0 {
+                self.slow_mult = 1.0;
+            }
+        }
 
         if !self.is_alive() {
             self.anim_clip = "Death";
@@ -188,7 +210,12 @@ impl BossEntity {
         };
         self.yaw = dir.x.atan2(dir.z);
 
-        let rage_speed = if self.enraged { 1.35 } else { 1.0 };
+        let slow_factor = if self.slow_timer > 0.0 {
+            self.slow_mult.clamp(0.35, 1.0)
+        } else {
+            1.0
+        };
+        let rage_speed = (if self.enraged { 1.35 } else { 1.0 }) * slow_factor;
         let rage_cd = if self.enraged { 0.68 } else { 1.0 };
         let max_x = (arena_half_extents.x - 1.5).max(5.0);
         let max_z = (arena_half_extents.y - 1.5).max(5.0);

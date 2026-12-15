@@ -321,6 +321,13 @@ def main():
         ("assets/characters/john_hero_lod0.glb", "hero_john.png"),
         ("assets/characters/jenny_hunter_lod0.glb", "hero_jenny.png"),
         ("assets/characters/ranger_warden_lod0.glb", "hero_warden.png"),
+        ("assets/characters/ninja_hero_lod0.glb", "hero_ninja.png"),
+        ("assets/characters/knight_hero_lod0.glb", "hero_knight.png"),
+        ("assets/characters/santa_hero_lod0.glb", "hero_santa.png"),
+        ("assets/characters/gangster_hero_lod0.glb", "hero_gangster.png"),
+        ("assets/characters/zombie_hero_lod0.glb", "hero_zombie.png"),
+        ("assets/characters/scarecrow_hero_lod0.glb", "hero_scarecrow.png"),
+        ("assets/characters/penguin_hero_lod0.glb", "hero_penguin.png"),
     ]
     for rel, out in heroes:
         render_hero(rel, out)

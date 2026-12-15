@@ -4,7 +4,7 @@ use crate::bosses::BossEntity;
 use crate::challenges::RunChallengeTracker;
 use crate::combat::{
     resolve_explosion_chain_coop, resolve_melee_cleave, step_projectiles_coop, BarrelEntity,
-    CombatStepOutput, ComboTracker, Projectile, ProjectileKind, ProjectileOwner,
+    CombatStepOutput, ComboTracker, KillRecord, Projectile, ProjectileKind, ProjectileOwner,
 };
 use crate::enemies::{
     step_zombie_swarm_multi, SwarmScratch, WaveDirector, ZombieAiState, ZombieEntity,
@@ -369,6 +369,7 @@ impl GameSimulation {
             || input.is_key_just_pressed(KeyCode::Space);
         let rage_pressed = input.is_key_just_pressed(KeyCode::KeyQ)
             || input.is_key_just_pressed(KeyCode::Space);
+        let ability_pressed = input.is_key_just_pressed(KeyCode::KeyF);
 
         let weapon_switch = if input.is_key_just_pressed(KeyCode::Digit1) {
             Some(0)
@@ -393,19 +394,19 @@ impl GameSimulation {
             self.scroll_weapon(1);
         }
 
-        self.step_from_input_with_latched(
+        self.step_from_input_with_latched_ability(
             dt,
             input,
             aim_world,
             reload_pressed,
             dash_pressed,
             rage_pressed,
+            ability_pressed,
             weapon_switch,
         );
     }
 
-    /// Fixed-timestep input adapter using pre-latched edge triggers so high-FPS render
-    /// frames never drop `R`, `Shift`, `Q`/`Space`, or `1-6` key presses between ticks.
+    /// Fixed-timestep input adapter without ability parameter (kept for backward compatibility).
     #[allow(clippy::too_many_arguments)]
     pub fn step_from_input_with_latched(
         &mut self,
@@ -417,6 +418,31 @@ impl GameSimulation {
         rage_pressed: bool,
         weapon_switch: Option<usize>,
     ) {
+        self.step_from_input_with_latched_ability(
+            dt,
+            input,
+            aim_world,
+            reload_pressed,
+            dash_pressed,
+            rage_pressed,
+            false,
+            weapon_switch,
+        );
+    }
+
+    /// Fixed-timestep input adapter including latched `[F]` Hero Signature Skill trigger.
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_from_input_with_latched_ability(
+        &mut self,
+        dt: f32,
+        input: &InputState,
+        aim_world: Vec3,
+        reload_pressed: bool,
+        dash_pressed: bool,
+        rage_pressed: bool,
+        ability_pressed: bool,
+        weapon_switch: Option<usize>,
+    ) {
         let raw_move = input.movement_axis();
         let move_axis = Vec2::new(raw_move.x, -raw_move.y);
 
@@ -426,7 +452,7 @@ impl GameSimulation {
 
         if let Some(stick) = input.gamepad_aim_axis() {
             let stick_target = self.player.position + Vec3::new(stick.x, 0.0, -stick.y) * 8.0;
-            self.step(
+            self.step_with_ability(
                 dt,
                 move_axis,
                 stick_target,
@@ -434,10 +460,11 @@ impl GameSimulation {
                 reload_pressed,
                 dash_pressed,
                 rage_pressed,
+                ability_pressed,
                 weapon_switch,
             );
         } else {
-            self.step(
+            self.step_with_ability(
                 dt,
                 move_axis,
                 aim_world,
@@ -445,12 +472,13 @@ impl GameSimulation {
                 reload_pressed,
                 dash_pressed,
                 rage_pressed,
+                ability_pressed,
                 weapon_switch,
             );
         }
     }
 
-    /// Advances the entire gameplay simulation by `dt` seconds.
+    /// Advances the entire gameplay simulation by `dt` seconds (delegating with `ability_pressed = false`).
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
@@ -461,6 +489,33 @@ impl GameSimulation {
         reload_pressed: bool,
         dash_pressed: bool,
         rage_pressed: bool,
+        weapon_switch: Option<usize>,
+    ) {
+        self.step_with_ability(
+            dt,
+            move_axis,
+            aim_world,
+            fire_held,
+            reload_pressed,
+            dash_pressed,
+            rage_pressed,
+            false,
+            weapon_switch,
+        );
+    }
+
+    /// Advances the entire gameplay simulation by `dt` seconds with optional `[F]` active skill trigger.
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_with_ability(
+        &mut self,
+        dt: f32,
+        move_axis: Vec2,
+        aim_world: Vec3,
+        fire_held: bool,
+        reload_pressed: bool,
+        dash_pressed: bool,
+        rage_pressed: bool,
+        ability_pressed: bool,
         weapon_switch: Option<usize>,
     ) {
         let dt = dt.clamp(0.0, 0.1);
@@ -517,7 +572,11 @@ impl GameSimulation {
                 self.pending_audio.push(AudioTrigger::UiClick);
             }
         }
-        if reload_pressed && self.weapons.start_reload_with_mult(self.run_build.reload_time_mult()) {
+        if reload_pressed
+            && self
+                .weapons
+                .start_reload_with_mult(self.run_build.reload_time_mult() / self.player.character.reload_speed_mult())
+        {
             self.pending_audio.push(AudioTrigger::Reload);
         }
 
@@ -553,8 +612,21 @@ impl GameSimulation {
             self.screen_shake_trauma = (self.screen_shake_trauma + 0.4).min(1.0);
         }
 
+        // ScarecrowHex passive Dread Aura: chills enemies within 5m.
+        if self.player.character == CharacterId::ScarecrowHex && self.player.is_standing() {
+            let p_xz = Vec2::new(self.player.position.x, self.player.position.z);
+            for z in &mut self.zombies {
+                if z.is_alive() && Vec2::new(z.pos.x, z.pos.z).distance_squared(p_xz) <= 25.0 {
+                    z.apply_slow(0.35, 0.75);
+                }
+            }
+        }
+
         // Update connected remote co-op peers' movement, weapons, and firing.
         let mut combat_out = CombatStepOutput::default();
+        if ability_pressed {
+            self.activate_hero_ability(&mut combat_out);
+        }
         if fire_held && self.player.is_standing() {
             Self::fire_actor_weapon(
                 &mut self.player,
@@ -728,6 +800,8 @@ impl GameSimulation {
                 ttl: 2.2,
                 color: [0.4, 1.0, 0.2],
                 gravity: 0.0,
+                chill_duration: 0.0,
+                chill_slow_mult: 1.0,
                 alive: true,
             });
         }
@@ -847,6 +921,8 @@ impl GameSimulation {
                 ttl: 2.8,
                 color: [0.35, 1.0, 0.28],
                 gravity: 0.0,
+                chill_duration: 0.0,
+                chill_slow_mult: 1.0,
                 alive: true,
             });
         }
@@ -867,6 +943,10 @@ impl GameSimulation {
 
             if let Some(zi) = kill.zombie_index {
                 let kind = self.zombies[zi].kind;
+                let steal = self.player.character.lifesteal_on_kill();
+                if steal > 0.0 {
+                    self.player.heal(steal);
+                }
                 self.mission.current_kills += 1;
                 self.progression.total_kills += 1;
                 self.challenge_tracker.run_kills += 1;
@@ -935,7 +1015,9 @@ impl GameSimulation {
 
         // Loot magnetic pull & pickup effects across all standing players.
         let loot_out = {
-            let magnet = self.progression.effective_magnet_radius() * self.run_build.pickup_radius_mult();
+            let magnet = self.progression.effective_magnet_radius()
+                * self.run_build.pickup_radius_mult()
+                * self.player.character.magnet_mult();
             let mut collectors: Vec<(&mut PlayerState, &mut WeaponInventory)> = Vec::with_capacity(4);
             collectors.push((&mut self.player, &mut self.weapons));
             for peer in &mut self.coop_peers {
@@ -948,9 +1030,12 @@ impl GameSimulation {
         self.pending_audio.extend(loot_out.audio);
         self.challenge_tracker.pickups_collected += loot_out.pickups_collected;
         if loot_out.gold_gained > 0 {
-            self.run_build.run_gold += loot_out.gold_gained;
-            self.mission.gold_earned += loot_out.gold_gained;
-            self.progression.gold += loot_out.gold_gained;
+            let bonus_gold = ((loot_out.gold_gained as f32) * self.player.character.gold_mult())
+                .round()
+                .max(1.0) as u32;
+            self.run_build.run_gold += bonus_gold;
+            self.mission.gold_earned += bonus_gold;
+            self.progression.gold += bonus_gold;
         }
         if loot_out.xp_gained > 0 {
             let gained_lvls = self.run_build.add_xp(loot_out.xp_gained);
@@ -1357,7 +1442,8 @@ impl GameSimulation {
         pending_vfx: &mut Vec<VfxEvent>,
         screen_shake_trauma: &mut f32,
     ) {
-        let reload_mult = run_build.map_or(1.0, |b| b.reload_time_mult());
+        let reload_mult = run_build.map_or(1.0, |b| b.reload_time_mult())
+            / actor.character.reload_speed_mult();
         let need_auto_reload = {
             let slot = weapons.active_slot();
             !slot.effective_stats().is_melee && !slot.is_reloading() && slot.mag_ammo == 0
@@ -1376,7 +1462,8 @@ impl GameSimulation {
         };
         let dmg_mult = actor.damage_multiplier() * run_build.map_or(1.0, |b| b.damage_mult());
         let rate_mult = actor.fire_rate_multiplier() * run_build.map_or(1.0, |b| b.attack_speed_mult());
-        let proj_spd_mult = run_build.map_or(1.0, |b| b.projectile_speed_mult());
+        let proj_spd_mult = run_build.map_or(1.0, |b| b.projectile_speed_mult())
+            * actor.character.projectile_speed_mult();
         let bonus_pellets = run_build.map_or(0, |b| b.bonus_projectiles());
         let crit = actor.character.crit_bonus() + run_build.map_or(0.0, |b| b.bonus_crit_chance());
         let run_rank = run_build.map_or(1, |b| b.weapon_run_level(active_id));
@@ -1397,6 +1484,18 @@ impl GameSimulation {
             pending_audio.push(fire_res.audio);
             pending_vfx.extend(fire_res.vfx);
             *screen_shake_trauma = (*screen_shake_trauma + fire_res.trauma).min(1.0);
+
+            if actor.has_infinite_ammo_buff() && !is_melee {
+                let slot = weapons.active_slot_mut();
+                slot.mag_ammo = (slot.mag_ammo + 1).min(slot.max_mag);
+            }
+
+            let chill_duration = if actor.character == CharacterId::EmperorPenguin {
+                2.0
+            } else {
+                0.0
+            };
+            let expl_mult = actor.character.explosion_radius_mult();
 
             for shot in fire_res.shots {
                 let id = *next_entity_id;
@@ -1423,12 +1522,14 @@ impl GameSimulation {
                     knockback: shot.knockback,
                     is_crit: shot.is_crit,
                     is_explosive: shot.is_grenade,
-                    explosion_radius: shot.explosion_radius,
+                    explosion_radius: shot.explosion_radius * expl_mult,
                     pierce_remaining: shot.pierce_remaining,
                     cluster_bomblets: shot.cluster_bomblets,
                     ttl,
                     color: shot.color,
                     gravity: if shot.is_grenade { 14.5 } else { 0.0 },
+                    chill_duration,
+                    chill_slow_mult: 0.70,
                     alive: true,
                 });
             }
@@ -1439,6 +1540,222 @@ impl GameSimulation {
                 resolve_melee_cleave(&cleave, zombies, bosses, barrels, actor, combat_out);
             }
         }
+    }
+
+    /// Triggers the selected hero's `[F]` Signature Active Skill when off cooldown.
+    pub fn activate_hero_ability(&mut self, combat_out: &mut CombatStepOutput) -> bool {
+        if !self.player.is_standing() || self.player.ability_cooldown > 0.0 {
+            return false;
+        }
+        let ch = self.player.character;
+        let p_pos = self.player.position;
+        let dmg_mult = self.player.damage_multiplier() * self.run_build.damage_mult();
+        let color = ch.ability_color();
+
+        self.player.ability_cooldown = ch.ability_cooldown();
+        self.player.anim_clip = "Special";
+        self.player.anim_time = 0.0;
+        self.screen_shake_trauma = (self.screen_shake_trauma + 0.35).min(1.0);
+
+        let aoe_damage = |sim_zombies: &mut [ZombieEntity],
+                          sim_bosses: &mut [BossEntity],
+                          origin: Vec3,
+                          radius: f32,
+                          dmg: f32,
+                          kb: f32,
+                          crit: bool,
+                          slow: Option<(f32, f32)>,
+                          out: &mut CombatStepOutput|
+         -> f32 {
+            let mut total_dealt = 0.0;
+            let o_xz = Vec2::new(origin.x, origin.z);
+            for (zi, z) in sim_zombies.iter_mut().enumerate() {
+                if !z.is_alive() {
+                    continue;
+                }
+                let hit_r = radius + z.radius;
+                if Vec2::new(z.pos.x, z.pos.z).distance_squared(o_xz) <= hit_r * hit_r {
+                    let kb_dir = (z.pos - origin).normalize_or_zero();
+                    let (dealt, killed) = z.apply_damage(dmg, kb_dir, kb, crit, false);
+                    total_dealt += dealt;
+                    if let Some((dur, mult)) = slow {
+                        if !killed {
+                            z.apply_slow(dur, mult);
+                        }
+                    }
+                    out.vfx.push(VfxEvent::BloodBurst {
+                        pos: z.pos + Vec3::Y * 0.85,
+                        count: if killed { 12 } else { 5 },
+                        scale: z.kind.scale(),
+                    });
+                    if killed {
+                        out.audio.push(AudioTrigger::ZombieDeath(z.pos));
+                        out.vfx.push(VfxEvent::BloodDecal {
+                            pos: z.pos,
+                            scale: z.kind.scale(),
+                        });
+                        out.kills.push(KillRecord {
+                            pos: z.pos,
+                            zombie_index: Some(zi),
+                            boss_index: None,
+                        });
+                    }
+                }
+            }
+            for (bi, b) in sim_bosses.iter_mut().enumerate() {
+                if !b.is_alive() {
+                    continue;
+                }
+                let hit_r = radius + b.radius;
+                if Vec2::new(b.pos.x, b.pos.z).distance_squared(o_xz) <= hit_r * hit_r {
+                    let kb_dir = (b.pos - origin).normalize_or_zero();
+                    let (dealt, killed, enrage) = b.apply_damage(dmg * 0.85, kb_dir, kb);
+                    total_dealt += dealt;
+                    if let Some((dur, mult)) = slow {
+                        if !killed {
+                            b.apply_slow(dur, mult);
+                        }
+                    }
+                    if enrage {
+                        out.audio.push(AudioTrigger::BossRoar(b.pos));
+                    }
+                    if killed {
+                        out.audio.push(AudioTrigger::BossRoar(b.pos));
+                        out.kills.push(KillRecord {
+                            pos: b.pos,
+                            zombie_index: None,
+                            boss_index: Some(bi),
+                        });
+                    }
+                }
+            }
+            total_dealt
+        };
+
+        let burst_radius = match ch {
+            CharacterId::JohnHero => {
+                self.player.ability_active_timer = 4.5;
+                let slot = self.weapons.active_slot_mut();
+                slot.mag_ammo = slot.max_mag;
+                self.pending_audio.push(AudioTrigger::RageActivate);
+                4.0
+            }
+            CharacterId::JennyHunter => {
+                let aim = self.player.aim_direction();
+                let base_yaw = aim.x.atan2(aim.z);
+                let muzzle = p_pos + Vec3::Y * 1.0;
+                for k in -4_i32..=4_i32 {
+                    let ang = base_yaw + (k as f32) * 0.21;
+                    let dir = Vec3::new(ang.sin(), 0.0, ang.cos());
+                    let id = self.alloc_id();
+                    self.projectiles.push(Projectile {
+                        id,
+                        owner: ProjectileOwner::Player,
+                        kind: ProjectileKind::Bullet,
+                        pos: muzzle + dir * 0.55,
+                        prev_pos: muzzle,
+                        vel: dir * 32.0,
+                        radius: 0.18,
+                        damage: 42.0 * dmg_mult,
+                        knockback: 4.5,
+                        is_crit: true,
+                        is_explosive: false,
+                        explosion_radius: 0.0,
+                        pierce_remaining: 2,
+                        cluster_bomblets: 0,
+                        ttl: 0.85,
+                        color,
+                        gravity: 0.0,
+                        chill_duration: 0.0,
+                        chill_slow_mult: 1.0,
+                        alive: true,
+                    });
+                }
+                self.pending_audio.push(AudioTrigger::WeaponFire(WeaponId::Shotgun));
+                4.5
+            }
+            CharacterId::RangerWarden => {
+                self.player.max_armor = self.player.max_armor.max(45.0);
+                self.player.armor = (self.player.armor + 45.0).min(self.player.max_armor);
+                aoe_damage(&mut self.zombies, &mut self.bosses, p_pos, 6.5, 35.0 * dmg_mult, 9.5, false, None, combat_out);
+                self.pending_audio.push(AudioTrigger::Explosion(p_pos));
+                6.5
+            }
+            CharacterId::NinjaShadow => {
+                self.player.invuln_timer = self.player.invuln_timer.max(0.75);
+                aoe_damage(&mut self.zombies, &mut self.bosses, p_pos, 5.5, 95.0 * dmg_mult, 6.5, true, None, combat_out);
+                self.pending_audio.push(AudioTrigger::RageActivate);
+                5.5
+            }
+            CharacterId::KnightPaladin => {
+                self.player.heal(20.0);
+                aoe_damage(&mut self.zombies, &mut self.bosses, p_pos, 7.5, 65.0 * dmg_mult, 11.5, false, Some((1.5, 0.5)), combat_out);
+                self.pending_audio.push(AudioTrigger::Explosion(p_pos));
+                7.5
+            }
+            CharacterId::SantaClaus => {
+                for i in 0..5 {
+                    let ang = (i as f32) * std::f32::consts::TAU / 5.0 + 0.25;
+                    let dir = Vec3::new(ang.cos(), 0.0, ang.sin());
+                    let origin = p_pos + Vec3::Y * 1.1;
+                    let id = self.alloc_id();
+                    self.projectiles.push(Projectile {
+                        id,
+                        owner: ProjectileOwner::Player,
+                        kind: ProjectileKind::Grenade,
+                        pos: origin,
+                        prev_pos: origin,
+                        vel: Vec3::new(dir.x * 9.0, 5.6, dir.z * 9.0),
+                        radius: 0.26,
+                        damage: 95.0 * dmg_mult,
+                        knockback: 8.0,
+                        is_crit: false,
+                        is_explosive: true,
+                        explosion_radius: 3.8 * ch.explosion_radius_mult(),
+                        pierce_remaining: 0,
+                        cluster_bomblets: 0,
+                        ttl: 0.85,
+                        color,
+                        gravity: 14.5,
+                        chill_duration: 0.0,
+                        chill_slow_mult: 1.0,
+                        alive: true,
+                    });
+                }
+                self.pending_audio.push(AudioTrigger::WeaponFire(WeaponId::GrenadeLauncher));
+                5.0
+            }
+            CharacterId::GangsterGore => {
+                self.player.ability_active_timer = 4.0;
+                let slot = self.weapons.active_slot_mut();
+                slot.mag_ammo = slot.max_mag;
+                self.pending_audio.push(AudioTrigger::RageActivate);
+                4.2
+            }
+            CharacterId::ZombieGore => {
+                let dealt = aoe_damage(&mut self.zombies, &mut self.bosses, p_pos, 6.5, 75.0 * dmg_mult, 6.0, false, None, combat_out);
+                self.player.heal((dealt * 0.30).clamp(10.0, 60.0));
+                self.pending_audio.push(AudioTrigger::MedkitPickup);
+                6.5
+            }
+            CharacterId::ScarecrowHex => {
+                aoe_damage(&mut self.zombies, &mut self.bosses, p_pos, 8.0, 45.0 * dmg_mult, 5.0, false, Some((4.0, 0.50)), combat_out);
+                self.pending_audio.push(AudioTrigger::RageActivate);
+                8.0
+            }
+            CharacterId::EmperorPenguin => {
+                aoe_damage(&mut self.zombies, &mut self.bosses, p_pos, 8.5, 60.0 * dmg_mult, 5.5, false, Some((3.5, 0.30)), combat_out);
+                self.pending_audio.push(AudioTrigger::RageActivate);
+                8.5
+            }
+        };
+
+        self.pending_vfx.push(VfxEvent::HeroAbility {
+            pos: p_pos,
+            radius: burst_radius,
+            color,
+        });
+        true
     }
 
     fn resolve_coop_revives(&mut self, dt: f32) {
@@ -1795,6 +2112,8 @@ impl GameSimulation {
                 ttl: 1.0,
                 color: np.color,
                 gravity: 0.0,
+                chill_duration: 0.0,
+                chill_slow_mult: 1.0,
                 alive: true,
             })
             .collect();
@@ -1961,25 +2280,16 @@ fn vfx_to_hint(ev: &VfxEvent) -> Option<NetVfxHint> {
         VfxEvent::HitSpark { pos } => Some(NetVfxHint::HitSpark {
             pos: pos.to_array(),
         }),
-        VfxEvent::BulletTracer { .. } => None,
+        VfxEvent::BulletTracer { .. } | VfxEvent::HeroAbility { .. } => None,
     }
 }
 
 pub fn character_to_idx(ch: CharacterId) -> u8 {
-    match ch {
-        CharacterId::JohnHero => 0,
-        CharacterId::JennyHunter => 1,
-        CharacterId::RangerWarden => 2,
-    }
+    CharacterId::all().iter().position(|&c| c == ch).unwrap_or(0) as u8
 }
 
 pub fn character_from_idx(idx: u8) -> Option<CharacterId> {
-    match idx {
-        0 => Some(CharacterId::JohnHero),
-        1 => Some(CharacterId::JennyHunter),
-        2 => Some(CharacterId::RangerWarden),
-        _ => None,
-    }
+    CharacterId::all().get(idx as usize).copied()
 }
 
 pub fn weapon_from_idx(idx: u8) -> Option<WeaponId> {
@@ -2285,6 +2595,50 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn all_ten_heroes_instantiate_roundtrip_idx_and_activate_abilities() {
+        let prog = ProgressionState::default();
+        assert_eq!(CharacterId::all().len(), 10);
+        assert!(prog.is_character_unlocked(CharacterId::JohnHero));
+        assert!(prog.is_character_unlocked(CharacterId::NinjaShadow));
+        assert!(prog.is_character_unlocked(CharacterId::SantaClaus));
+        assert!(!prog.is_character_unlocked(CharacterId::EmperorPenguin));
+
+        for (expected_idx, ch) in CharacterId::all().into_iter().enumerate() {
+            assert_eq!(character_to_idx(ch) as usize, expected_idx);
+            assert_eq!(character_from_idx(expected_idx as u8), Some(ch));
+
+            let mut sim = GameSimulation::default();
+            sim.start_new_run(BiomeId::Forest, ch, WeaponId::Pistol);
+            sim.zombies.clear();
+            sim.zombies.push(ZombieEntity::new(
+                999,
+                ZombieKind::Heavy,
+                Vec3::new(0.0, 0.0, 3.0),
+                1.0,
+                1.0,
+                1.0,
+            ));
+
+            // Trigger [F] Signature Ability
+            sim.step_with_ability(0.05, Vec2::ZERO, Vec3::new(0.0, 0.0, 5.0), false, false, false, false, true, None);
+            assert!(
+                sim.player().ability_cooldown > 0.0,
+                "{ch:?} should enter cooldown after [F] ability"
+            );
+            assert!(
+                sim.pending_vfx.iter().any(|v| matches!(v, VfxEvent::HeroAbility { .. })),
+                "{ch:?} should emit VfxEvent::HeroAbility"
+            );
+
+            // Second trigger while on cooldown should not reset cooldown
+            let cd_after_first = sim.player().ability_cooldown;
+            let mut dummy_out = CombatStepOutput::default();
+            assert!(!sim.activate_hero_ability(&mut dummy_out));
+            assert!((sim.player().ability_cooldown - cd_after_first).abs() < 1e-4);
         }
     }
 }

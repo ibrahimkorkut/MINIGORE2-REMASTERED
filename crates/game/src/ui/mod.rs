@@ -20,6 +20,13 @@ struct UiThumbnails {
     hero_john: egui::TextureHandle,
     hero_jenny: egui::TextureHandle,
     hero_warden: egui::TextureHandle,
+    hero_ninja: egui::TextureHandle,
+    hero_knight: egui::TextureHandle,
+    hero_santa: egui::TextureHandle,
+    hero_gangster: egui::TextureHandle,
+    hero_zombie: egui::TextureHandle,
+    hero_scarecrow: egui::TextureHandle,
+    hero_penguin: egui::TextureHandle,
     weapon_pistol: egui::TextureHandle,
     weapon_shotgun: egui::TextureHandle,
     weapon_assault_rifle: egui::TextureHandle,
@@ -58,6 +65,13 @@ impl UiThumbnails {
             hero_john: load_thumb(ctx, "thumb_hero_john", include_bytes!("../../../../assets/ui/thumbs/hero_john.png")),
             hero_jenny: load_thumb(ctx, "thumb_hero_jenny", include_bytes!("../../../../assets/ui/thumbs/hero_jenny.png")),
             hero_warden: load_thumb(ctx, "thumb_hero_warden", include_bytes!("../../../../assets/ui/thumbs/hero_warden.png")),
+            hero_ninja: load_thumb(ctx, "thumb_hero_ninja", include_bytes!("../../../../assets/ui/thumbs/hero_ninja.png")),
+            hero_knight: load_thumb(ctx, "thumb_hero_knight", include_bytes!("../../../../assets/ui/thumbs/hero_knight.png")),
+            hero_santa: load_thumb(ctx, "thumb_hero_santa", include_bytes!("../../../../assets/ui/thumbs/hero_santa.png")),
+            hero_gangster: load_thumb(ctx, "thumb_hero_gangster", include_bytes!("../../../../assets/ui/thumbs/hero_gangster.png")),
+            hero_zombie: load_thumb(ctx, "thumb_hero_zombie", include_bytes!("../../../../assets/ui/thumbs/hero_zombie.png")),
+            hero_scarecrow: load_thumb(ctx, "thumb_hero_scarecrow", include_bytes!("../../../../assets/ui/thumbs/hero_scarecrow.png")),
+            hero_penguin: load_thumb(ctx, "thumb_hero_penguin", include_bytes!("../../../../assets/ui/thumbs/hero_penguin.png")),
             weapon_pistol: load_thumb(ctx, "thumb_wpn_pistol", include_bytes!("../../../../assets/ui/thumbs/weapon_pistol.png")),
             weapon_shotgun: load_thumb(ctx, "thumb_wpn_shotgun", include_bytes!("../../../../assets/ui/thumbs/weapon_shotgun.png")),
             weapon_assault_rifle: load_thumb(ctx, "thumb_wpn_rifle", include_bytes!("../../../../assets/ui/thumbs/weapon_assault_rifle.png")),
@@ -85,6 +99,13 @@ impl UiThumbnails {
             CharacterId::JohnHero => &self.hero_john,
             CharacterId::JennyHunter => &self.hero_jenny,
             CharacterId::RangerWarden => &self.hero_warden,
+            CharacterId::NinjaShadow => &self.hero_ninja,
+            CharacterId::KnightPaladin => &self.hero_knight,
+            CharacterId::SantaClaus => &self.hero_santa,
+            CharacterId::GangsterGore => &self.hero_gangster,
+            CharacterId::ZombieGore => &self.hero_zombie,
+            CharacterId::ScarecrowHex => &self.hero_scarecrow,
+            CharacterId::EmperorPenguin => &self.hero_penguin,
         }
     }
 
@@ -1328,100 +1349,205 @@ fn draw_screen_header(ui: &mut Ui, title: &str, gold: u32) {
 
 fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAction) {
     let thumbs = UiThumbnails::get(ctx);
+    let preview_id = egui::Id::new("hero_select_preview_char");
+    let mut focused = ctx
+        .data(|d| d.get_temp::<CharacterId>(preview_id))
+        .unwrap_or(sim.selected_character);
+
     egui::Area::new(egui::Id::new("char_select_area"))
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
             plaque_frame().show(ui, |ui| {
-                ui.set_min_width(780.0);
-                ui.set_max_width(820.0);
-                draw_screen_header(ui, "SELECT HERO", sim.progression().gold);
+                ui.set_min_width(880.0);
+                ui.set_max_width(900.0);
+                draw_screen_header(ui, "SELECT HERO  (10 ARCHETYPES)", sim.progression().gold);
 
-                ui.columns(3, |cols| {
-                    for (idx, ch) in CharacterId::all().into_iter().enumerate() {
-                        let ui = &mut cols[idx];
-                        let unlocked = sim.progression().is_character_unlocked(ch);
-                        let selected = sim.selected_character == ch;
+                // 5x2 compact hero portrait grid
+                let all = CharacterId::all();
+                for row in all.chunks(5) {
+                    ui.columns(5, |cols| {
+                        for (col_idx, &ch) in row.iter().enumerate() {
+                            let ui = &mut cols[col_idx];
+                            let unlocked = sim.progression().is_character_unlocked(ch);
+                            let equipped = sim.selected_character == ch;
+                            let is_focused = focused == ch;
+                            let ab_col = ch.ability_color();
+                            let accent = Color32::from_rgb(
+                                (ab_col[0] * 255.0) as u8,
+                                (ab_col[1] * 255.0) as u8,
+                                (ab_col[2] * 255.0) as u8,
+                            );
 
-                        let bg = if selected {
-                            Color32::from_rgb(56, 36, 26)
-                        } else {
-                            COLOR_PLAQUE_ALT
-                        };
-                        let stroke = Stroke::new(
-                            2.0_f32,
-                            if selected { COLOR_GOLD } else { COLOR_BORDER },
-                        );
-                        Frame::none()
-                            .fill(bg)
-                            .stroke(stroke)
-                            .rounding(Rounding::same(8.0))
-                            .inner_margin(Margin::same(12.0))
-                            .show(ui, |ui| {
-                                ui.vertical(|ui| {
-                                    ui.set_min_height(335.0);
+                            let bg = if equipped {
+                                Color32::from_rgb(44, 56, 36)
+                            } else if is_focused {
+                                Color32::from_rgb(56, 40, 28)
+                            } else {
+                                COLOR_PLAQUE_ALT
+                            };
+                            let stroke = if equipped {
+                                Stroke::new(2.5_f32, COLOR_CLOVER_GREEN)
+                            } else if is_focused {
+                                Stroke::new(2.5_f32, COLOR_GOLD)
+                            } else {
+                                Stroke::new(1.5_f32, COLOR_BORDER)
+                            };
+
+                            let resp = Frame::none()
+                                .fill(bg)
+                                .stroke(stroke)
+                                .rounding(Rounding::same(8.0))
+                                .inner_margin(Margin::symmetric(6.0, 6.0))
+                                .show(ui, |ui| {
                                     ui.vertical_centered(|ui| {
                                         draw_thumb_box(
                                             ui,
                                             thumbs.hero(ch),
-                                            EguiVec2::splat(118.0),
-                                            selected,
+                                            EguiVec2::splat(72.0),
+                                            equipped || is_focused,
                                             !unlocked,
                                         );
+                                        ui.add_space(4.0);
+                                        ui.label(
+                                            RichText::new(ch.short_name())
+                                                .font(display_font(14.5))
+                                                .color(if is_focused || equipped { COLOR_GOLD } else { COLOR_IVORY }),
+                                        );
+                                        if equipped {
+                                            ui.label(RichText::new("EQUIPPED").size(10.5).color(COLOR_CLOVER_GREEN));
+                                        } else if unlocked {
+                                            ui.label(RichText::new(ch.ability_name()).size(10.5).color(accent));
+                                        } else {
+                                            ui.label(RichText::new(format!("{}G", ch.unlock_cost())).size(10.5).color(COLOR_GOLD));
+                                        }
                                     });
-                                    ui.add_space(8.0);
+                                })
+                                .response
+                                .interact(Sense::click());
+
+                            if resp.clicked() {
+                                focused = ch;
+                                ctx.data_mut(|d| d.insert_temp(preview_id, ch));
+                                if unlocked {
+                                    sim.selected_character = ch;
+                                }
+                                action.play_click = true;
+                            }
+                        }
+                    });
+                    ui.add_space(6.0);
+                }
+
+                // Detailed trait & [F] Signature Skill inspector for the focused hero
+                let unlocked = sim.progression().is_character_unlocked(focused);
+                let equipped = sim.selected_character == focused;
+                let ac = focused.ability_color();
+                let ab_color = Color32::from_rgb(
+                    (ac[0] * 255.0) as u8,
+                    (ac[1] * 255.0) as u8,
+                    (ac[2] * 255.0) as u8,
+                );
+
+                Frame::none()
+                    .fill(COLOR_PLAQUE_ALT)
+                    .stroke(Stroke::new(2.0_f32, COLOR_BRASS))
+                    .rounding(Rounding::same(8.0))
+                    .inner_margin(Margin::same(12.0))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            draw_thumb_box(
+                                ui,
+                                thumbs.hero(focused),
+                                EguiVec2::splat(96.0),
+                                true,
+                                !unlocked,
+                            );
+                            ui.add_space(12.0);
+                            ui.vertical(|ui| {
+                                ui.set_min_width(510.0);
+                                ui.horizontal(|ui| {
                                     ui.label(
-                                        RichText::new(ch.display_name().to_uppercase())
-                                            .font(display_font(20.0))
+                                        RichText::new(focused.display_name().to_uppercase())
+                                            .font(display_font(22.0))
                                             .color(COLOR_GOLD),
                                     );
-                                    ui.label(RichText::new(ch.description()).size(12.5).color(COLOR_TEXT_MUTED));
-                                    ui.add_space(6.0);
-                                    ui.label(format!("HP: {:.0}   |   Speed: {:.1}", ch.base_hp(), ch.base_speed()));
-                                    ui.label(format!("Damage: {:.0}%   |   Crit: +{:.0}%", ch.damage_mult() * 100.0, ch.crit_bonus() * 100.0));
                                     ui.add_space(10.0);
-
-                                    let btn_w = ui.available_width().clamp(120.0, 210.0);
-                                    if unlocked {
-                                        let label = if selected { "EQUIPPED" } else { "SELECT" };
-                                        let btn_style = if selected {
-                                            ArcadeBtnStyle::PlayGreen
-                                        } else {
-                                            ArcadeBtnStyle::Plaque
-                                        };
-                                        if arcade_button(ui, label, btn_style, btn_w, 38.0) {
-                                            sim.selected_character = ch;
-                                            action.play_click = true;
-                                        }
-                                    } else {
-                                        let cost = ch.unlock_cost();
-                                        let can_afford = sim.progression().gold >= cost;
-                                        ui.add_enabled_ui(can_afford, |ui| {
-                                            if arcade_button(
-                                                ui,
-                                                &format!("UNLOCK {cost}G"),
-                                                ArcadeBtnStyle::AmberGold,
-                                                btn_w,
-                                                38.0,
-                                            ) && sim.progression_mut().unlock_character(ch)
-                                            {
-                                                sim.selected_character = ch;
-                                                action.play_click = true;
-                                                action.save_profile = true;
-                                            }
-                                        });
-                                    }
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "HP {:.0}  ·  SPD {:.1}  ·  DMG {:.0}%  ·  CRIT +{:.0}%  ·  ARM +{:.0}",
+                                            focused.base_hp(),
+                                            focused.base_speed(),
+                                            focused.damage_mult() * 100.0,
+                                            focused.crit_bonus() * 100.0,
+                                            focused.base_armor()
+                                        ))
+                                        .size(12.5)
+                                        .color(COLOR_IVORY),
+                                    );
                                 });
+                                ui.label(RichText::new(focused.description()).size(12.5).color(COLOR_TEXT_MUTED));
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(format!(
+                                        "PASSIVE — {}: {}",
+                                        focused.passive_title().to_uppercase(),
+                                        focused.passive_desc()
+                                    ))
+                                    .size(12.5)
+                                    .color(COLOR_GOLD),
+                                );
+                                ui.label(
+                                    RichText::new(format!(
+                                        "[F] ACTIVE — {} ({:.0}s CD): {}",
+                                        focused.ability_name().to_uppercase(),
+                                        focused.ability_cooldown(),
+                                        focused.ability_desc()
+                                    ))
+                                    .size(12.5)
+                                    .color(ab_color),
+                                );
                             });
-                    }
-                });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if unlocked {
+                                    let label = if equipped { "EQUIPPED" } else { "SELECT" };
+                                    let st = if equipped {
+                                        ArcadeBtnStyle::PlayGreen
+                                    } else {
+                                        ArcadeBtnStyle::Plaque
+                                    };
+                                    if arcade_button(ui, label, st, 150.0, 44.0) {
+                                        sim.selected_character = focused;
+                                        action.play_click = true;
+                                    }
+                                } else {
+                                    let cost = focused.unlock_cost();
+                                    let can_afford = sim.progression().gold >= cost;
+                                    ui.add_enabled_ui(can_afford, |ui| {
+                                        if arcade_button(
+                                            ui,
+                                            &format!("UNLOCK {cost}G"),
+                                            ArcadeBtnStyle::AmberGold,
+                                            150.0,
+                                            44.0,
+                                        ) && sim.progression_mut().unlock_character(focused)
+                                        {
+                                            sim.selected_character = focused;
+                                            action.play_click = true;
+                                            action.save_profile = true;
+                                        }
+                                    });
+                                }
+                            });
+                        });
+                    });
 
-                ui.add_space(12.0);
+                ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 160.0, 40.0) {
+                    if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 160.0, 38.0) {
                         sim.screen = GameScreen::MainMenu;
                         action.play_click = true;
                     }
-                    if arcade_button(ui, "CREDITS & CONTROLS", ArcadeBtnStyle::Plaque, 200.0, 40.0) {
+                    if arcade_button(ui, "CREDITS & CONTROLS", ArcadeBtnStyle::Plaque, 200.0, 38.0) {
                         sim.screen = GameScreen::Credits;
                         action.play_click = true;
                     }
@@ -2169,7 +2295,7 @@ fn draw_credits(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAc
                 );
                 ui.label("WASD / Arrows: Move   |   Mouse / Right Stick: Aim");
                 ui.label("Left Click / RT: Fire   |   R: Reload   |   Shift: Dash");
-                ui.label("Q / Space: Clover Beast Rage (at 3 Clovers)");
+                ui.label("F: Hero Signature Skill   |   Q / Space: Clover Beast Rage (at 3 Clovers)");
                 ui.label("1-6 / Mouse Wheel: Switch Weapon   |   Ctrl+Wheel: Zoom");
                 ui.label("Esc: Pause   |   F3: Debug Profiler");
                 ui.add_space(12.0);
@@ -2318,6 +2444,41 @@ fn draw_playing_hud(
                 };
                 draw_hud_bar(ui, clover_frac, COLOR_CLOVER_GREEN, &label);
             }
+
+            // [F] Signature Hero Ability Cooldown / Active Bar
+            let ab_max_cd = player.character.ability_cooldown().max(1.0);
+            let ac = player.character.ability_color();
+            let ab_color = Color32::from_rgb(
+                (ac[0] * 255.0) as u8,
+                (ac[1] * 255.0) as u8,
+                (ac[2] * 255.0) as u8,
+            );
+            let (ab_frac, ab_text) = if player.ability_active_timer > 0.0 {
+                (
+                    1.0,
+                    format!(
+                        "{} ACTIVE {:.1}s",
+                        player.character.ability_name().to_uppercase(),
+                        player.ability_active_timer
+                    ),
+                )
+            } else if player.ability_cooldown <= 0.0 {
+                (
+                    1.0,
+                    format!("[F] {} READY", player.character.ability_name().to_uppercase()),
+                )
+            } else {
+                let frac = (1.0 - player.ability_cooldown / ab_max_cd).clamp(0.0, 1.0);
+                (
+                    frac,
+                    format!(
+                        "[F] {} ({:.1}s)",
+                        player.character.ability_name().to_uppercase(),
+                        player.ability_cooldown
+                    ),
+                )
+            };
+            draw_hud_bar(ui, ab_frac, ab_color, &ab_text);
 
             // Gold coin + combo row (no dark box)
             let (g_rect, _) = ui.allocate_exact_size(EguiVec2::new(240.0, 28.0), Sense::hover());

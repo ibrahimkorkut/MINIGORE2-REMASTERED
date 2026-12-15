@@ -63,6 +63,7 @@ struct PendingFixedInput {
     reload: bool,
     dash: bool,
     rage: bool,
+    ability: bool,
     weapon_switch: Option<usize>,
     scroll_steps: i32,
 }
@@ -95,6 +96,7 @@ pub struct MinigoreApp {
     smoke_biome: Option<BiomeId>,
     smoke_hero: Option<CharacterId>,
     smoke_near_fence: bool,
+    smoke_trigger_ability: bool,
     smoke_test_frames: Option<u32>,
     screenshot_path: Option<std::path::PathBuf>,
     last_aim_world: Vec3,
@@ -185,6 +187,7 @@ impl MinigoreApp {
             smoke_biome,
             smoke_hero: None,
             smoke_near_fence: false,
+            smoke_trigger_ability: false,
             smoke_test_frames,
             screenshot_path,
             last_aim_world: Vec3::new(0.0, 0.0, 5.0),
@@ -208,6 +211,11 @@ impl MinigoreApp {
 
     pub fn with_smoke_near_fence(mut self, near_fence: bool) -> Self {
         self.smoke_near_fence = near_fence;
+        self
+    }
+
+    pub fn with_smoke_trigger_ability(mut self, trigger: bool) -> Self {
+        self.smoke_trigger_ability = trigger;
         self
     }
 
@@ -714,6 +722,9 @@ impl MinigoreApp {
         if input.is_key_just_pressed(KeyCode::KeyQ) || input.is_key_just_pressed(KeyCode::Space) {
             self.pending_fixed_input.rage = true;
         }
+        if input.is_key_just_pressed(KeyCode::KeyF) {
+            self.pending_fixed_input.ability = true;
+        }
         let digit_keys = [
             KeyCode::Digit1,
             KeyCode::Digit2,
@@ -787,6 +798,10 @@ impl GameApp for MinigoreApp {
                 self.camera.distance = 13.5;
                 self.camera.pitch_deg = 36.0;
             }
+            if self.smoke_trigger_ability {
+                let mut ability_out = crate::combat::CombatStepOutput::default();
+                self.sim.activate_hero_ability(&mut ability_out);
+            }
             if self.initial_screen == Some(GameScreen::LevelUp) {
                 self.sim.setup_levelup_showcase();
             }
@@ -828,13 +843,14 @@ impl GameApp for MinigoreApp {
             });
         self.last_aim_world = aim_world;
 
-        self.sim.step_from_input_with_latched(
+        self.sim.step_from_input_with_latched_ability(
             dt,
             &ctx.input,
             aim_world,
             pending.reload,
             pending.dash,
             pending.rage,
+            pending.ability,
             pending.weapon_switch,
         );
 
@@ -1524,6 +1540,13 @@ fn static_mesh_id(id: &str) -> Option<&'static str> {
         "john_hero" => Some("john_hero"),
         "jenny_hunter" => Some("jenny_hunter"),
         "ranger_warden" => Some("ranger_warden"),
+        "ninja_hero" => Some("ninja_hero"),
+        "knight_hero" => Some("knight_hero"),
+        "santa_hero" => Some("santa_hero"),
+        "gangster_hero" => Some("gangster_hero"),
+        "zombie_hero" => Some("zombie_hero"),
+        "scarecrow_hero" => Some("scarecrow_hero"),
+        "penguin_hero" => Some("penguin_hero"),
         "zombie_basic" => Some("zombie_basic"),
         "zombie_fast" => Some("zombie_fast"),
         "zombie_heavy" => Some("zombie_heavy"),
