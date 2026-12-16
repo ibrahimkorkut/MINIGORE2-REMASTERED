@@ -473,5 +473,130 @@
     "id": "sfx_thunder",
     "path": "assets/audio/sfx/sfx_thunder.ogg",
     "kind": "sfx"
+  },
+  {
+    "id": "dlg_ch01_boss_01",
+    "path": "assets/audio/dialogue/dlg_ch01_boss_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch01_boss_02",
+    "path": "assets/audio/dialogue/dlg_ch01_boss_02.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch01_intro_01",
+    "path": "assets/audio/dialogue/dlg_ch01_intro_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch01_intro_02",
+    "path": "assets/audio/dialogue/dlg_ch01_intro_02.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch01_intro_03",
+    "path": "assets/audio/dialogue/dlg_ch01_intro_03.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch01_victory_01",
+    "path": "assets/audio/dialogue/dlg_ch01_victory_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch02_boss_01",
+    "path": "assets/audio/dialogue/dlg_ch02_boss_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch02_intro_01",
+    "path": "assets/audio/dialogue/dlg_ch02_intro_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch02_victory_01",
+    "path": "assets/audio/dialogue/dlg_ch02_victory_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch03_boss_01",
+    "path": "assets/audio/dialogue/dlg_ch03_boss_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch03_intro_01",
+    "path": "assets/audio/dialogue/dlg_ch03_intro_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch03_victory_01",
+    "path": "assets/audio/dialogue/dlg_ch03_victory_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch04_boss_01",
+    "path": "assets/audio/dialogue/dlg_ch04_boss_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch04_intro_01",
+    "path": "assets/audio/dialogue/dlg_ch04_intro_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch04_victory_01",
+    "path": "assets/audio/dialogue/dlg_ch04_victory_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch05_boss_01",
+    "path": "assets/audio/dialogue/dlg_ch05_boss_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch05_intro_01",
+    "path": "assets/audio/dialogue/dlg_ch05_intro_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch05_victory_01",
+    "path": "assets/audio/dialogue/dlg_ch05_victory_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch06_boss_01",
+    "path": "assets/audio/dialogue/dlg_ch06_boss_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch06_intro_01",
+    "path": "assets/audio/dialogue/dlg_ch06_intro_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch06_victory_01",
+    "path": "assets/audio/dialogue/dlg_ch06_victory_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch07_boss_01",
+    "path": "assets/audio/dialogue/dlg_ch07_boss_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch07_intro_01",
+    "path": "assets/audio/dialogue/dlg_ch07_intro_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch07_victory_01",
+    "path": "assets/audio/dialogue/dlg_ch07_victory_01.ogg",
+    "kind": "dialogue"
+  },
+  {
+    "id": "dlg_ch07_victory_02",
+    "path": "assets/audio/dialogue/dlg_ch07_victory_02.ogg",
+    "kind": "dialogue"
   }
 ]

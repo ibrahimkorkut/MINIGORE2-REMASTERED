@@ -391,6 +391,8 @@ impl MinigoreApp {
             };
             self.audio.play_music(track_id, 0.72);
         }
+        self.audio
+            .set_music_duck(self.sim.screen == GameScreen::Cutscene);
     }
 
     fn select_vox_id(&mut self, pack: VoicePack, event: VoiceEvent) -> &'static str {
@@ -520,6 +522,12 @@ impl MinigoreApp {
                     if self.audio.has_sound(id) {
                         self.audio.play_sfx(id, 0.90);
                     }
+                }
+                AudioTrigger::CutsceneVoice(id) => {
+                    self.audio.play_voice(id, 1.05);
+                }
+                AudioTrigger::StopCutsceneVoice => {
+                    self.audio.stop_voice();
                 }
                 AudioTrigger::VoiceLine(pack, ev) => {
                     let priority = matches!(
@@ -1316,6 +1324,9 @@ impl GameApp for MinigoreApp {
         }
 
         if self.prev_screen != self.sim.screen {
+            if self.prev_screen == GameScreen::Cutscene && self.sim.screen != GameScreen::Cutscene {
+                self.audio.stop_voice();
+            }
             if self.sim.screen == GameScreen::Playing
                 && !matches!(self.prev_screen, GameScreen::Paused | GameScreen::LevelUp)
             {

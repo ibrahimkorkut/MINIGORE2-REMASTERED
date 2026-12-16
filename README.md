@@ -14,6 +14,9 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 
 ## Key Features
 
+- **Neural Story Mode Voice Acting & 7 Distinct Horror Boss Voices (`V2.0`)**:
+  - Added full ElevenLabs-style voiced performances for all **25 Story Mode dialogue lines** (`assets/audio/dialogue/dlg_ch0{1..7}_*.ogg`) across **12 unique character profiles** (`John Gore`, `Merchant`, `Battle Santa`, `Uncle Jerry`, `Jenny Hunter`, plus 7 completely distinct, terrifying boss voices for *Metusalem*, *Lumberjack Titan*, *Wormwolf*, *Winter General*, *Cossack General*, *Frankenstein*, and *Necromancer Lord*) mastered via `tools/generate_story_voices.py`.
+  - Upgraded `crates/engine_audio` with non-overlapping `play_voice` / `stop_voice` playback and automatic `0.28×` BGM ducking during Story Mode cutscenes.
 - **Clean Rig Blender Cycles Cutscenes & Top-Down Story Camera Restore (`V1.9`)**:
   - Eliminated multi-track glTF NLA stacking in `blender/scripts/build_v18_cinematics.py` (`place_glb()` clears all imported NLA tracks and resets pose bones before grounding and binding a single clean clip), re-staged all 21 cinematics with **elevated 3/4 wide diorama framing**, and re-rendered all 21 `.mgcv` streams (`83.76 MB`) on Colab NVIDIA T4 (`GPU:OPTIX` + GPU `OpenImageDenoise`).
   - Added `restore_gameplay_camera()` in `crates/game/src/app.rs` so exiting any Story Mode cutscene immediately restores classic top-down framing (`pitch_deg = 42.0`, `distance = 11.2`, `yaw_deg = 0.0`).
@@ -63,6 +66,11 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 ---
 
 ## Screenshots
+
+### V2.0 Neural Story Mode Voices & Scary Boss Encounters
+| Ch.1 Intro — Voiced Metusalem Rift Abduction (`68 FPS`) | Ch.5 Boss — Electric Frankenstein Encounter (`70 FPS`) |
+|---|---|
+| ![Story Ch.1 Intro V2.0](documentation/v20_voiced_ch1_intro.png) | ![Story Ch.5 Boss V2.0](documentation/v20_voiced_ch5_boss.png) |
 
 ### V1.9 Clean Blender Rigs & Elevated 3/4 Framing
 | Ch.1 Boss — Upright Lumberjack Titan (`63 FPS`) | Ch.2 Boss — Clean Wormwolf & Pentagram (`69 FPS`) |

@@ -1811,6 +1811,8 @@ pub enum AudioTrigger {
     UiClick,
     HeroAbility,
     ExtraSfx(&'static str),
+    CutsceneVoice(&'static str),
+    StopCutsceneVoice,
     VoiceLine(VoicePack, VoiceEvent),
 }
 

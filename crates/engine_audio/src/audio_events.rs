@@ -20,6 +20,14 @@ pub enum AudioEvent {
         volume: f32,
     },
     StopMusic,
+    PlayVoice {
+        id: String,
+        volume: f32,
+    },
+    StopVoice,
+    SetMusicDuck {
+        ducked: bool,
+    },
     SetVolumes {
         master: f32,
         sfx: f32,

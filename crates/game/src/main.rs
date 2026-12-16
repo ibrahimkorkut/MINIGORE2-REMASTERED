@@ -8,7 +8,7 @@ use engine_scene::BiomeId;
 use game::app::{AudioManifestEntry, ALL_AUDIO_IDS, AUDIO_MANIFEST_PATH, CONFIG_PATH, MANIFEST_PATH};
 use game::progression::ProgressionState;
 use game::story::cinematic_player::{cinematic_clip_path, validate_mgcv_file};
-use game::story::StoryBeat;
+use game::story::{lines_for_chapter_beat, StoryBeat};
 use game::{CharacterId, GameScreen, GameSimulation, MinigoreApp, WeaponId};
 use glam::{Vec2, Vec3};
 use std::fs;
@@ -422,6 +422,21 @@ fn validate_all_assets() -> anyhow::Result<()> {
         missing.push(format!("missing audio manifest: {}", audio_manifest_path.display()));
     }
 
+    let mut dlg_loaded = 0usize;
+    let mut dlg_expected = 0usize;
+    for ch in 0..7usize {
+        for beat in [StoryBeat::Intro, StoryBeat::BossIntro, StoryBeat::Victory] {
+            for line in lines_for_chapter_beat(ch, beat) {
+                dlg_expected += 1;
+                match line.vox_id {
+                    Some(id) if audio.has_sound(id) => dlg_loaded += 1,
+                    Some(id) => missing.push(format!("missing story dialogue voice: {id}")),
+                    None => missing.push(format!("missing vox_id on {} line", line.speaker_name)),
+                }
+            }
+        }
+    }
+
     let mut mgcv_loaded = 0usize;
     for ch in 0..7usize {
         for beat in [StoryBeat::Intro, StoryBeat::BossIntro, StoryBeat::Victory] {
@@ -442,6 +457,7 @@ fn validate_all_assets() -> anyhow::Result<()> {
     println!("Textures (.png): {tex_loaded}/{} loaded", tex_files.len());
     println!("Audio (.wav):    {audio_loaded}/{} loaded", ALL_AUDIO_IDS.len());
     println!("Audio (.ogg):    {ogg_loaded}/{ogg_expected} loaded");
+    println!("Dialogue voices (.ogg): {dlg_loaded}/{dlg_expected} verified");
     println!("Cinematics (.mgcv): {mgcv_loaded}/21 verified");
 
     if lod0_count != expected_lod0 {

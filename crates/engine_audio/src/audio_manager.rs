@@ -32,12 +32,15 @@ pub fn compute_spatial_attenuation(
     (gain, panning)
 }
 
-/// Manages SFX, looping music, master/channel volumes, and graceful no-op fallback.
+/// Manages SFX, looping music, non-overlapping dialogue voice playback, BGM ducking, and fallback.
 pub struct AudioManager {
     backend: Option<KiraManager<DefaultBackend>>,
     cache: SoundCache,
     music_handle: Option<StaticSoundHandle>,
     music_base_volume: f32,
+    music_duck_factor: f32,
+    voice_handle: Option<StaticSoundHandle>,
+    voice_base_volume: f32,
     pub master_volume: f32,
     pub sfx_volume: f32,
     pub music_volume: f32,
@@ -66,6 +69,9 @@ impl AudioManager {
             cache: SoundCache::new(),
             music_handle: None,
             music_base_volume: 1.0,
+            music_duck_factor: 1.0,
+            voice_handle: None,
+            voice_base_volume: 1.0,
             master_volume: 0.8,
             sfx_volume: 1.0,
             music_volume: 0.6,
@@ -79,6 +85,9 @@ impl AudioManager {
             cache: SoundCache::new(),
             music_handle: None,
             music_base_volume: 1.0,
+            music_duck_factor: 1.0,
+            voice_handle: None,
+            voice_base_volume: 1.0,
             master_volume: 0.8,
             sfx_volume: 1.0,
             music_volume: 0.6,
@@ -155,7 +164,11 @@ impl AudioManager {
             tracing::debug!("play_music: track '{id}' not loaded");
             return;
         };
-        let gain = (self.music_base_volume * self.music_volume * self.master_volume).max(0.0);
+        let gain = (self.music_base_volume
+            * self.music_volume
+            * self.master_volume
+            * self.music_duck_factor)
+            .max(0.0);
         let sound = data
             .clone()
             .loop_region(..)
@@ -176,6 +189,63 @@ impl AudioManager {
         }
     }
 
+    /// Plays a non-overlapping cutscene voice line, fading out any previous dialogue clip.
+    pub fn play_voice(&mut self, id: &str, volume: f32) {
+        if let Some(mut prev) = self.voice_handle.take() {
+            prev.stop(Tween {
+                duration: Duration::from_millis(40),
+                ..Default::default()
+            });
+        }
+        self.voice_base_volume = volume.clamp(0.0, 2.0);
+        let Some(manager) = self.backend.as_mut() else {
+            return;
+        };
+        let Some(data) = self.cache.get(id) else {
+            tracing::debug!("play_voice: sound '{id}' not loaded");
+            return;
+        };
+        let gain = (self.voice_base_volume * self.sfx_volume * self.master_volume).max(0.0);
+        let sound = data.clone().volume(Volume::Amplitude(f64::from(gain)));
+        match manager.play(sound) {
+            Ok(handle) => self.voice_handle = Some(handle),
+            Err(err) => tracing::warn!("Failed to play voice '{id}': {err}"),
+        }
+    }
+
+    /// Stops any active cutscene dialogue voice cleanly.
+    pub fn stop_voice(&mut self) {
+        if let Some(mut handle) = self.voice_handle.take() {
+            handle.stop(Tween {
+                duration: Duration::from_millis(60),
+                ..Default::default()
+            });
+        }
+    }
+
+    /// Ducks or restores looping music volume while Story Mode dialogue is playing.
+    pub fn set_music_duck(&mut self, ducked: bool) {
+        let factor = if ducked { 0.28 } else { 1.0 };
+        if (self.music_duck_factor - factor).abs() < 1e-4 {
+            return;
+        }
+        self.music_duck_factor = factor;
+        if let Some(handle) = self.music_handle.as_mut() {
+            let gain = (self.music_base_volume
+                * self.music_volume
+                * self.master_volume
+                * self.music_duck_factor)
+                .max(0.0);
+            handle.set_volume(
+                Volume::Amplitude(f64::from(gain)),
+                Tween {
+                    duration: Duration::from_millis(180),
+                    ..Default::default()
+                },
+            );
+        }
+    }
+
     /// Updates master, SFX, and music channel volumes `[0.0, 1.0]`.
     pub fn set_volumes(&mut self, master: f32, sfx: f32, music: f32) {
         self.master_volume = master.clamp(0.0, 1.0);
@@ -183,7 +253,21 @@ impl AudioManager {
         self.music_volume = music.clamp(0.0, 1.0);
 
         if let Some(handle) = self.music_handle.as_mut() {
-            let gain = (self.music_base_volume * self.music_volume * self.master_volume).max(0.0);
+            let gain = (self.music_base_volume
+                * self.music_volume
+                * self.master_volume
+                * self.music_duck_factor)
+                .max(0.0);
+            handle.set_volume(
+                Volume::Amplitude(f64::from(gain)),
+                Tween {
+                    duration: Duration::from_millis(50),
+                    ..Default::default()
+                },
+            );
+        }
+        if let Some(handle) = self.voice_handle.as_mut() {
+            let gain = (self.voice_base_volume * self.sfx_volume * self.master_volume).max(0.0);
             handle.set_volume(
                 Volume::Amplitude(f64::from(gain)),
                 Tween {
@@ -206,6 +290,9 @@ impl AudioManager {
             } => self.play_sfx_3d(id, *emitter_pos, *listener_pos, *max_distance),
             AudioEvent::PlayMusic { id, volume } => self.play_music(id, *volume),
             AudioEvent::StopMusic => self.stop_music(),
+            AudioEvent::PlayVoice { id, volume } => self.play_voice(id, *volume),
+            AudioEvent::StopVoice => self.stop_voice(),
+            AudioEvent::SetMusicDuck { ducked } => self.set_music_duck(*ducked),
             AudioEvent::SetVolumes { master, sfx, music } => {
                 self.set_volumes(*master, *sfx, *music)
             }
@@ -225,6 +312,10 @@ mod tests {
         audio.play_sfx("missing_sfx", 1.0);
         audio.play_sfx_3d("missing_sfx", Vec3::new(3.0, 0.0, 0.0), Vec3::ZERO, 20.0);
         audio.play_music("missing_bgm", 0.7);
+        audio.set_music_duck(true);
+        audio.play_voice("missing_dlg", 1.0);
+        audio.stop_voice();
+        audio.set_music_duck(false);
         audio.stop_music();
     }
 

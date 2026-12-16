@@ -1702,7 +1702,7 @@ impl GameSimulation {
         self.preview_biome(ch.biome);
         let cs = StoryCutsceneState::new(idx, beat);
         if let Some(vox) = cs.current_line().vox_id {
-            self.pending_audio.push(AudioTrigger::ExtraSfx(vox));
+            self.pending_audio.push(AudioTrigger::CutsceneVoice(vox));
         }
         self.active_cutscene = Some(cs);
         self.screen = GameScreen::Cutscene;
@@ -1711,6 +1711,7 @@ impl GameSimulation {
     /// Reveals full text or advances to the next dialogue line; finishes the cutscene when complete.
     pub fn advance_cutscene(&mut self) {
         let Some(ref mut cs) = self.active_cutscene else {
+            self.pending_audio.push(AudioTrigger::StopCutsceneVoice);
             self.screen = GameScreen::Playing;
             return;
         };
@@ -1718,7 +1719,7 @@ impl GameSimulation {
             CutsceneStepResult::RevealedCurrent => {}
             CutsceneStepResult::AdvancedLine(vox_opt) => {
                 if let Some(vox) = vox_opt {
-                    self.pending_audio.push(AudioTrigger::ExtraSfx(vox));
+                    self.pending_audio.push(AudioTrigger::CutsceneVoice(vox));
                 }
             }
             CutsceneStepResult::CompletedBeat(idx, beat) => {
@@ -1729,6 +1730,7 @@ impl GameSimulation {
 
     /// Immediately skips the active cutscene beat and transitions to gameplay or next Story chapter.
     pub fn skip_cutscene(&mut self) {
+        self.pending_audio.push(AudioTrigger::StopCutsceneVoice);
         if let Some(cs) = self.active_cutscene.take() {
             self.finish_cutscene_beat(cs.chapter_idx, cs.beat);
         } else {
@@ -1740,6 +1742,7 @@ impl GameSimulation {
         self.active_cutscene = None;
         match beat {
             StoryBeat::Intro | StoryBeat::BossIntro => {
+                self.pending_audio.push(AudioTrigger::StopCutsceneVoice);
                 self.screen = GameScreen::Playing;
             }
             StoryBeat::Victory => {
@@ -1750,6 +1753,7 @@ impl GameSimulation {
                 if chapter_idx + 1 < STORY_CHAPTERS.len() {
                     self.start_story_chapter(chapter_idx + 1);
                 } else {
+                    self.pending_audio.push(AudioTrigger::StopCutsceneVoice);
                     self.screen = GameScreen::MissionVictory;
                 }
             }
