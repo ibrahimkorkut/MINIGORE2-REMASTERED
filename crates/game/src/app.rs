@@ -555,8 +555,13 @@ impl MinigoreApp {
         self.boss_anims.clear();
         self.peer_anims.clear();
         self.player_anim = AnimationPlayer::new("Idle");
-        self.camera.target = Vec3::ZERO;
-        self.camera.desired_target = Vec3::ZERO;
+        self.restore_gameplay_camera();
+    }
+
+    fn restore_gameplay_camera(&mut self) {
+        let p = self.sim.player().position;
+        self.camera.target = p;
+        self.camera.desired_target = p;
         self.camera.distance = 11.2;
         self.camera.pitch_deg = 42.0;
         self.camera.yaw_deg = 0.0;
@@ -777,11 +782,17 @@ impl MinigoreApp {
             }
             UiCommand::CutsceneNext => {
                 self.sim.advance_cutscene();
+                if self.sim.screen == GameScreen::Playing {
+                    self.restore_gameplay_camera();
+                }
                 let audio = self.sim.drain_audio();
                 self.dispatch_audio_triggers(audio);
             }
             UiCommand::CutsceneSkip => {
                 self.sim.skip_cutscene();
+                if self.sim.screen == GameScreen::Playing {
+                    self.restore_gameplay_camera();
+                }
                 let audio = self.sim.drain_audio();
                 self.dispatch_audio_triggers(audio);
             }
@@ -1245,27 +1256,35 @@ impl GameApp for MinigoreApp {
                 || ctx.input.is_key_just_pressed(KeyCode::Enter)
             {
                 self.sim.advance_cutscene();
+                if self.sim.screen == GameScreen::Playing {
+                    self.restore_gameplay_camera();
+                }
             } else if ctx.input.is_key_just_pressed(KeyCode::Escape) {
                 self.sim.skip_cutscene();
+                if self.sim.screen == GameScreen::Playing {
+                    self.restore_gameplay_camera();
+                }
             }
-            if let Some(ref mut cs) = self.sim.active_cutscene {
-                cs.tick(ctx.time.dt);
-                let line = cs.current_line();
-                self.camera.target = line.camera_target;
-                self.camera.desired_target = line.camera_target;
-                self.camera.distance = line.camera_distance;
-                self.camera.pitch_deg = line.camera_pitch_deg;
-                self.camera.yaw_deg = 12.0 + (cs.camera_time * 0.45).sin() * 14.0;
+            if self.sim.screen == GameScreen::Cutscene {
+                if let Some(ref mut cs) = self.sim.active_cutscene {
+                    cs.tick(ctx.time.dt);
+                    let line = cs.current_line();
+                    self.camera.target = line.camera_target;
+                    self.camera.desired_target = line.camera_target;
+                    self.camera.distance = line.camera_distance;
+                    self.camera.pitch_deg = line.camera_pitch_deg;
+                    self.camera.yaw_deg = 12.0 + (cs.camera_time * 0.45).sin() * 14.0;
+                }
+                let audio = self.sim.drain_audio();
+                self.dispatch_audio_triggers(audio);
+                self.player_anim.play("Idle", 0.1);
+                self.player_anim.update(ctx.time.dt);
+                self.vfx.update(
+                    ctx.time.dt,
+                    self.sim.active_scene().biome.id,
+                    Vec3::ZERO,
+                );
             }
-            let audio = self.sim.drain_audio();
-            self.dispatch_audio_triggers(audio);
-            self.player_anim.play("Idle", 0.1);
-            self.player_anim.update(ctx.time.dt);
-            self.vfx.update(
-                ctx.time.dt,
-                self.sim.active_scene().biome.id,
-                Vec3::ZERO,
-            );
         } else {
             self.pending_fixed_input = PendingFixedInput::default();
         }
@@ -1297,6 +1316,11 @@ impl GameApp for MinigoreApp {
         }
 
         if self.prev_screen != self.sim.screen {
+            if self.sim.screen == GameScreen::Playing
+                && !matches!(self.prev_screen, GameScreen::Paused | GameScreen::LevelUp)
+            {
+                self.restore_gameplay_camera();
+            }
             if matches!(
                 self.sim.screen,
                 GameScreen::MissionVictory | GameScreen::GameOver
@@ -2019,5 +2043,28 @@ mod tests {
             app.sim.weapons().active_slot().is_reloading(),
             "KeyR pressed between 60Hz fixed ticks must still trigger reload at high FPS"
         );
+    }
+
+    #[test]
+    fn story_mode_cutscene_exit_restores_top_down_gameplay_camera() {
+        let mut app = MinigoreApp::new(false, None);
+        let mut ctx = EngineContext::new_headless(EngineConfig::default());
+        app.on_init(&mut ctx).expect("init");
+
+        app.sim.start_story_chapter(0);
+        app.on_update(&mut ctx);
+        assert_eq!(app.sim.screen, GameScreen::Cutscene);
+        assert!(
+            app.camera.pitch_deg < 25.0,
+            "cutscene should temporarily use low cinematic pitch, got {}",
+            app.camera.pitch_deg
+        );
+
+        app.sim.skip_cutscene();
+        app.on_update(&mut ctx);
+        assert_eq!(app.sim.screen, GameScreen::Playing);
+        assert!((app.camera.pitch_deg - 42.0).abs() < 0.01);
+        assert!((app.camera.distance - 11.2).abs() < 0.01);
+        assert!(app.camera.yaw_deg.abs() < 0.01);
     }
 }

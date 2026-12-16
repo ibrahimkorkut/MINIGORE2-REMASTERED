@@ -14,6 +14,9 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 
 ## Key Features
 
+- **Clean Rig Blender Cycles Cutscenes & Top-Down Story Camera Restore (`V1.9`)**:
+  - Eliminated multi-track glTF NLA stacking in `blender/scripts/build_v18_cinematics.py` (`place_glb()` clears all imported NLA tracks and resets pose bones before grounding and binding a single clean clip), re-staged all 21 cinematics with **elevated 3/4 wide diorama framing**, and re-rendered all 21 `.mgcv` streams (`83.76 MB`) on Colab NVIDIA T4 (`GPU:OPTIX` + GPU `OpenImageDenoise`).
+  - Added `restore_gameplay_camera()` in `crates/game/src/app.rs` so exiting any Story Mode cutscene immediately restores classic top-down framing (`pitch_deg = 42.0`, `distance = 11.2`, `yaw_deg = 0.0`).
 - **Blender 5.2 Cycles GPU 3D VFX Story Cinematics (`V1.8`)**:
   - Upgraded all **21 Story Mode cutscenes** (`7 Chapters × Intro / Boss / Victory`) into standalone CinemaScope (`1024×384`, 24 fps) **Blender 5.2 Cycles GPU** (`OPTIX` + `OpenImageDenoise` + `AgX` + `Motion Blur` + `Fog Glow`) 3D VFX productions featuring swirling 4D-Noise rift portals, pyroclastic fireballs, branching 3D lightning, bounded volumetric fog, DoF-bokeh snow/rain/embers, and a searchlight rescue helicopter.
   - Streamed cleanly inside the CinemaScope letterbox viewport via a pure-Rust `MGCV0001` background decoder (`crates/game/src/story/cinematic_player.rs`).
@@ -60,6 +63,15 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 ---
 
 ## Screenshots
+
+### V1.9 Clean Blender Rigs & Elevated 3/4 Framing
+| Ch.1 Boss — Upright Lumberjack Titan (`63 FPS`) | Ch.2 Boss — Clean Wormwolf & Pentagram (`69 FPS`) |
+|---|---|
+| ![Story Ch.1 Boss V1.9](documentation/v19_cutscene_ch1_boss.png) | ![Story Ch.2 Boss V1.9](documentation/v19_cutscene_ch2_boss.png) |
+
+| Ch.7 Finale — Jenny Rescue Overhead Framing (`73 FPS`) |
+|---|
+| ![Story Ch.7 Victory V1.9](documentation/v19_cutscene_ch7_victory.png) |
 
 ### V1.8 Blender 5.2 Cycles GPU 3D VFX Story Cinematics
 | Ch.1 Intro — Rift Portal & Abduction | Ch.5 Boss — Electric Storm & Frankenstein |

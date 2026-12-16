@@ -272,6 +272,22 @@ def place_glb(
     anim_offset=0,
 ):
     root, objs, actions = import_glb(scene, rel_path, name_prefix, col=col)
+    arm = next((o for o in objs if o.type == "ARMATURE"), None)
+
+    # CRITICAL: import_scene.gltf leaves all 9 NLA tracks active/stacked (including Death/Hit),
+    # which folds characters in half. Strip imported NLA tracks and reset pose bones BEFORE grounding/posing.
+    if arm is not None:
+        if arm.animation_data:
+            for t in list(arm.animation_data.nla_tracks):
+                arm.animation_data.nla_tracks.remove(t)
+            arm.animation_data.action = None
+        for pb in arm.pose.bones:
+            pb.location = Vector((0.0, 0.0, 0.0))
+            pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+            pb.rotation_euler = Euler((0.0, 0.0, 0.0), "XYZ")
+            pb.scale = Vector((1.0, 1.0, 1.0))
+        bpy.context.view_layer.update()
+
     root.scale = Vector((scale, scale, scale))
     root.rotation_euler = Euler((0.0, 0.0, math.radians(yaw_deg)), "XYZ")
     root.location = Vector(loc)
@@ -282,7 +298,6 @@ def place_glb(
         root.location.z += float(loc[2]) - min_v.z
         bpy.context.view_layer.update()
 
-    arm = next((o for o in objs if o.type == "ARMATURE"), None)
     if arm is not None and actions and anim_clip:
         chosen = None
         for act in actions:
@@ -1082,81 +1097,81 @@ def build_beat_scene(chapter_idx, beat_slug):
     place_glb(scene, env_map[chapter_idx], f"Env_{chapter_idx}", loc=(0, 0, 0), ground=False, col=col)
 
     # ------------------------------------------------------------------
-    # CHAPTER 1: WHISPERING FOREST
+    # CHAPTER 1: WHISPERING FOREST (Elevated 3/4 Wide Diorama Angle)
     # ------------------------------------------------------------------
     if chapter_idx == 1 and beat_slug == "intro":
         setup_world_sky(scene, (0.09, 0.16, 0.14), (0.03, 0.04, 0.08), strength=1.0)
-        build_volumetric_atmosphere(scene, color=(0.52, 0.72, 0.68), fog_density=0.010, col=col)
+        build_volumetric_atmosphere(scene, color=(0.52, 0.72, 0.68), fog_density=0.009, col=col)
         add_light(scene, "TwilightSun", "SUN", (6, -8, 12), rot_deg=(58, 12, -28), energy=3.2, color=(0.78, 0.92, 0.85), size=3.5, col=col)
-        add_stage_key_fill(scene, (-2.3, -1.2, 0), (1.6, 2.0, 0), key_color=(0.82, 0.94, 1.0), rim_color=(1.0, 0.52, 0.88), key_energy=340.0, col=col)
+        add_stage_key_fill(scene, (-2.6, -0.4, 0), (2.0, 1.2, 0), key_color=(0.82, 0.94, 1.0), rim_color=(1.0, 0.52, 0.88), key_energy=340.0, col=col)
 
-        _, j_objs, _ = place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.35, -1.1, 0.0), yaw_deg=128.0, anim_clip="Shoot", col=col)
+        _, j_objs, _ = place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.6, -0.4, 0.0), yaw_deg=82.0, anim_clip="Shoot", col=col)
         attach_weapon_to_hero(scene, j_objs, "weapons/weapon_shotgun.glb", "JohnShotgun", col=col)
-        build_muzzle_flash(scene, (-1.6, -0.4, 0.78), yaw_deg=128.0, fire_frames=(18, 42, 74), col=col)
+        build_muzzle_flash(scene, (-1.75, -0.25, 0.78), yaw_deg=82.0, fire_frames=(18, 42, 74), col=col)
 
-        mj_root, _, _ = place_glb(scene, "environments/story_metusalem_jenny.glb", "MetusalemJenny", loc=(1.7, 1.9, 0.0), yaw_deg=-28.0, scale=1.05, col=col)
-        keyframe_loc_rot(mj_root, keys_loc=[(1, (1.7, 1.9, 0.05)), (48, (1.75, 2.05, 0.45)), (frames, (1.8, 2.2, 0.75))])
+        mj_root, _, _ = place_glb(scene, "environments/story_metusalem_jenny.glb", "MetusalemJenny", loc=(2.0, 1.2, 0.0), yaw_deg=-42.0, scale=1.05, col=col)
+        keyframe_loc_rot(mj_root, keys_loc=[(1, (2.0, 1.2, 0.05)), (48, (2.05, 1.35, 0.40)), (frames, (2.1, 1.5, 0.65))])
 
-        place_glb(scene, "environments/prop_merchant_wagon.glb", "MerchantWagon", loc=(-3.6, 2.8, 0.0), yaw_deg=30.0, col=col)
-        place_glb(scene, "environments/prop_merchant_idle.glb", "MerchantIdle", loc=(-2.2, 2.2, 0.0), yaw_deg=20.0, col=col)
-        place_glb(scene, "environments/prop_explosive_barrel.glb", "Barrel", loc=(4.4, 4.8, 0.0), col=col)
-        build_rift_portal(scene, (1.8, 3.3, 1.75), scale=1.1, color_a=(0.55, 0.10, 1.0), color_b=(1.0, 0.18, 0.72), frames=frames, col=col)
-        build_fireball_explosion(scene, (4.4, 4.8, 0.0), peak_frame=44, scale=0.90, frames=frames, col=col)
+        place_glb(scene, "environments/prop_merchant_wagon.glb", "MerchantWagon", loc=(-3.8, 3.0, 0.0), yaw_deg=30.0, col=col)
+        place_glb(scene, "environments/prop_merchant_idle.glb", "MerchantIdle", loc=(-2.3, 2.5, 0.0), yaw_deg=15.0, col=col)
+        place_glb(scene, "environments/prop_explosive_barrel.glb", "Barrel", loc=(4.6, 3.8, 0.0), col=col)
+        build_rift_portal(scene, (2.2, 2.6, 1.75), scale=1.1, color_a=(0.55, 0.10, 1.0), color_b=(1.0, 0.18, 0.72), frames=frames, col=col)
+        build_fireball_explosion(scene, (4.6, 3.8, 0.0), peak_frame=44, scale=0.88, frames=frames, col=col)
         build_weather_particles(scene, "embers", 32, frames=frames, seed=11, col=col)
         build_cinematic_camera(
             scene,
             [
-                (1, (-2.6, -8.6, 2.25), (0.0, 1.0, 1.45)),
-                (48, (-1.8, -8.1, 2.10), (0.2, 1.2, 1.55)),
-                (frames, (-1.1, -8.3, 2.30), (0.3, 1.4, 1.60)),
+                (1, (-2.6, -10.8, 4.7), (0.0, 0.8, 1.25)),
+                (48, (-0.6, -10.4, 4.5), (0.1, 0.9, 1.30)),
+                (frames, (1.4, -10.6, 4.8), (0.2, 1.0, 1.35)),
             ],
             lens_mm=34.0,
-            fstop=2.8,
+            fstop=3.2,
             shake_amp=0.04,
             col=col,
         )
 
     elif chapter_idx == 1 and beat_slug == "boss":
         setup_world_sky(scene, (0.24, 0.10, 0.07), (0.04, 0.03, 0.06), strength=1.0)
-        build_volumetric_atmosphere(scene, color=(0.85, 0.45, 0.30), fog_density=0.011, col=col)
+        build_volumetric_atmosphere(scene, color=(0.85, 0.45, 0.30), fog_density=0.009, col=col)
         add_light(scene, "SunsetSun", "SUN", (6, 8, 9), rot_deg=(115, 0, 155), energy=3.8, color=(1.0, 0.55, 0.28), size=4.0, col=col)
-        add_stage_key_fill(scene, (-2.4, -1.2, 0), (1.5, 1.8, 0), key_color=(0.80, 0.90, 1.0), rim_color=(1.0, 0.50, 0.22), key_energy=360.0, col=col)
+        add_stage_key_fill(scene, (-2.6, -0.4, 0), (1.8, 1.0, 0), key_color=(0.80, 0.90, 1.0), rim_color=(1.0, 0.50, 0.22), key_energy=360.0, col=col)
 
-        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.4, -1.2, 0.0), yaw_deg=128.0, anim_clip="Shoot", col=col)
-        build_muzzle_flash(scene, (-1.65, -0.5, 0.75), yaw_deg=128.0, fire_frames=(16, 38, 56), col=col)
-        boss, _, _ = place_glb(scene, "bosses/boss_lumberjack_titan_lod0.glb", "Lumberjack", loc=(1.5, 1.8, 0.0), yaw_deg=-26.0, scale=1.15, anim_clip="Attack", col=col)
-        keyframe_loc_rot(boss, keys_loc=[(1, (1.5, 2.3, 0.0)), (36, (1.3, 1.5, 0.0)), (frames, (1.4, 1.8, 0.0))])
-        build_fireball_explosion(scene, (3.8, 3.8, 0.0), peak_frame=34, scale=0.85, frames=frames, col=col)
+        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.6, -0.4, 0.0), yaw_deg=82.0, anim_clip="Shoot", col=col)
+        build_muzzle_flash(scene, (-1.75, -0.25, 0.75), yaw_deg=82.0, fire_frames=(16, 38, 56), col=col)
+        boss, _, _ = place_glb(scene, "bosses/boss_lumberjack_titan_lod0.glb", "Lumberjack", loc=(1.8, 1.0, 0.0), yaw_deg=-48.0, scale=1.15, anim_clip="Attack", col=col)
+        keyframe_loc_rot(boss, keys_loc=[(1, (1.9, 1.4, 0.0)), (36, (1.6, 0.8, 0.0)), (frames, (1.8, 1.0, 0.0))])
+        build_fireball_explosion(scene, (4.2, 3.2, 0.0), peak_frame=34, scale=0.85, frames=frames, col=col)
         build_weather_particles(scene, "embers", 36, frames=frames, seed=12, col=col)
         build_cinematic_camera(
             scene,
             [
-                (1, (-2.2, -8.4, 2.05), (0.0, 0.8, 1.45)),
-                (36, (-1.5, -7.9, 1.95), (0.1, 0.9, 1.55)),
-                (frames, (-0.9, -8.2, 2.15), (0.1, 0.9, 1.50)),
+                (1, (-2.2, -10.6, 4.6), (-0.1, 0.5, 1.25)),
+                (36, (0.0, -10.2, 4.4), (0.0, 0.6, 1.35)),
+                (frames, (1.6, -10.5, 4.7), (0.0, 0.6, 1.30)),
             ],
             lens_mm=34.0,
-            fstop=2.8,
+            fstop=3.2,
             shake_amp=0.05,
             col=col,
         )
 
     elif chapter_idx == 1 and beat_slug == "victory":
         setup_world_sky(scene, (0.95, 0.65, 0.35), (0.28, 0.45, 0.72), strength=1.2)
-        build_volumetric_atmosphere(scene, color=(1.0, 0.82, 0.55), fog_density=0.009, col=col)
+        build_volumetric_atmosphere(scene, color=(1.0, 0.82, 0.55), fog_density=0.008, col=col)
         add_light(scene, "DawnSun", "SUN", (8, 8, 8), rot_deg=(110, 0, 145), energy=4.5, color=(1.0, 0.82, 0.52), size=2.5, col=col)
-        add_stage_key_fill(scene, (-2.2, -1.0, 0), (1.6, 1.8, 0), key_color=(1.0, 0.94, 0.82), rim_color=(1.0, 0.75, 0.38), key_energy=300.0, col=col)
+        add_stage_key_fill(scene, (-2.5, -0.3, 0), (1.8, 1.2, 0), key_color=(1.0, 0.94, 0.82), rim_color=(1.0, 0.75, 0.38), key_energy=300.0, col=col)
 
-        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.2, -1.0, 0.0), yaw_deg=132.0, anim_clip="Idle", col=col)
-        m_root, _, _ = place_glb(scene, "environments/story_merchant_takeoff.glb", "MerchantTakeoff", loc=(1.6, 1.8, 0.0), yaw_deg=-26.0, col=col)
-        keyframe_loc_rot(m_root, keys_loc=[(1, (1.6, 1.8, 0.0)), (frames, (1.7, 2.1, 0.9))])
-        build_rift_portal(scene, (4.2, 6.2, 2.0), scale=0.80, color_a=(0.35, 0.85, 0.95), color_b=(0.65, 0.35, 1.0), frames=frames, col=col)
+        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.5, -0.3, 0.0), yaw_deg=78.0, anim_clip="Idle", col=col)
+        m_root, _, _ = place_glb(scene, "environments/story_merchant_takeoff.glb", "MerchantTakeoff", loc=(1.8, 1.2, 0.0), yaw_deg=-40.0, col=col)
+        keyframe_loc_rot(m_root, keys_loc=[(1, (1.8, 1.2, 0.0)), (frames, (1.9, 1.4, 0.85))])
+        build_rift_portal(scene, (4.4, 5.4, 2.0), scale=0.80, color_a=(0.35, 0.85, 0.95), color_b=(0.65, 0.35, 1.0), frames=frames, col=col)
         build_weather_particles(scene, "fireflies", 30, frames=frames, seed=13, col=col)
         build_cinematic_camera(
             scene,
-            [(1, (-2.2, -8.5, 2.2), (0.1, 1.0, 1.4)), (frames, (-1.2, -8.2, 2.35), (0.3, 1.2, 1.6))],
+            [(1, (-2.2, -10.8, 4.7), (0.0, 0.8, 1.25)), (frames, (1.0, -10.4, 4.9), (0.2, 1.0, 1.40))],
             lens_mm=35.0,
-            fstop=2.8,
+            fstop=3.2,
             col=col,
         )
 
@@ -1165,62 +1180,62 @@ def build_beat_scene(chapter_idx, beat_slug):
     # ------------------------------------------------------------------
     elif chapter_idx == 2 and beat_slug == "intro":
         setup_world_sky(scene, (0.07, 0.12, 0.22), (0.01, 0.02, 0.05), strength=0.95)
-        build_volumetric_atmosphere(scene, color=(0.40, 0.62, 0.92), fog_density=0.013, col=col)
+        build_volumetric_atmosphere(scene, color=(0.40, 0.62, 0.92), fog_density=0.011, col=col)
         add_light(scene, "MoonSun", "SUN", (-6, 10, 14), rot_deg=(120, 0, -145), energy=2.8, color=(0.62, 0.80, 1.0), size=2.0, col=col)
-        add_stage_key_fill(scene, (-2.2, -1.2, 0), (1.8, 2.2, 0), key_color=(0.65, 0.84, 1.0), rim_color=(0.38, 0.95, 1.0), key_energy=340.0, col=col)
+        add_stage_key_fill(scene, (-2.5, -0.4, 0), (1.8, 1.4, 0), key_color=(0.65, 0.84, 1.0), rim_color=(0.38, 0.95, 1.0), key_energy=340.0, col=col)
 
-        _, j_objs, _ = place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.2, -1.2, 0.0), yaw_deg=132.0, anim_clip="Run", col=col)
+        _, j_objs, _ = place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.5, -0.4, 0.0), yaw_deg=85.0, anim_clip="Run", col=col)
         attach_weapon_to_hero(scene, j_objs, "weapons/weapon_shotgun.glb", "JohnWpn", col=col)
-        place_glb(scene, "zombies/zombie_basic_lod0.glb", "Z1", loc=(1.8, 2.4, 0.0), yaw_deg=-22.0, anim_clip="Walk", col=col)
-        place_glb(scene, "zombies/zombie_fast_lod0.glb", "Z2", loc=(0.4, 3.6, 0.0), yaw_deg=-10.0, anim_clip="Run", col=col)
-        place_glb(scene, "environments/prop_gravestone.glb", "Grave1", loc=(2.8, 0.6, 0.0), yaw_deg=15.0, col=col)
+        place_glb(scene, "zombies/zombie_basic_lod0.glb", "Z1", loc=(1.8, 1.2, 0.0), yaw_deg=-45.0, anim_clip="Walk", col=col)
+        place_glb(scene, "zombies/zombie_fast_lod0.glb", "Z2", loc=(0.6, 2.8, 0.0), yaw_deg=-30.0, anim_clip="Run", col=col)
+        place_glb(scene, "environments/prop_gravestone.glb", "Grave1", loc=(3.2, 0.2, 0.0), yaw_deg=15.0, col=col)
         build_weather_particles(scene, "wisps", 26, frames=frames, seed=21, col=col)
         build_cinematic_camera(
             scene,
-            [(1, (-2.2, -8.5, 2.15), (0.0, 1.0, 1.3)), (frames, (-1.1, -8.0, 2.25), (0.2, 1.2, 1.35))],
+            [(1, (-2.2, -10.8, 4.7), (0.0, 0.8, 1.2)), (frames, (1.2, -10.4, 4.8), (0.2, 1.0, 1.25))],
             lens_mm=34.0,
-            fstop=2.8,
+            fstop=3.2,
             col=col,
         )
 
     elif chapter_idx == 2 and beat_slug == "boss":
         setup_world_sky(scene, (0.08, 0.16, 0.18), (0.02, 0.03, 0.06), strength=0.95)
-        build_volumetric_atmosphere(scene, color=(0.38, 0.85, 0.72), fog_density=0.012, col=col)
+        build_volumetric_atmosphere(scene, color=(0.38, 0.85, 0.72), fog_density=0.010, col=col)
         add_light(scene, "MoonBack", "SUN", (4, 10, 12), rot_deg=(118, 0, 160), energy=3.0, color=(0.55, 0.88, 1.0), size=2.5, col=col)
-        add_light(scene, "NecroRim", "POINT", (1.4, 2.6, 2.2), energy=260.0, color=(0.32, 1.0, 0.52), size=1.4, col=col)
-        add_stage_key_fill(scene, (-2.4, -1.2, 0), (1.4, 1.8, 0), key_color=(0.72, 0.90, 1.0), rim_color=(0.32, 1.0, 0.60), key_energy=360.0, col=col)
+        add_light(scene, "NecroRim", "POINT", (1.6, 2.0, 2.2), energy=260.0, color=(0.32, 1.0, 0.52), size=1.4, col=col)
+        add_stage_key_fill(scene, (-2.6, -0.4, 0), (1.7, 1.2, 0), key_color=(0.72, 0.90, 1.0), rim_color=(0.32, 1.0, 0.60), key_energy=360.0, col=col)
 
-        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.4, -1.2, 0.0), yaw_deg=128.0, anim_clip="Shoot", col=col)
-        build_muzzle_flash(scene, (-1.65, -0.5, 0.76), yaw_deg=128.0, fire_frames=(14, 34, 54), col=col)
-        ww, _, _ = place_glb(scene, "bosses/boss_wormwolf_lod0.glb", "Wormwolf", loc=(1.5, 2.0, 0.0), yaw_deg=-26.0, scale=0.95, anim_clip="Walk", col=col)
-        keyframe_loc_rot(ww, keys_loc=[(1, (1.5, 2.6, 0.0)), (28, (1.4, 1.9, 0.0)), (frames, (1.3, 1.7, 0.0))])
-        build_fireball_explosion(scene, (3.2, 3.4, 0.0), peak_frame=28, scale=0.80, frames=frames, col=col)
+        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.6, -0.4, 0.0), yaw_deg=82.0, anim_clip="Shoot", col=col)
+        build_muzzle_flash(scene, (-1.75, -0.25, 0.76), yaw_deg=82.0, fire_frames=(14, 34, 54), col=col)
+        ww, _, _ = place_glb(scene, "bosses/boss_wormwolf_lod0.glb", "Wormwolf", loc=(1.7, 1.2, 0.0), yaw_deg=-48.0, scale=1.08, anim_clip="Attack", col=col)
+        keyframe_loc_rot(ww, keys_loc=[(1, (1.8, 1.6, 0.0)), (28, (1.6, 1.1, 0.0)), (frames, (1.5, 1.0, 0.0))])
+        build_fireball_explosion(scene, (3.8, 3.0, 0.0), peak_frame=28, scale=0.80, frames=frames, col=col)
         build_weather_particles(scene, "wisps", 24, frames=frames, seed=22, col=col)
         build_cinematic_camera(
             scene,
-            [(1, (-2.1, -8.4, 2.05), (0.0, 0.9, 1.35)), (28, (-1.5, -8.0, 1.95), (0.1, 1.0, 1.45)), (frames, (-0.9, -8.2, 2.10), (0.1, 0.9, 1.40))],
+            [(1, (-2.0, -10.6, 4.6), (0.0, 0.6, 1.25)), (28, (0.0, -10.2, 4.4), (0.1, 0.7, 1.30)), (frames, (1.5, -10.5, 4.7), (0.1, 0.6, 1.25))],
             lens_mm=34.0,
-            fstop=2.8,
+            fstop=3.2,
             shake_amp=0.05,
             col=col,
         )
 
     elif chapter_idx == 2 and beat_slug == "victory":
         setup_world_sky(scene, (0.28, 0.36, 0.52), (0.06, 0.09, 0.16), strength=1.05)
-        build_volumetric_atmosphere(scene, color=(0.65, 0.78, 0.95), fog_density=0.009, col=col)
+        build_volumetric_atmosphere(scene, color=(0.65, 0.78, 0.95), fog_density=0.008, col=col)
         add_light(scene, "MoonSun", "SUN", (6, 8, 10), rot_deg=(115, 0, 140), energy=3.4, color=(0.82, 0.90, 1.0), size=2.5, col=col)
-        add_stage_key_fill(scene, (-2.2, -1.0, 0), (1.6, 1.6, 0), key_color=(0.82, 0.90, 1.0), rim_color=(1.0, 0.78, 0.35), key_energy=320.0, col=col)
+        add_stage_key_fill(scene, (-2.4, -0.3, 0), (1.8, 1.2, 0), key_color=(0.82, 0.90, 1.0), rim_color=(1.0, 0.78, 0.35), key_energy=320.0, col=col)
 
-        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.2, -1.0, 0.0), yaw_deg=132.0, anim_clip="Idle", col=col)
-        place_glb(scene, "environments/story_merchant_landing.glb", "MerchantLand", loc=(1.8, 1.8, 0.0), yaw_deg=-26.0, col=col)
+        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.4, -0.3, 0.0), yaw_deg=78.0, anim_clip="Idle", col=col)
+        place_glb(scene, "environments/story_merchant_landing.glb", "MerchantLand", loc=(1.9, 1.2, 0.0), yaw_deg=-38.0, col=col)
         place_glb(scene, "weapons/loot_chest.glb", "Chest", loc=(0.0, 0.4, 0.0), yaw_deg=15.0, scale=1.2, col=col)
         add_light(scene, "ChestGlow", "POINT", (0.0, 0.4, 0.8), energy=180.0, color=(1.0, 0.78, 0.22), size=0.6, col=col)
         build_weather_particles(scene, "wisps", 18, frames=frames, seed=23, col=col)
         build_cinematic_camera(
             scene,
-            [(1, (-2.1, -8.4, 2.15), (0.0, 0.8, 1.25)), (frames, (-1.1, -8.0, 2.25), (0.1, 0.9, 1.30))],
+            [(1, (-2.1, -10.6, 4.7), (0.0, 0.6, 1.15)), (frames, (1.1, -10.2, 4.8), (0.1, 0.7, 1.20))],
             lens_mm=34.0,
-            fstop=2.8,
+            fstop=3.2,
             col=col,
         )
 
@@ -1229,38 +1244,38 @@ def build_beat_scene(chapter_idx, beat_slug):
     # ------------------------------------------------------------------
     elif chapter_idx == 3 and beat_slug == "intro":
         setup_world_sky(scene, (0.25, 0.55, 0.75), (0.04, 0.14, 0.28), strength=1.1)
-        build_volumetric_atmosphere(scene, color=(0.68, 0.86, 1.0), fog_density=0.010, col=col)
+        build_volumetric_atmosphere(scene, color=(0.68, 0.86, 1.0), fog_density=0.009, col=col)
         add_light(scene, "AuroraSun", "SUN", (-6, 8, 10), rot_deg=(112, 0, -140), energy=3.5, color=(0.68, 0.94, 1.0), size=2.5, col=col)
-        add_stage_key_fill(scene, (-2.2, -1.0, 0), (1.4, 0.8, 0), key_color=(0.86, 0.94, 1.0), rim_color=(0.45, 0.88, 1.0), key_energy=320.0, col=col)
+        add_stage_key_fill(scene, (-2.4, -0.3, 0), (1.6, 0.6, 0), key_color=(0.86, 0.94, 1.0), rim_color=(0.45, 0.88, 1.0), key_energy=320.0, col=col)
 
-        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.2, -1.0, 0.0), yaw_deg=132.0, anim_clip="Shoot", col=col)
-        build_muzzle_flash(scene, (-1.5, -0.35, 0.75), yaw_deg=132.0, fire_frames=(18, 42), col=col)
-        place_glb(scene, "characters/santa_hero_lod0.glb", "Santa", loc=(1.4, 0.9, 0.0), yaw_deg=-25.0, anim_clip="Special", col=col)
+        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.4, -0.3, 0.0), yaw_deg=82.0, anim_clip="Shoot", col=col)
+        build_muzzle_flash(scene, (-1.6, -0.15, 0.75), yaw_deg=82.0, fire_frames=(18, 42), col=col)
+        place_glb(scene, "characters/santa_hero_lod0.glb", "Santa", loc=(1.6, 0.6, 0.0), yaw_deg=-45.0, anim_clip="Special", col=col)
         build_weather_particles(scene, "snow", 65, frames=frames, seed=31, col=col)
         build_cinematic_camera(
             scene,
-            [(1, (-2.1, -8.4, 2.1), (0.0, 0.3, 1.3)), (frames, (-1.0, -8.0, 2.2), (0.1, 0.4, 1.35))],
+            [(1, (-2.0, -10.6, 4.6), (0.0, 0.2, 1.2)), (frames, (1.2, -10.2, 4.8), (0.1, 0.3, 1.25))],
             lens_mm=34.0,
-            fstop=2.8,
+            fstop=3.2,
             col=col,
         )
 
     elif chapter_idx == 3 and beat_slug == "boss":
         setup_world_sky(scene, (0.16, 0.42, 0.65), (0.03, 0.08, 0.20), strength=1.0)
-        build_volumetric_atmosphere(scene, color=(0.52, 0.86, 1.0), fog_density=0.012, col=col)
+        build_volumetric_atmosphere(scene, color=(0.52, 0.86, 1.0), fog_density=0.010, col=col)
         add_light(scene, "FrostSun", "SUN", (6, 8, 12), rot_deg=(116, 0, 150), energy=3.4, color=(0.62, 0.90, 1.0), size=3.0, col=col)
-        add_light(scene, "FrostGlow", "POINT", (1.4, 1.8, 1.6), energy=280.0, color=(0.25, 0.82, 1.0), size=1.2, col=col)
-        add_stage_key_fill(scene, (-2.3, -1.2, 0), (1.4, 1.8, 0), key_color=(0.82, 0.94, 1.0), rim_color=(0.32, 0.88, 1.0), key_energy=360.0, col=col)
+        add_light(scene, "FrostGlow", "POINT", (1.7, 1.2, 1.6), energy=280.0, color=(0.25, 0.82, 1.0), size=1.2, col=col)
+        add_stage_key_fill(scene, (-2.5, -0.4, 0), (1.7, 1.2, 0), key_color=(0.82, 0.94, 1.0), rim_color=(0.32, 0.88, 1.0), key_energy=360.0, col=col)
 
-        place_glb(scene, "characters/santa_hero_lod0.glb", "Santa", loc=(-2.3, -1.2, 0.0), yaw_deg=128.0, anim_clip="Shoot", col=col)
-        place_glb(scene, "bosses/boss_winter_general_lod0.glb", "WinterGen", loc=(1.4, 1.8, 0.0), yaw_deg=-24.0, scale=1.15, anim_clip="Attack", col=col)
-        build_ice_spikes(scene, (1.4, 1.8, 0.0), frames=frames, col=col)
+        place_glb(scene, "characters/santa_hero_lod0.glb", "Santa", loc=(-2.5, -0.4, 0.0), yaw_deg=82.0, anim_clip="Shoot", col=col)
+        place_glb(scene, "bosses/boss_winter_general_lod0.glb", "WinterGen", loc=(1.7, 1.2, 0.0), yaw_deg=-48.0, scale=1.15, anim_clip="Attack", col=col)
+        build_ice_spikes(scene, (1.7, 1.2, 0.0), frames=frames, col=col)
         build_weather_particles(scene, "snow", 70, frames=frames, seed=32, col=col)
         build_cinematic_camera(
             scene,
-            [(1, (-2.1, -8.5, 2.05), (0.0, 0.8, 1.4)), (frames, (-1.0, -8.0, 2.2), (0.2, 1.0, 1.45))],
+            [(1, (-2.0, -10.7, 4.6), (0.0, 0.5, 1.25)), (frames, (1.4, -10.3, 4.8), (0.2, 0.7, 1.30))],
             lens_mm=34.0,
-            fstop=2.8,
+            fstop=3.2,
             shake_amp=0.04,
             col=col,
         )
@@ -1269,16 +1284,16 @@ def build_beat_scene(chapter_idx, beat_slug):
         setup_world_sky(scene, (0.85, 0.68, 0.52), (0.22, 0.42, 0.68), strength=1.15)
         build_volumetric_atmosphere(scene, color=(0.95, 0.86, 0.78), fog_density=0.008, col=col)
         add_light(scene, "WarmSnowSun", "SUN", (7, 9, 9), rot_deg=(110, 0, 140), energy=4.0, color=(1.0, 0.84, 0.65), size=2.2, col=col)
-        add_stage_key_fill(scene, (-2.0, -0.9, 0), (1.3, 0.4, 0), key_color=(1.0, 0.94, 0.86), rim_color=(1.0, 0.75, 0.45), key_energy=280.0, col=col)
+        add_stage_key_fill(scene, (-2.2, -0.3, 0), (1.5, 0.3, 0), key_color=(1.0, 0.94, 0.86), rim_color=(1.0, 0.75, 0.45), key_energy=280.0, col=col)
 
-        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.0, -0.9, 0.0), yaw_deg=132.0, anim_clip="Idle", col=col)
-        place_glb(scene, "characters/santa_hero_lod0.glb", "Santa", loc=(1.3, 0.4, 0.0), yaw_deg=-138.0, anim_clip="Special", col=col)
+        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.2, -0.3, 0.0), yaw_deg=76.0, anim_clip="Idle", col=col)
+        place_glb(scene, "characters/santa_hero_lod0.glb", "Santa", loc=(1.5, 0.3, 0.0), yaw_deg=-76.0, anim_clip="Special", col=col)
         build_weather_particles(scene, "snow", 30, frames=frames, seed=33, col=col)
         build_cinematic_camera(
             scene,
-            [(1, (-2.0, -8.3, 2.1), (-0.1, 0.0, 1.3)), (frames, (-1.0, -8.0, 2.2), (0.0, 0.1, 1.35))],
+            [(1, (-1.9, -10.4, 4.6), (-0.1, 0.0, 1.2)), (frames, (1.1, -10.1, 4.7), (0.0, 0.1, 1.25))],
             lens_mm=35.0,
-            fstop=2.8,
+            fstop=3.2,
             col=col,
         )
 
@@ -1287,62 +1302,62 @@ def build_beat_scene(chapter_idx, beat_slug):
     # ------------------------------------------------------------------
     elif chapter_idx == 4 and beat_slug == "intro":
         setup_world_sky(scene, (0.98, 0.52, 0.18), (0.35, 0.12, 0.10), strength=1.2)
-        build_volumetric_atmosphere(scene, color=(0.98, 0.68, 0.36), fog_density=0.010, col=col)
+        build_volumetric_atmosphere(scene, color=(0.98, 0.68, 0.36), fog_density=0.009, col=col)
         add_light(scene, "DesertSun", "SUN", (8, 9, 7), rot_deg=(106, 0, 138), energy=4.4, color=(1.0, 0.68, 0.34), size=2.5, col=col)
-        add_stage_key_fill(scene, (-2.1, -1.0, 0), (1.3, 0.6, 0), key_color=(1.0, 0.90, 0.75), rim_color=(1.0, 0.52, 0.18), key_energy=320.0, col=col)
+        add_stage_key_fill(scene, (-2.3, -0.3, 0), (1.5, 0.5, 0), key_color=(1.0, 0.90, 0.75), rim_color=(1.0, 0.52, 0.18), key_energy=320.0, col=col)
 
-        _, jerry_objs, _ = place_glb(scene, "characters/jerry_hero_lod0.glb", "Jerry", loc=(1.3, 0.6, 0.0), yaw_deg=-135.0, anim_clip="Shoot", col=col)
+        _, jerry_objs, _ = place_glb(scene, "characters/jerry_hero_lod0.glb", "Jerry", loc=(1.5, 0.5, 0.0), yaw_deg=-72.0, anim_clip="Shoot", col=col)
         attach_weapon_to_hero(scene, jerry_objs, "weapons/weapon_super_shotgun.glb", "JerrySG", col=col)
-        build_muzzle_flash(scene, (0.85, 1.25, 0.78), yaw_deg=-135.0, fire_frames=(16, 36, 56), col=col)
-        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.1, -1.0, 0.0), yaw_deg=132.0, anim_clip="Idle", col=col)
-        place_glb(scene, "environments/prop_explosive_barrel.glb", "DesertBarrel", loc=(3.8, 4.2, 0.0), col=col)
-        build_fireball_explosion(scene, (3.8, 4.2, 0.0), peak_frame=32, scale=0.85, frames=frames, col=col)
+        build_muzzle_flash(scene, (0.8, 0.7, 0.78), yaw_deg=-72.0, fire_frames=(16, 36, 56), col=col)
+        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.3, -0.3, 0.0), yaw_deg=78.0, anim_clip="Idle", col=col)
+        place_glb(scene, "environments/prop_explosive_barrel.glb", "DesertBarrel", loc=(4.2, 3.6, 0.0), col=col)
+        build_fireball_explosion(scene, (4.2, 3.6, 0.0), peak_frame=32, scale=0.85, frames=frames, col=col)
         build_weather_particles(scene, "sand", 45, frames=frames, seed=41, col=col)
         build_cinematic_camera(
             scene,
-            [(1, (-2.2, -8.4, 2.1), (0.0, 0.6, 1.3)), (frames, (-1.1, -8.0, 2.2), (0.2, 0.8, 1.35))],
+            [(1, (-2.0, -10.6, 4.6), (0.0, 0.4, 1.2)), (frames, (1.3, -10.2, 4.8), (0.2, 0.6, 1.25))],
             lens_mm=34.0,
-            fstop=2.8,
+            fstop=3.2,
             shake_amp=0.04,
             col=col,
         )
 
     elif chapter_idx == 4 and beat_slug == "boss":
         setup_world_sky(scene, (0.95, 0.38, 0.12), (0.24, 0.06, 0.06), strength=1.15)
-        build_volumetric_atmosphere(scene, color=(0.95, 0.55, 0.25), fog_density=0.011, col=col)
+        build_volumetric_atmosphere(scene, color=(0.95, 0.55, 0.25), fog_density=0.009, col=col)
         add_light(scene, "BlazeSun", "SUN", (6, 10, 8), rot_deg=(108, 0, 152), energy=4.2, color=(1.0, 0.55, 0.22), size=3.0, col=col)
-        add_stage_key_fill(scene, (-2.4, -1.2, 0), (1.4, 1.9, 0), key_color=(1.0, 0.86, 0.68), rim_color=(1.0, 0.45, 0.15), key_energy=340.0, col=col)
+        add_stage_key_fill(scene, (-2.6, -0.4, 0), (1.7, 1.2, 0), key_color=(1.0, 0.86, 0.68), rim_color=(1.0, 0.45, 0.15), key_energy=340.0, col=col)
 
-        place_glb(scene, "characters/jerry_hero_lod0.glb", "Jerry", loc=(-2.4, -1.2, 0.0), yaw_deg=128.0, anim_clip="Shoot", col=col)
-        build_muzzle_flash(scene, (-1.65, -0.5, 0.75), yaw_deg=128.0, fire_frames=(12, 32, 50), col=col)
-        cg, _, _ = place_glb(scene, "bosses/boss_cossack_general_lod0.glb", "CossackGen", loc=(1.4, 1.9, 0.0), yaw_deg=-24.0, scale=1.16, anim_clip="Attack", col=col)
-        keyframe_loc_rot(cg, keys_loc=[(1, (1.6, 2.7, 0.0)), (38, (1.3, 1.6, 0.0)), (frames, (1.4, 1.9, 0.0))])
-        build_fireball_explosion(scene, (-0.5, 4.2, 0.0), peak_frame=24, scale=0.80, frames=frames, col=col)
-        build_fireball_explosion(scene, (3.8, 3.6, 0.0), peak_frame=48, scale=0.85, frames=frames, col=col)
+        place_glb(scene, "characters/jerry_hero_lod0.glb", "Jerry", loc=(-2.6, -0.4, 0.0), yaw_deg=82.0, anim_clip="Shoot", col=col)
+        build_muzzle_flash(scene, (-1.75, -0.25, 0.75), yaw_deg=82.0, fire_frames=(12, 32, 50), col=col)
+        cg, _, _ = place_glb(scene, "bosses/boss_cossack_general_lod0.glb", "CossackGen", loc=(1.7, 1.2, 0.0), yaw_deg=-48.0, scale=1.16, anim_clip="Attack", col=col)
+        keyframe_loc_rot(cg, keys_loc=[(1, (1.9, 1.8, 0.0)), (38, (1.6, 1.0, 0.0)), (frames, (1.7, 1.2, 0.0))])
+        build_fireball_explosion(scene, (-0.5, 4.0, 0.0), peak_frame=24, scale=0.80, frames=frames, col=col)
+        build_fireball_explosion(scene, (4.0, 3.4, 0.0), peak_frame=48, scale=0.85, frames=frames, col=col)
         build_weather_particles(scene, "sand", 55, frames=frames, seed=42, col=col)
         build_cinematic_camera(
             scene,
-            [(1, (-2.1, -8.4, 2.05), (0.0, 0.9, 1.35)), (frames, (-1.0, -8.0, 2.15), (0.2, 1.1, 1.45))],
+            [(1, (-2.0, -10.6, 4.6), (0.0, 0.6, 1.25)), (frames, (1.4, -10.2, 4.8), (0.2, 0.8, 1.30))],
             lens_mm=34.0,
-            fstop=2.8,
+            fstop=3.2,
             shake_amp=0.05,
             col=col,
         )
 
     elif chapter_idx == 4 and beat_slug == "victory":
         setup_world_sky(scene, (0.95, 0.45, 0.20), (0.18, 0.10, 0.16), strength=1.15)
-        build_volumetric_atmosphere(scene, color=(0.90, 0.62, 0.42), fog_density=0.009, col=col)
+        build_volumetric_atmosphere(scene, color=(0.90, 0.62, 0.42), fog_density=0.008, col=col)
         add_light(scene, "DuskSun", "SUN", (7, 9, 6), rot_deg=(104, 0, 145), energy=4.0, color=(1.0, 0.60, 0.28), size=2.5, col=col)
-        add_stage_key_fill(scene, (-2.0, -0.9, 0), (1.4, 0.5, 0), key_color=(1.0, 0.88, 0.72), rim_color=(1.0, 0.55, 0.25), key_energy=300.0, col=col)
+        add_stage_key_fill(scene, (-2.2, -0.3, 0), (1.6, 0.4, 0), key_color=(1.0, 0.88, 0.72), rim_color=(1.0, 0.55, 0.25), key_energy=300.0, col=col)
 
-        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.0, -0.9, 0.0), yaw_deg=132.0, anim_clip="Idle", col=col)
-        place_glb(scene, "characters/jerry_hero_lod0.glb", "Jerry", loc=(1.4, 0.5, 0.0), yaw_deg=-138.0, anim_clip="Idle", col=col)
+        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.2, -0.3, 0.0), yaw_deg=76.0, anim_clip="Idle", col=col)
+        place_glb(scene, "characters/jerry_hero_lod0.glb", "Jerry", loc=(1.6, 0.4, 0.0), yaw_deg=-76.0, anim_clip="Idle", col=col)
         build_weather_particles(scene, "embers", 30, frames=frames, seed=43, col=col)
         build_cinematic_camera(
             scene,
-            [(1, (-2.1, -8.3, 2.1), (0.0, 0.1, 1.3)), (frames, (-1.0, -8.0, 2.2), (0.1, 0.2, 1.35))],
+            [(1, (-1.9, -10.5, 4.6), (0.0, 0.1, 1.2)), (frames, (1.1, -10.1, 4.7), (0.1, 0.2, 1.25))],
             lens_mm=35.0,
-            fstop=2.8,
+            fstop=3.2,
             col=col,
         )
 
@@ -1351,61 +1366,61 @@ def build_beat_scene(chapter_idx, beat_slug):
     # ------------------------------------------------------------------
     elif chapter_idx == 5 and beat_slug == "intro":
         setup_world_sky(scene, (0.12, 0.08, 0.16), (0.02, 0.02, 0.05), strength=0.95)
-        build_volumetric_atmosphere(scene, color=(0.65, 0.42, 0.48), fog_density=0.012, col=col)
+        build_volumetric_atmosphere(scene, color=(0.65, 0.42, 0.48), fog_density=0.010, col=col)
         add_light(scene, "MoonSun", "SUN", (-6, 10, 12), rot_deg=(118, 0, -145), energy=2.8, color=(0.68, 0.78, 1.0), size=2.5, col=col)
-        add_stage_key_fill(scene, (-2.3, -1.2, 0), (1.5, 2.0, 0), key_color=(0.78, 0.86, 1.0), rim_color=(1.0, 0.38, 0.14), key_energy=360.0, col=col)
+        add_stage_key_fill(scene, (-2.5, -0.4, 0), (1.7, 1.3, 0), key_color=(0.78, 0.86, 1.0), rim_color=(1.0, 0.38, 0.14), key_energy=360.0, col=col)
 
-        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.3, -1.2, 0.0), yaw_deg=128.0, anim_clip="Shoot", col=col)
-        build_muzzle_flash(scene, (-1.55, -0.5, 0.75), yaw_deg=128.0, fire_frames=(22, 46), col=col)
-        pm, _, _ = place_glb(scene, "environments/story_pit_monster.glb", "PitMonster", loc=(1.5, 2.0, 0.0), yaw_deg=-22.0, scale=1.08, col=col)
-        keyframe_loc_rot(pm, keys_loc=[(1, (1.5, 2.0, -0.8)), (36, (1.5, 2.0, 0.0)), (frames, (1.45, 1.95, 0.08))])
-        build_magma_pit(scene, (1.5, 2.0, 0.0), frames=frames, col=col)
+        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.5, -0.4, 0.0), yaw_deg=82.0, anim_clip="Shoot", col=col)
+        build_muzzle_flash(scene, (-1.65, -0.25, 0.75), yaw_deg=82.0, fire_frames=(22, 46), col=col)
+        pm, _, _ = place_glb(scene, "environments/story_pit_monster.glb", "PitMonster", loc=(1.7, 1.3, 0.0), yaw_deg=-42.0, scale=1.08, col=col)
+        keyframe_loc_rot(pm, keys_loc=[(1, (1.7, 1.3, -0.8)), (36, (1.7, 1.3, 0.0)), (frames, (1.65, 1.25, 0.08))])
+        build_magma_pit(scene, (1.7, 1.3, 0.0), frames=frames, col=col)
         build_weather_particles(scene, "embers", 38, frames=frames, seed=51, col=col)
         build_cinematic_camera(
             scene,
-            [(1, (-2.2, -8.5, 2.1), (0.0, 0.9, 1.3)), (frames, (-1.0, -8.0, 2.2), (0.2, 1.1, 1.4))],
+            [(1, (-2.1, -10.7, 4.7), (0.0, 0.6, 1.2)), (frames, (1.3, -10.3, 4.8), (0.2, 0.8, 1.3))],
             lens_mm=34.0,
-            fstop=2.8,
+            fstop=3.2,
             shake_amp=0.04,
             col=col,
         )
 
     elif chapter_idx == 5 and beat_slug == "boss":
         setup_world_sky(scene, (0.06, 0.14, 0.24), (0.01, 0.03, 0.07), strength=0.95)
-        build_volumetric_atmosphere(scene, color=(0.45, 0.75, 1.0), fog_density=0.012, col=col)
+        build_volumetric_atmosphere(scene, color=(0.45, 0.75, 1.0), fog_density=0.010, col=col)
         add_light(scene, "StormMoon", "SUN", (-5, 8, 12), rot_deg=(118, 0, -145), energy=2.8, color=(0.62, 0.82, 1.0), size=2.5, col=col)
-        add_stage_key_fill(scene, (-2.4, -1.2, 0), (1.4, 1.8, 0), key_color=(0.68, 0.86, 1.0), rim_color=(0.42, 0.90, 1.0), key_energy=380.0, col=col)
+        add_stage_key_fill(scene, (-2.6, -0.4, 0), (1.7, 1.2, 0), key_color=(0.68, 0.86, 1.0), rim_color=(0.42, 0.90, 1.0), key_energy=380.0, col=col)
 
-        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.4, -1.2, 0.0), yaw_deg=128.0, anim_clip="Shoot", col=col)
-        build_muzzle_flash(scene, (-1.65, -0.5, 0.76), yaw_deg=128.0, fire_frames=(14, 42), col=col)
-        place_glb(scene, "bosses/boss_frankenstein_lod0.glb", "Frankenstein", loc=(1.4, 1.8, 0.0), yaw_deg=-24.0, scale=1.18, anim_clip="Attack", col=col)
-        build_lightning_bolt(scene, (2.2, 2.4, 9.5), (1.4, 1.8, 1.9), (12, 34, 54), color=(0.42, 0.90, 1.0), seed=501, col=col)
-        build_lightning_bolt(scene, (-0.2, 3.2, 9.5), (1.3, 1.9, 1.7), (14, 36, 56), color=(0.65, 0.95, 1.0), seed=502, col=col)
+        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.6, -0.4, 0.0), yaw_deg=82.0, anim_clip="Shoot", col=col)
+        build_muzzle_flash(scene, (-1.75, -0.25, 0.76), yaw_deg=82.0, fire_frames=(14, 42), col=col)
+        place_glb(scene, "bosses/boss_frankenstein_lod0.glb", "Frankenstein", loc=(1.7, 1.2, 0.0), yaw_deg=-48.0, scale=1.18, anim_clip="Attack", col=col)
+        build_lightning_bolt(scene, (2.4, 1.8, 9.5), (1.7, 1.2, 1.9), (12, 34, 54), color=(0.42, 0.90, 1.0), seed=501, col=col)
+        build_lightning_bolt(scene, (0.2, 2.5, 9.5), (1.6, 1.3, 1.7), (14, 36, 56), color=(0.65, 0.95, 1.0), seed=502, col=col)
         build_weather_particles(scene, "rain", 50, frames=frames, seed=52, col=col)
         build_cinematic_camera(
             scene,
-            [(1, (-2.1, -8.5, 2.05), (0.0, 0.9, 1.4)), (34, (-1.5, -8.0, 1.95), (0.1, 1.0, 1.5)), (frames, (-0.9, -8.2, 2.15), (0.1, 1.0, 1.45))],
+            [(1, (-2.0, -10.8, 4.7), (0.0, 0.6, 1.3)), (34, (0.0, -10.4, 4.5), (0.1, 0.7, 1.4)), (frames, (1.5, -10.6, 4.8), (0.1, 0.7, 1.35))],
             lens_mm=34.0,
-            fstop=2.8,
+            fstop=3.2,
             shake_amp=0.06,
             col=col,
         )
 
     elif chapter_idx == 5 and beat_slug == "victory":
         setup_world_sky(scene, (0.25, 0.32, 0.45), (0.05, 0.08, 0.14), strength=1.05)
-        build_volumetric_atmosphere(scene, color=(0.72, 0.82, 0.95), fog_density=0.009, col=col)
+        build_volumetric_atmosphere(scene, color=(0.72, 0.82, 0.95), fog_density=0.008, col=col)
         add_light(scene, "MoonSun", "SUN", (6, 8, 10), rot_deg=(112, 0, 140), energy=3.4, color=(0.82, 0.90, 1.0), size=2.2, col=col)
-        add_stage_key_fill(scene, (-2.2, -1.0, 0), (1.6, 1.6, 0), key_color=(0.85, 0.92, 1.0), rim_color=(1.0, 0.72, 0.32), key_energy=320.0, col=col)
+        add_stage_key_fill(scene, (-2.4, -0.3, 0), (1.8, 1.2, 0), key_color=(0.85, 0.92, 1.0), rim_color=(1.0, 0.72, 0.32), key_energy=320.0, col=col)
 
-        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.2, -1.0, 0.0), yaw_deg=132.0, anim_clip="Idle", col=col)
-        place_glb(scene, "environments/story_merchant_landing.glb", "MerchantLand", loc=(1.6, 1.6, 0.0), yaw_deg=-26.0, col=col)
-        add_light(scene, "WagonWarm", "POINT", (1.4, 1.4, 1.4), energy=220.0, color=(1.0, 0.68, 0.25), size=0.8, col=col)
+        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.4, -0.3, 0.0), yaw_deg=78.0, anim_clip="Idle", col=col)
+        place_glb(scene, "environments/story_merchant_landing.glb", "MerchantLand", loc=(1.8, 1.2, 0.0), yaw_deg=-38.0, col=col)
+        add_light(scene, "WagonWarm", "POINT", (1.6, 1.0, 1.4), energy=220.0, color=(1.0, 0.68, 0.25), size=0.8, col=col)
         build_weather_particles(scene, "embers", 22, frames=frames, seed=53, col=col)
         build_cinematic_camera(
             scene,
-            [(1, (-2.1, -8.4, 2.15), (0.0, 0.8, 1.3)), (frames, (-1.1, -8.0, 2.25), (0.1, 0.9, 1.35))],
+            [(1, (-2.0, -10.6, 4.7), (0.0, 0.6, 1.2)), (frames, (1.2, -10.2, 4.8), (0.1, 0.7, 1.25))],
             lens_mm=34.0,
-            fstop=2.8,
+            fstop=3.2,
             col=col,
         )
 
@@ -1414,59 +1429,59 @@ def build_beat_scene(chapter_idx, beat_slug):
     # ------------------------------------------------------------------
     elif chapter_idx == 6 and beat_slug == "intro":
         setup_world_sky(scene, (0.05, 0.12, 0.14), (0.01, 0.02, 0.04), strength=0.92)
-        build_volumetric_atmosphere(scene, color=(0.35, 0.72, 0.62), fog_density=0.013, col=col)
+        build_volumetric_atmosphere(scene, color=(0.35, 0.72, 0.62), fog_density=0.011, col=col)
         add_light(scene, "ForestMoon", "SUN", (-5, 8, 12), rot_deg=(120, 0, -145), energy=2.8, color=(0.50, 0.88, 0.82), size=2.5, col=col)
-        add_stage_key_fill(scene, (-2.0, -1.0, 0), (1.4, 1.8, 0), key_color=(0.62, 0.90, 0.85), rim_color=(0.68, 0.45, 1.0), key_energy=340.0, col=col)
+        add_stage_key_fill(scene, (-2.2, -0.3, 0), (1.6, 1.4, 0), key_color=(0.62, 0.90, 0.85), rim_color=(0.68, 0.45, 1.0), key_energy=340.0, col=col)
 
-        _, j_objs, _ = place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.0, -1.0, 0.0), yaw_deg=135.0, anim_clip="Run", col=col)
+        _, j_objs, _ = place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.2, -0.3, 0.0), yaw_deg=85.0, anim_clip="Run", col=col)
         attach_weapon_to_hero(scene, j_objs, "weapons/weapon_assault_rifle.glb", "JohnAR", col=col)
-        build_lightning_bolt(scene, (-1.2, 5.5, 9.5), (-0.4, 5.0, 0.2), (18, 48), color=(0.72, 0.45, 1.0), seed=601, col=col)
+        build_lightning_bolt(scene, (-0.8, 5.0, 9.5), (0.0, 4.5, 0.2), (18, 48), color=(0.72, 0.45, 1.0), seed=601, col=col)
         build_weather_particles(scene, "rain", 55, frames=frames, seed=61, col=col)
         build_weather_particles(scene, "fireflies", 30, frames=frames, seed=62, col=col)
         build_cinematic_camera(
             scene,
-            [(1, (-2.1, -8.3, 2.1), (0.0, 0.8, 1.3)), (frames, (-1.0, -7.9, 2.2), (0.1, 1.0, 1.35))],
+            [(1, (-2.0, -10.5, 4.6), (0.0, 0.6, 1.2)), (frames, (1.2, -10.1, 4.7), (0.1, 0.8, 1.25))],
             lens_mm=34.0,
-            fstop=2.8,
+            fstop=3.2,
             col=col,
         )
 
     elif chapter_idx == 6 and beat_slug == "boss":
         setup_world_sky(scene, (0.12, 0.05, 0.22), (0.02, 0.01, 0.05), strength=0.95)
-        build_volumetric_atmosphere(scene, color=(0.52, 0.95, 0.45), fog_density=0.012, col=col)
+        build_volumetric_atmosphere(scene, color=(0.52, 0.95, 0.45), fog_density=0.010, col=col)
         add_light(scene, "NecroMoon", "SUN", (5, 9, 12), rot_deg=(118, 0, 150), energy=3.0, color=(0.68, 0.50, 1.0), size=2.5, col=col)
-        add_stage_key_fill(scene, (-2.4, -1.2, 0), (1.4, 1.8, 0), key_color=(0.75, 0.82, 1.0), rim_color=(0.35, 1.0, 0.48), key_energy=360.0, col=col)
+        add_stage_key_fill(scene, (-2.6, -0.4, 0), (1.7, 1.2, 0), key_color=(0.75, 0.82, 1.0), rim_color=(0.35, 1.0, 0.48), key_energy=360.0, col=col)
 
-        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.4, -1.2, 0.0), yaw_deg=128.0, anim_clip="Shoot", col=col)
-        build_muzzle_flash(scene, (-1.65, -0.5, 0.76), yaw_deg=128.0, fire_frames=(16, 38, 58), col=col)
-        nl, _, _ = place_glb(scene, "bosses/boss_necromancer_lord_lod0.glb", "NecroLord", loc=(1.4, 1.8, 0.0), yaw_deg=-24.0, scale=1.05, anim_clip="Idle", col=col)
-        keyframe_loc_rot(nl, keys_loc=[(1, (1.4, 1.8, 0.05)), (36, (1.4, 1.8, 0.35)), (frames, (1.4, 1.8, 0.08))])
-        build_rift_portal(scene, (1.4, 2.7, 1.4), scale=0.80, color_a=(0.25, 1.0, 0.35), color_b=(0.65, 0.15, 1.0), frames=frames, col=col)
-        build_lightning_bolt(scene, (1.4, 1.8, 8.5), (1.4, 1.8, 1.6), (20, 46), color=(0.45, 1.0, 0.55), seed=602, col=col)
+        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.6, -0.4, 0.0), yaw_deg=82.0, anim_clip="Shoot", col=col)
+        build_muzzle_flash(scene, (-1.75, -0.25, 0.76), yaw_deg=82.0, fire_frames=(16, 38, 58), col=col)
+        nl, _, _ = place_glb(scene, "bosses/boss_necromancer_lord_lod0.glb", "NecroLord", loc=(1.7, 1.2, 0.0), yaw_deg=-45.0, scale=1.08, anim_clip="Idle", col=col)
+        keyframe_loc_rot(nl, keys_loc=[(1, (1.7, 1.2, 0.05)), (36, (1.7, 1.2, 0.35)), (frames, (1.7, 1.2, 0.08))])
+        build_rift_portal(scene, (1.8, 2.2, 1.4), scale=0.80, color_a=(0.25, 1.0, 0.35), color_b=(0.65, 0.15, 1.0), frames=frames, col=col)
+        build_lightning_bolt(scene, (1.7, 1.2, 8.5), (1.7, 1.2, 1.6), (20, 46), color=(0.45, 1.0, 0.55), seed=602, col=col)
         build_weather_particles(scene, "rain", 50, frames=frames, seed=63, col=col)
         build_cinematic_camera(
             scene,
-            [(1, (-2.2, -9.2, 2.25), (0.0, 0.9, 1.55)), (frames, (-1.0, -8.8, 2.35), (0.2, 1.1, 1.60))],
+            [(1, (-2.0, -11.2, 4.9), (0.0, 0.7, 1.35)), (frames, (1.4, -10.8, 5.1), (0.2, 0.9, 1.40))],
             lens_mm=33.0,
-            fstop=2.8,
+            fstop=3.2,
             shake_amp=0.04,
             col=col,
         )
 
     elif chapter_idx == 6 and beat_slug == "victory":
         setup_world_sky(scene, (0.65, 0.18, 0.18), (0.08, 0.02, 0.05), strength=1.1)
-        build_volumetric_atmosphere(scene, color=(0.92, 0.38, 0.32), fog_density=0.010, col=col)
+        build_volumetric_atmosphere(scene, color=(0.92, 0.38, 0.32), fog_density=0.009, col=col)
         add_light(scene, "CrimsonSun", "SUN", (6, 9, 9), rot_deg=(110, 0, 145), energy=3.8, color=(1.0, 0.45, 0.35), size=2.5, col=col)
-        add_stage_key_fill(scene, (-2.2, -1.1, 0), (1.4, 2.0, 0), key_color=(1.0, 0.85, 0.78), rim_color=(1.0, 0.38, 0.25), key_energy=320.0, col=col)
+        add_stage_key_fill(scene, (-2.4, -0.4, 0), (1.7, 1.6, 0), key_color=(1.0, 0.85, 0.78), rim_color=(1.0, 0.38, 0.25), key_energy=320.0, col=col)
 
-        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.2, -1.1, 0.0), yaw_deg=132.0, anim_clip="Run", col=col)
-        build_fireball_explosion(scene, (1.6, 2.8, 0.3), peak_frame=28, scale=0.95, frames=frames, col=col)
+        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.4, -0.4, 0.0), yaw_deg=82.0, anim_clip="Run", col=col)
+        build_fireball_explosion(scene, (1.8, 2.2, 0.3), peak_frame=28, scale=0.95, frames=frames, col=col)
         build_weather_particles(scene, "embers", 40, frames=frames, seed=64, col=col)
         build_cinematic_camera(
             scene,
-            [(1, (-2.1, -8.4, 2.1), (0.0, 0.9, 1.3)), (frames, (-1.0, -8.0, 2.2), (0.2, 1.1, 1.35))],
+            [(1, (-2.0, -10.6, 4.7), (0.0, 0.7, 1.2)), (frames, (1.2, -10.2, 4.8), (0.2, 0.9, 1.25))],
             lens_mm=34.0,
-            fstop=2.8,
+            fstop=3.2,
             shake_amp=0.04,
             col=col,
         )
@@ -1476,69 +1491,69 @@ def build_beat_scene(chapter_idx, beat_slug):
     # ------------------------------------------------------------------
     elif chapter_idx == 7 and beat_slug == "intro":
         setup_world_sky(scene, (0.58, 0.10, 0.08), (0.06, 0.01, 0.03), strength=1.05)
-        build_volumetric_atmosphere(scene, color=(0.95, 0.32, 0.18), fog_density=0.011, col=col)
+        build_volumetric_atmosphere(scene, color=(0.95, 0.32, 0.18), fog_density=0.009, col=col)
         add_light(scene, "HellSun", "SUN", (6, 9, 9), rot_deg=(112, 0, 148), energy=3.8, color=(1.0, 0.42, 0.25), size=3.0, col=col)
-        add_stage_key_fill(scene, (-2.3, -1.2, 0), (1.5, 1.9, 0), key_color=(1.0, 0.84, 0.72), rim_color=(1.0, 0.32, 0.22), key_energy=340.0, col=col)
+        add_stage_key_fill(scene, (-2.5, -0.4, 0), (1.8, 1.3, 0), key_color=(1.0, 0.84, 0.72), rim_color=(1.0, 0.32, 0.22), key_energy=340.0, col=col)
 
-        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.3, -1.2, 0.0), yaw_deg=128.0, anim_clip="Idle", col=col)
-        place_glb(scene, "environments/story_metusalem_jenny.glb", "MetusalemJenny", loc=(1.5, 1.9, 0.0), yaw_deg=-24.0, scale=1.1, col=col)
-        build_rift_portal(scene, (1.6, 3.2, 1.75), scale=1.15, color_a=(0.75, 0.12, 1.0), color_b=(1.0, 0.25, 0.12), frames=frames, col=col)
-        build_fireball_explosion(scene, (-3.8, 4.4, 0.0), peak_frame=24, scale=0.80, frames=frames, col=col)
-        build_fireball_explosion(scene, (4.2, 4.0, 0.0), peak_frame=48, scale=0.85, frames=frames, col=col)
+        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.5, -0.4, 0.0), yaw_deg=82.0, anim_clip="Idle", col=col)
+        place_glb(scene, "environments/story_metusalem_jenny.glb", "MetusalemJenny", loc=(1.8, 1.3, 0.0), yaw_deg=-42.0, scale=1.1, col=col)
+        build_rift_portal(scene, (1.9, 2.7, 1.75), scale=1.15, color_a=(0.75, 0.12, 1.0), color_b=(1.0, 0.25, 0.12), frames=frames, col=col)
+        build_fireball_explosion(scene, (-4.0, 4.0, 0.0), peak_frame=24, scale=0.80, frames=frames, col=col)
+        build_fireball_explosion(scene, (4.4, 3.6, 0.0), peak_frame=48, scale=0.85, frames=frames, col=col)
         build_weather_particles(scene, "embers", 45, frames=frames, seed=71, col=col)
         build_cinematic_camera(
             scene,
-            [(1, (-2.3, -9.4, 2.35), (0.0, 0.9, 1.65)), (frames, (-1.1, -9.0, 2.45), (0.2, 1.1, 1.70))],
+            [(1, (-2.1, -11.4, 5.0), (0.0, 0.7, 1.40)), (frames, (1.4, -11.0, 5.2), (0.2, 0.9, 1.45))],
             lens_mm=33.0,
-            fstop=2.8,
+            fstop=3.2,
             col=col,
         )
 
     elif chapter_idx == 7 and beat_slug == "boss":
         setup_world_sky(scene, (0.42, 0.06, 0.18), (0.04, 0.01, 0.05), strength=1.05)
-        build_volumetric_atmosphere(scene, color=(0.82, 0.28, 0.65), fog_density=0.011, col=col)
+        build_volumetric_atmosphere(scene, color=(0.82, 0.28, 0.65), fog_density=0.009, col=col)
         add_light(scene, "BossSun", "SUN", (5, 9, 10), rot_deg=(115, 0, 152), energy=3.6, color=(1.0, 0.45, 0.72), size=3.0, col=col)
-        add_stage_key_fill(scene, (-2.4, -1.2, 0), (1.5, 1.9, 0), key_color=(1.0, 0.85, 0.80), rim_color=(0.88, 0.35, 1.0), key_energy=360.0, col=col)
+        add_stage_key_fill(scene, (-2.6, -0.4, 0), (1.8, 1.3, 0), key_color=(1.0, 0.85, 0.80), rim_color=(0.88, 0.35, 1.0), key_energy=360.0, col=col)
 
-        _, j_objs, _ = place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.4, -1.2, 0.0), yaw_deg=128.0, anim_clip="Shoot", col=col)
+        _, j_objs, _ = place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.6, -0.4, 0.0), yaw_deg=82.0, anim_clip="Shoot", col=col)
         attach_weapon_to_hero(scene, j_objs, "weapons/weapon_dw_shotgun.glb", "JohnDW", col=col)
-        build_muzzle_flash(scene, (-1.65, -0.5, 0.78), yaw_deg=128.0, fire_frames=(10, 26, 44, 60), col=col)
+        build_muzzle_flash(scene, (-1.75, -0.25, 0.78), yaw_deg=82.0, fire_frames=(10, 26, 44, 60), col=col)
 
-        met, _, _ = place_glb(scene, "bosses/boss_metusalem_lod0.glb", "Metusalem", loc=(1.5, 1.9, 0.0), yaw_deg=-24.0, scale=1.20, anim_clip="Attack", col=col)
-        keyframe_loc_rot(met, keys_loc=[(1, (1.5, 1.9, 0.0)), (36, (1.5, 1.9, 0.30)), (frames, (1.5, 1.9, 0.0))])
-        build_lightning_bolt(scene, (1.5, 1.9, 8.8), (1.5, 1.9, 1.8), (16, 42, 62), color=(0.85, 0.32, 1.0), seed=702, col=col)
-        build_fireball_explosion(scene, (3.6, 3.8, 0.0), peak_frame=36, scale=0.85, frames=frames, col=col)
+        met, _, _ = place_glb(scene, "bosses/boss_metusalem_lod0.glb", "Metusalem", loc=(1.8, 1.3, 0.0), yaw_deg=-45.0, scale=1.18, anim_clip="Attack", col=col)
+        keyframe_loc_rot(met, keys_loc=[(1, (1.8, 1.3, 0.0)), (36, (1.8, 1.3, 0.28)), (frames, (1.8, 1.3, 0.0))])
+        build_lightning_bolt(scene, (1.8, 1.3, 8.8), (1.8, 1.3, 1.8), (16, 42, 62), color=(0.85, 0.32, 1.0), seed=702, col=col)
+        build_fireball_explosion(scene, (3.8, 3.4, 0.0), peak_frame=36, scale=0.85, frames=frames, col=col)
         build_weather_particles(scene, "embers", 45, frames=frames, seed=72, col=col)
         build_cinematic_camera(
             scene,
-            [(1, (-2.2, -9.3, 2.20), (0.0, 0.9, 1.55)), (36, (-1.5, -8.9, 2.15), (0.1, 1.0, 1.60)), (frames, (-1.0, -9.1, 2.30), (0.1, 1.0, 1.58))],
+            [(1, (-2.0, -11.3, 4.9), (0.0, 0.7, 1.35)), (36, (0.0, -10.9, 4.7), (0.1, 0.8, 1.40)), (frames, (1.5, -11.1, 5.0), (0.1, 0.8, 1.38))],
             lens_mm=33.0,
-            fstop=2.8,
+            fstop=3.2,
             shake_amp=0.05,
             col=col,
         )
 
     elif chapter_idx == 7 and beat_slug == "victory":
         setup_world_sky(scene, (0.98, 0.58, 0.24), (0.20, 0.32, 0.58), strength=1.15)
-        build_volumetric_atmosphere(scene, color=(1.0, 0.72, 0.42), fog_density=0.009, col=col)
+        build_volumetric_atmosphere(scene, color=(1.0, 0.72, 0.42), fog_density=0.008, col=col)
         add_light(scene, "FinaleDawn", "SUN", (8, 9, 8), rot_deg=(108, 0, 142), energy=4.4, color=(1.0, 0.78, 0.46), size=2.2, col=col)
-        add_stage_key_fill(scene, (-2.1, -1.2, 0), (0.6, 1.4, 0), key_color=(1.0, 0.92, 0.78), rim_color=(1.0, 0.65, 0.32), key_energy=320.0, col=col)
+        add_stage_key_fill(scene, (-2.4, -0.4, 0), (1.0, 1.6, 0), key_color=(1.0, 0.92, 0.78), rim_color=(1.0, 0.65, 0.32), key_energy=320.0, col=col)
 
-        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.0, -1.1, 0.0), yaw_deg=134.0, anim_clip="Idle", col=col)
-        place_glb(scene, "characters/jenny_hunter_lod0.glb", "Jenny", loc=(-0.7, -0.7, 0.0), yaw_deg=142.0, anim_clip="Special", col=col)
-        heli_root, _, _ = place_glb(scene, "environments/story_helicopter.glb", "RescueChopper", loc=(0.8, 2.2, 2.3), yaw_deg=18.0, scale=1.18, ground=False, col=col)
-        build_helicopter_vfx(scene, heli_root, (0.8, 1.6, 0.0), frames=frames, col=col)
-        build_fireball_explosion(scene, (-4.2, 5.5, 0.0), peak_frame=44, scale=0.95, frames=frames, col=col)
+        place_glb(scene, "characters/john_hero_lod0.glb", "John", loc=(-2.3, -0.4, 0.0), yaw_deg=72.0, anim_clip="Idle", col=col)
+        place_glb(scene, "characters/jenny_hunter_lod0.glb", "Jenny", loc=(-1.0, -0.1, 0.0), yaw_deg=55.0, anim_clip="Special", col=col)
+        heli_root, _, _ = place_glb(scene, "environments/story_helicopter.glb", "RescueChopper", loc=(1.1, 2.0, 2.3), yaw_deg=-24.0, scale=1.18, ground=False, col=col)
+        build_helicopter_vfx(scene, heli_root, (1.1, 1.5, 0.0), frames=frames, col=col)
+        build_fireball_explosion(scene, (-4.4, 4.8, 0.0), peak_frame=44, scale=0.95, frames=frames, col=col)
         build_weather_particles(scene, "embers", 45, frames=frames, seed=73, col=col)
         build_cinematic_camera(
             scene,
             [
-                (1, (-2.2, -9.8, 2.25), (0.0, 0.8, 1.65)),
-                (48, (-1.4, -9.4, 2.15), (0.1, 0.9, 1.75)),
-                (frames, (-0.7, -9.6, 2.25), (0.1, 1.0, 1.70)),
+                (1, (-2.2, -11.6, 4.7), (0.0, 0.7, 1.45)),
+                (48, (0.0, -11.2, 4.5), (0.1, 0.8, 1.55)),
+                (frames, (1.6, -11.4, 4.8), (0.1, 0.9, 1.50)),
             ],
             lens_mm=32.0,
-            fstop=2.8,
+            fstop=3.2,
             shake_amp=0.04,
             col=col,
         )
