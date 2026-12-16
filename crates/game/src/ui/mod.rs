@@ -630,6 +630,7 @@ pub fn draw_ui(
     show_debug: &mut bool,
     online_ui: &mut OnlineUiState,
     net_status: &NetStatus,
+    cutscene_frame: Option<(egui::TextureId, [f32; 2])>,
 ) -> UiAction {
     let mut action = UiAction::default();
     let return_screen_id = egui::Id::new("settings_return_screen");
@@ -642,7 +643,7 @@ pub fn draw_ui(
             draw_story_select(ctx, sim, &mut action);
         }
         GameScreen::Cutscene => {
-            draw_cutscene_overlay(ctx, sim, &mut action);
+            draw_cutscene_overlay(ctx, sim, &mut action, cutscene_frame);
         }
         GameScreen::OnlineLobby => {
             draw_online_lobby(ctx, sim, online_ui, net_status, &mut action);
@@ -3816,7 +3817,12 @@ fn draw_story_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
         });
 }
 
-fn draw_cutscene_overlay(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAction) {
+fn draw_cutscene_overlay(
+    ctx: &egui::Context,
+    sim: &mut GameSimulation,
+    action: &mut UiAction,
+    cutscene_frame: Option<(egui::TextureId, [f32; 2])>,
+) {
     let Some(ref cs) = sim.active_cutscene else {
         return;
     };
@@ -3827,6 +3833,48 @@ fn draw_cutscene_overlay(ctx: &egui::Context, sim: &mut GameSimulation, action: 
     let revealed = cs.revealed_text();
     let screen_rect = ctx.screen_rect();
     let bar_col = Color32::from_rgba_unmultiplied(8, 6, 6, 245);
+
+    if let Some((tex_id, [vw, vh])) = cutscene_frame {
+        let vp_rect = Rect::from_min_max(
+            Pos2::new(0.0, 72.0),
+            Pos2::new(screen_rect.width(), (screen_rect.height() - 168.0).max(73.0)),
+        );
+        egui::Area::new(egui::Id::new("cutscene_blender_vfx_viewport"))
+            .order(egui::Order::Background)
+            .fixed_pos(vp_rect.min)
+            .show(ctx, |ui| {
+                let (rect, _) = ui.allocate_exact_size(vp_rect.size(), Sense::hover());
+                let p = ui.painter();
+                p.rect_filled(rect, Rounding::ZERO, Color32::BLACK);
+
+                // Aspect-preserving cover UV calculation so 2.67:1 Cycles render fills edge-to-edge
+                let dst_aspect = (rect.width() / rect.height().max(1.0)).max(0.01);
+                let src_aspect = (vw / vh.max(1.0)).max(0.01);
+                let uv = if src_aspect > dst_aspect {
+                    let keep_u = (dst_aspect / src_aspect).clamp(0.1, 1.0);
+                    let pad_u = 0.5 * (1.0 - keep_u);
+                    Rect::from_min_max(Pos2::new(pad_u, 0.0), Pos2::new(1.0 - pad_u, 1.0))
+                } else {
+                    let keep_v = (src_aspect / dst_aspect).clamp(0.1, 1.0);
+                    let pad_v = 0.5 * (1.0 - keep_v);
+                    Rect::from_min_max(Pos2::new(0.0, pad_v), Pos2::new(1.0, 1.0 - pad_v))
+                };
+                p.image(tex_id, rect, uv, Color32::WHITE);
+
+                // Subtle top/bottom cinema edge feathering
+                let feather = Color32::from_rgba_unmultiplied(0, 0, 0, 90);
+                p.rect_filled(
+                    Rect::from_min_max(rect.min, Pos2::new(rect.max.x, (rect.min.y + 18.0).min(rect.max.y))),
+                    Rounding::ZERO,
+                    feather,
+                );
+                p.rect_filled(
+                    Rect::from_min_max(Pos2::new(rect.min.x, (rect.max.y - 18.0).max(rect.min.y)), rect.max),
+                    Rounding::ZERO,
+                    feather,
+                );
+            });
+    }
 
     // Top Cinema Letterbox Black Bar
     egui::Area::new(egui::Id::new("cutscene_top_letterbox"))
@@ -3846,6 +3894,21 @@ fn draw_cutscene_overlay(ctx: &egui::Context, sim: &mut GameSimulation, action: 
                 COLOR_INK,
                 1.8,
             );
+            if cutscene_frame.is_some() {
+                let badge_rect = Rect::from_center_size(
+                    Pos2::new(rect.right() - 285.0, rect.center().y),
+                    EguiVec2::new(186.0, 26.0),
+                );
+                p.rect_filled(badge_rect, Rounding::same(6.0), Color32::from_rgba_unmultiplied(32, 22, 16, 235));
+                p.rect_stroke(badge_rect, Rounding::same(6.0), Stroke::new(1.2_f32, COLOR_GOLD));
+                p.text(
+                    badge_rect.center(),
+                    Align2::CENTER_CENTER,
+                    "BLENDER CYCLES 3D VFX",
+                    hud_font(12.0),
+                    COLOR_GOLD,
+                );
+            }
             draw_outlined_text(
                 p,
                 Pos2::new(rect.right() - 26.0, rect.center().y),

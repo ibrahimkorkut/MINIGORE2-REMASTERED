@@ -14,6 +14,9 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 
 ## Key Features
 
+- **Blender 5.2 Cycles GPU 3D VFX Story Cinematics (`V1.8`)**:
+  - Upgraded all **21 Story Mode cutscenes** (`7 Chapters × Intro / Boss / Victory`) into standalone CinemaScope (`1024×384`, 24 fps) **Blender 5.2 Cycles GPU** (`OPTIX` + `OpenImageDenoise` + `AgX` + `Motion Blur` + `Fog Glow`) 3D VFX productions featuring swirling 4D-Noise rift portals, pyroclastic fireballs, branching 3D lightning, bounded volumetric fog, DoF-bokeh snow/rain/embers, and a searchlight rescue helicopter.
+  - Streamed cleanly inside the CinemaScope letterbox viewport via a pure-Rust `MGCV0001` background decoder (`crates/game/src/story/cinematic_player.rs`).
 - **7-Stage 3D In-Engine Story Mode & Letterbox Cinematics (`V1.7`)**:
   - Added a complete **7-Chapter Story Campaign** (*Ch.1 Whispering Forest* → *Ch.7 Necro Boss Arena*) following John Gore, Battle Santa, Uncle Jerry, and the Merchant on a mission to rescue Jenny from Metusalem.
   - **Low-Angle 3D Cinema Cutscenes**: Automatic `Intro`, `Boss Encounter`, and `Chapter Cleared` cutscenes featuring top/bottom cinema letterbox bars, sweeping camera angles, authentic staged 3D set-pieces (`MetusalemCarryingJenny`, `MerchantJennyCapture`, `MerchantLanding`, `MerchantTakeOff`, `ChallengeHelicopter`, `ChallengePitMonster`), 3D speaker portraits, typewriter subtitles, voiced `Vox`/SFX playback, `[Space]` advance, and `[Esc]` skip.
@@ -57,6 +60,15 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 ---
 
 ## Screenshots
+
+### V1.8 Blender 5.2 Cycles GPU 3D VFX Story Cinematics
+| Ch.1 Intro — Rift Portal & Abduction | Ch.5 Boss — Electric Storm & Frankenstein |
+|---|---|
+| ![Story Ch.1 Intro V1.8](documentation/v18_cutscene_ch1_intro.png) | ![Story Ch.5 Boss V1.8](documentation/v18_cutscene_ch5_boss.png) |
+
+| Ch.7 Finale — Helicopter Searchlight Rescue |
+|---|
+| ![Story Ch.7 Victory V1.8](documentation/v18_cutscene_ch7_victory.png) |
 
 ### V1.7 7-Stage 3D In-Engine Story Mode & Cinematics
 | 7-Chapter Story Selector | Ch.1 Intro — Metusalem Kidnaps Jenny (`92 FPS`) |

@@ -3,6 +3,7 @@
 
 use crate::save::{load_profile, save_profile};
 use crate::simulation::{biome_from_idx, biome_to_idx, character_to_idx, GameSimulation};
+use crate::story::cinematic_player::{cinematic_clip_path, CutsceneVideoPlayer};
 use crate::story::StoryBeat;
 use crate::types::{
     AudioTrigger, BossKind, CharacterId, GameMode, GameScreen, VoiceEvent, VoicePack, WeaponId,
@@ -114,7 +115,10 @@ pub struct MinigoreApp {
     smoke_rage: bool,
     smoke_showcase_v16: bool,
     smoke_story_chapter: Option<usize>,
+    smoke_story_beat: Option<StoryBeat>,
     smoke_story_finale: bool,
+    cutscene_video: Option<CutsceneVideoPlayer>,
+    cutscene_video_key: Option<(usize, StoryBeat)>,
     smoke_test_frames: Option<u32>,
     screenshot_path: Option<std::path::PathBuf>,
     last_aim_world: Vec3,
@@ -211,7 +215,10 @@ impl MinigoreApp {
             smoke_rage: false,
             smoke_showcase_v16: false,
             smoke_story_chapter: None,
+            smoke_story_beat: None,
             smoke_story_finale: false,
+            cutscene_video: None,
+            cutscene_video_key: None,
             smoke_test_frames,
             screenshot_path,
             last_aim_world: Vec3::new(0.0, 0.0, 5.0),
@@ -260,9 +267,41 @@ impl MinigoreApp {
         self
     }
 
+    pub fn with_smoke_story_beat(mut self, beat: Option<StoryBeat>) -> Self {
+        self.smoke_story_beat = beat;
+        self
+    }
+
     pub fn with_smoke_story_finale(mut self, finale: bool) -> Self {
         self.smoke_story_finale = finale;
         self
+    }
+
+    fn sync_cutscene_video(&mut self) {
+        if self.sim.screen != GameScreen::Cutscene {
+            self.cutscene_video = None;
+            self.cutscene_video_key = None;
+            return;
+        }
+        let Some(ref cs) = self.sim.active_cutscene else {
+            self.cutscene_video = None;
+            self.cutscene_video_key = None;
+            return;
+        };
+        let key = (cs.chapter_idx, cs.beat);
+        if self.cutscene_video_key != Some(key) {
+            self.cutscene_video_key = Some(key);
+            let rel = cinematic_clip_path(cs.chapter_idx, cs.beat);
+            let full = resolve_workspace_root().join(&rel);
+            let path = if full.is_file() { full } else { rel };
+            match CutsceneVideoPlayer::open_optional(&path, cs.camera_time) {
+                Ok(player) => self.cutscene_video = player,
+                Err(err) => {
+                    tracing::warn!("Failed to open cinematic {}: {err}", path.display());
+                    self.cutscene_video = None;
+                }
+            }
+        }
     }
 
     fn load_and_upload_assets(&mut self, renderer: Option<&mut Renderer>) -> anyhow::Result<()> {
@@ -1023,7 +1062,9 @@ impl GameApp for MinigoreApp {
         } else if let Some(screen) = self.initial_screen {
             if screen == GameScreen::Cutscene {
                 let ch = self.smoke_story_chapter.unwrap_or(0);
-                let beat = if self.smoke_story_finale {
+                let beat = if let Some(b) = self.smoke_story_beat {
+                    b
+                } else if self.smoke_story_finale {
                     StoryBeat::Victory
                 } else {
                     StoryBeat::Intro
@@ -1033,6 +1074,7 @@ impl GameApp for MinigoreApp {
                     cs.char_progress = 999.0;
                     cs.camera_time = 1.6;
                 }
+                self.sync_cutscene_video();
                 let audio = self.sim.drain_audio();
                 self.dispatch_audio_triggers(audio);
             } else {
@@ -1793,6 +1835,8 @@ impl GameApp for MinigoreApp {
             self.sim.loots(),
         );
 
+        self.sync_cutscene_video();
+
         let submission = RenderSubmission {
             camera: &self.camera,
             biome: &biome_cfg,
@@ -1816,8 +1860,18 @@ impl GameApp for MinigoreApp {
         let show_dbg_ref = &mut self.show_debug;
         let online_ui_ref = &mut self.online_ui;
         let net_status_ref = &self.net_status_cache;
+        let cutscene_video_ref = &mut self.cutscene_video;
 
         let render_res = renderer.render_frame(&submission, |egui_ctx| {
+            let cutscene_frame = if sim_ref.screen == GameScreen::Cutscene {
+                if let (Some(player), Some(cs)) = (cutscene_video_ref.as_mut(), sim_ref.active_cutscene.as_ref()) {
+                    player.update(egui_ctx, cs.camera_time)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
             pending_ui_action = draw_ui(
                 egui_ctx,
                 sim_ref,
@@ -1826,6 +1880,7 @@ impl GameApp for MinigoreApp {
                 show_dbg_ref,
                 online_ui_ref,
                 net_status_ref,
+                cutscene_frame,
             );
         });
 

@@ -12,3 +12,6 @@ __pycache__/
 builds/win64/*.exe
 builds/win64/assets/
 vendor/
+blender/cinematics/*.blend
+blender/exports/cinematics/*.mp4
+blender/exports/cinematics/previews/

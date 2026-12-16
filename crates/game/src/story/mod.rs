@@ -1,5 +1,7 @@
 //! 7-Stage 3D In-Engine Story Mode: chapters, letterbox cutscenes, camera scripts, and voiced dialogue.
 
+pub mod cinematic_player;
+
 use crate::types::{BossKind, CharacterId};
 use engine_scene::BiomeId;
 use glam::Vec3;
@@ -18,6 +20,14 @@ impl StoryBeat {
             StoryBeat::Intro => "CHAPTER INTRO",
             StoryBeat::BossIntro => "BOSS ENCOUNTER",
             StoryBeat::Victory => "CHAPTER CLEARED",
+        }
+    }
+
+    pub const fn clip_slug(self) -> &'static str {
+        match self {
+            StoryBeat::Intro => "intro",
+            StoryBeat::BossIntro => "boss",
+            StoryBeat::Victory => "victory",
         }
     }
 }

@@ -7,6 +7,8 @@ use engine_core::{init_logging, run_app, AppRunnerConfig, EngineConfig, Graphics
 use engine_scene::BiomeId;
 use game::app::{AudioManifestEntry, ALL_AUDIO_IDS, AUDIO_MANIFEST_PATH, CONFIG_PATH, MANIFEST_PATH};
 use game::progression::ProgressionState;
+use game::story::cinematic_player::{cinematic_clip_path, validate_mgcv_file};
+use game::story::StoryBeat;
 use game::{CharacterId, GameScreen, GameSimulation, MinigoreApp, WeaponId};
 use glam::{Vec2, Vec3};
 use std::fs;
@@ -45,6 +47,7 @@ fn main() -> anyhow::Result<()> {
                 let mut smoke_rage = false;
                 let mut smoke_showcase_v16 = false;
                 let mut smoke_story_chapter: Option<usize> = None;
+                let mut smoke_story_beat: Option<StoryBeat> = None;
                 let mut smoke_story_finale = false;
                 let mut i = 2;
                 while i < args.len() {
@@ -196,14 +199,30 @@ fn main() -> anyhow::Result<()> {
                             smoke_showcase_v16 = true;
                             i += 1;
                         }
-                        "--story-chapter" => {
+                        "--story-chapter" | "--smoke-story-chapter" => {
                             if let Some(ch_s) = args.get(i + 1) {
-                                let one_based: usize = ch_s.parse().unwrap_or(1);
-                                smoke_story_chapter = Some(one_based.saturating_sub(1));
+                                let parsed: usize = ch_s.parse().unwrap_or(1);
+                                // Support both 1-based (--story-chapter) and 0-based (--smoke-story-chapter)
+                                smoke_story_chapter = Some(if args[i] == "--smoke-story-chapter" {
+                                    parsed
+                                } else {
+                                    parsed.saturating_sub(1)
+                                });
                             }
                             i += 2;
                         }
-                        "--story-finale" => {
+                        "--smoke-story-beat" | "--story-beat" => {
+                            if let Some(b_s) = args.get(i + 1) {
+                                smoke_story_beat = Some(match b_s.as_str() {
+                                    "intro" => StoryBeat::Intro,
+                                    "boss" => StoryBeat::BossIntro,
+                                    "victory" => StoryBeat::Victory,
+                                    other => bail!("Unknown story beat value: {other}"),
+                                });
+                            }
+                            i += 2;
+                        }
+                        "--story-finale" | "--smoke-story-finale" => {
                             smoke_story_finale = true;
                             i += 1;
                         }
@@ -222,6 +241,7 @@ fn main() -> anyhow::Result<()> {
                     smoke_rage,
                     smoke_showcase_v16,
                     smoke_story_chapter,
+                    smoke_story_beat,
                     smoke_story_finale,
                     screenshot_path,
                 );
@@ -236,16 +256,16 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    run_windowed_game(None, false, None, None, None, None, false, false, false, false, None, false, None)
+    run_windowed_game(None, false, None, None, None, None, false, false, false, false, None, None, false, None)
 }
 
 fn print_usage() {
     println!("Minigore 2: Zombies Remastered");
     println!("Usage:");
     println!("  minigore2_remastered                    Launch full playable game");
-    println!("  minigore2_remastered --validate-assets  Validate all GLBs, LODs, clips, textures, WAVs");
+    println!("  minigore2_remastered --validate-assets  Validate all GLBs, LODs, clips, textures, WAVs, MGCVs");
     println!("  minigore2_remastered --benchmark-swarm N  Run 300-tick N-zombie simulation benchmark");
-    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--biome NAME] [--hero NAME] [--graphics-preset NAME] [--smoke-near-fence] [--smoke-trigger-ability] [--smoke-rage] [--smoke-showcase-v16] [--story-chapter N] [--story-finale] [--screenshot PATH]  Render N live wgpu frames and exit");
+    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--biome NAME] [--hero NAME] [--graphics-preset NAME] [--smoke-near-fence] [--smoke-trigger-ability] [--smoke-rage] [--smoke-showcase-v16] [--story-chapter N] [--smoke-story-beat intro|boss|victory] [--story-finale] [--screenshot PATH]  Render N live wgpu frames and exit");
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -261,6 +281,7 @@ fn run_windowed_game(
     smoke_rage: bool,
     smoke_showcase_v16: bool,
     smoke_story_chapter: Option<usize>,
+    smoke_story_beat: Option<StoryBeat>,
     smoke_story_finale: bool,
     screenshot_path: Option<std::path::PathBuf>,
 ) -> anyhow::Result<()> {
@@ -285,6 +306,7 @@ fn run_windowed_game(
     .with_smoke_rage(smoke_rage)
     .with_smoke_showcase_v16(smoke_showcase_v16)
     .with_smoke_story_chapter(smoke_story_chapter)
+    .with_smoke_story_beat(smoke_story_beat)
     .with_smoke_story_finale(smoke_story_finale);
     run_app(app, config, runner_cfg)
 }
@@ -400,6 +422,17 @@ fn validate_all_assets() -> anyhow::Result<()> {
         missing.push(format!("missing audio manifest: {}", audio_manifest_path.display()));
     }
 
+    let mut mgcv_loaded = 0usize;
+    for ch in 0..7usize {
+        for beat in [StoryBeat::Intro, StoryBeat::BossIntro, StoryBeat::Victory] {
+            let p = cinematic_clip_path(ch, beat);
+            match validate_mgcv_file(&p) {
+                Ok(_) => mgcv_loaded += 1,
+                Err(err) => missing.push(format!("cinematic {}: {err}", p.display())),
+            }
+        }
+    }
+
     let expected_lod0 = manifest.models.len().max(58);
     let expected_lod1 = manifest.models.iter().filter(|m| m.lod1.is_some()).count().max(30);
     println!("=== ASSET VALIDATION SUMMARY ===");
@@ -409,6 +442,7 @@ fn validate_all_assets() -> anyhow::Result<()> {
     println!("Textures (.png): {tex_loaded}/{} loaded", tex_files.len());
     println!("Audio (.wav):    {audio_loaded}/{} loaded", ALL_AUDIO_IDS.len());
     println!("Audio (.ogg):    {ogg_loaded}/{ogg_expected} loaded");
+    println!("Cinematics (.mgcv): {mgcv_loaded}/21 verified");
 
     if lod0_count != expected_lod0 {
         missing.push(format!("expected {expected_lod0} LOD0 models, got {lod0_count}"));
