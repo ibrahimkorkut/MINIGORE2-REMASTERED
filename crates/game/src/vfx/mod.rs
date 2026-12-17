@@ -33,6 +33,10 @@ pub const MESH_VFX_GLOW: &str = "vfx_glow";
 pub const MESH_VFX_SHADOW: &str = "vfx_shadow";
 /// Mesh ID for twin-stick aiming reticle ring on the ground plane.
 pub const MESH_VFX_RETICLE: &str = "vfx_reticle";
+/// Mesh ID for crimson Story Mode cutscene trigger ring on the ground plane.
+pub const MESH_VFX_RED_RING: &str = "vfx_red_ring";
+/// Mesh ID for glowing crimson 3D exclamation mark beacon.
+pub const MESH_VFX_RED_CUBE: &str = "vfx_red_cube";
 pub const MESH_VFX_MEAT_CHUNKS: &str = "vfx_meat_chunks";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1315,6 +1319,38 @@ pub fn build_vfx_reticle_model() -> LoadedModel {
         aabb,
         bounding_sphere,
     }
+}
+
+/// Builds a vivid crimson ground ring `LoadedModel` for `"vfx_red_ring"` Story trigger zones.
+pub fn build_vfx_red_ring_model() -> LoadedModel {
+    let mut model = build_vfx_reticle_model();
+    model.name = MESH_VFX_RED_RING.to_string();
+    if let Some(prim) = model.primitives.first_mut() {
+        prim.material = MaterialData {
+            name: Some("vfx_red_ring_mat".to_string()),
+            base_color_factor: [1.0, 0.04, 0.04, 1.0],
+            emissive_factor: [2.4, 0.05, 0.04],
+            roughness_factor: 0.22,
+            ..Default::default()
+        };
+    }
+    model
+}
+
+/// Builds a glowing crimson cube `LoadedModel` for `"vfx_red_cube"` 3D `!` zone beacons.
+pub fn build_vfx_red_cube_model() -> LoadedModel {
+    let mut model = build_vfx_cube_model();
+    model.name = MESH_VFX_RED_CUBE.to_string();
+    if let Some(prim) = model.primitives.first_mut() {
+        prim.material = MaterialData {
+            name: Some("vfx_red_cube_mat".to_string()),
+            base_color_factor: [1.0, 0.05, 0.05, 1.0],
+            emissive_factor: [2.2, 0.05, 0.04],
+            roughness_factor: 0.25,
+            ..Default::default()
+        };
+    }
+    model
 }
 
 #[cfg(test)]

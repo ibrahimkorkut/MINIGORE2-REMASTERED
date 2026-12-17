@@ -779,6 +779,7 @@ pub fn draw_ui(
     net_status: &NetStatus,
     cutscene_frame: Option<(egui::TextureId, [f32; 2])>,
     voice_playing: bool,
+    zone_screen_pos: Option<([f32; 2], bool)>,
 ) -> UiAction {
     let mut action = UiAction::default();
     let return_screen_id = egui::Id::new("settings_return_screen");
@@ -821,22 +822,22 @@ pub fn draw_ui(
             draw_credits(ctx, sim, &mut action);
         }
         GameScreen::Playing => {
-            draw_playing_hud(ctx, sim, net_status, &mut action);
+            draw_playing_hud(ctx, sim, net_status, zone_screen_pos, &mut action);
         }
         GameScreen::LevelUp => {
-            draw_playing_hud(ctx, sim, net_status, &mut action);
+            draw_playing_hud(ctx, sim, net_status, None, &mut action);
             draw_level_up_modal(ctx, sim, &mut action);
         }
         GameScreen::Paused => {
-            draw_playing_hud(ctx, sim, net_status, &mut action);
+            draw_playing_hud(ctx, sim, net_status, None, &mut action);
             draw_paused_modal(ctx, sim, return_screen_id, &mut action);
         }
         GameScreen::MissionVictory => {
-            draw_playing_hud(ctx, sim, net_status, &mut action);
+            draw_playing_hud(ctx, sim, net_status, None, &mut action);
             draw_end_screen(ctx, sim, net_status, true, &mut action);
         }
         GameScreen::GameOver => {
-            draw_playing_hud(ctx, sim, net_status, &mut action);
+            draw_playing_hud(ctx, sim, net_status, None, &mut action);
             draw_end_screen(ctx, sim, net_status, false, &mut action);
         }
     }
@@ -2815,9 +2816,13 @@ fn draw_playing_hud(
     ctx: &egui::Context,
     sim: &mut GameSimulation,
     net_status: &NetStatus,
+    zone_screen_pos: Option<([f32; 2], bool)>,
     action: &mut UiAction,
 ) {
     draw_atmosphere_overlay(ctx, sim);
+    if sim.screen == GameScreen::Playing {
+        draw_story_zone_marker(ctx, sim, zone_screen_pos);
+    }
     let player = sim.player();
     let mission = sim.mission();
     let combo = sim.combo();
@@ -3197,6 +3202,59 @@ fn draw_playing_hud(
                         );
                     });
                 }
+
+                if sim.screen == GameScreen::Playing {
+                    if let Some(zone) = sim.pending_cutscene_zone() {
+                        ui.add_space(6.0);
+                        let p = sim.player().position;
+                        let dist_m = glam::Vec2::new(zone.pos.x - p.x, zone.pos.z - p.z)
+                            .length()
+                            .round() as u32;
+                        let pulse = 0.5 + 0.5 * ((ctx.input(|i| i.time) as f32) * 5.0).sin();
+                        let border_col = Color32::from_rgb(
+                            235,
+                            (45.0 + 55.0 * pulse) as u8,
+                            (45.0 + 40.0 * pulse) as u8,
+                        );
+                        egui::Frame::none()
+                            .fill(Color32::from_rgba_unmultiplied(36, 10, 12, 220))
+                            .stroke(Stroke::new(1.8_f32, border_col))
+                            .rounding(Rounding::same(5.0))
+                            .inner_margin(egui::Margin::symmetric(12.0, 5.0))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    let (dot_rect, _) = ui.allocate_exact_size(
+                                        EguiVec2::splat(18.0),
+                                        Sense::hover(),
+                                    );
+                                    let dp = ui.painter();
+                                    dp.circle_filled(dot_rect.center(), 9.0, COLOR_CRIMSON);
+                                    dp.circle_stroke(
+                                        dot_rect.center(),
+                                        9.0,
+                                        Stroke::new(1.2_f32, Color32::WHITE),
+                                    );
+                                    dp.text(
+                                        dot_rect.center(),
+                                        Align2::CENTER_CENTER,
+                                        "!",
+                                        display_font(13.0),
+                                        Color32::WHITE,
+                                    );
+                                    ui.add_space(6.0);
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{}  ·  ENTER RED ZONE ({}m)",
+                                            zone.prompt_label(),
+                                            dist_m
+                                        ))
+                                        .font(hud_font(13.5))
+                                        .color(COLOR_IVORY),
+                                    );
+                                });
+                            });
+                    }
+                }
             });
         });
 
@@ -3525,6 +3583,25 @@ fn draw_tactical_radar(ui: &mut Ui, sim: &GameSimulation) {
         }
     }
 
+    if let Some(zone) = sim.pending_cutscene_zone() {
+        let zp = to_radar(zone.pos);
+        let pulse = 0.5 + 0.5 * (zone.pulse_time * 5.0).sin();
+        painter.circle_stroke(
+            zp,
+            8.5 + 2.8 * pulse,
+            Stroke::new(1.6_f32, Color32::from_rgba_unmultiplied(255, 70, 70, 200)),
+        );
+        painter.circle_filled(zp, 6.2, COLOR_CRIMSON);
+        painter.circle_stroke(zp, 6.2, Stroke::new(1.2_f32, Color32::WHITE));
+        painter.text(
+            zp,
+            Align2::CENTER_CENTER,
+            "!",
+            display_font(10.5),
+            Color32::WHITE,
+        );
+    }
+
     for peer in &sim.coop_peers {
         if !peer.connected || !peer.player.is_alive() {
             continue;
@@ -3552,6 +3629,131 @@ fn draw_tactical_radar(ui: &mut Ui, sim: &GameSimulation) {
         Color32::WHITE,
         Stroke::new(1.2_f32, COLOR_GOLD),
     ));
+}
+
+fn draw_story_zone_marker(
+    ctx: &egui::Context,
+    sim: &GameSimulation,
+    zone_screen_pos: Option<([f32; 2], bool)>,
+) {
+    let Some(zone) = sim.pending_cutscene_zone() else {
+        return;
+    };
+    let Some(([px_x, px_y], in_front)) = zone_screen_pos else {
+        return;
+    };
+    let ppp = ctx.pixels_per_point().max(0.5);
+    let logical_pos = Pos2::new(px_x / ppp, px_y / ppp);
+    let screen_rect = ctx.screen_rect();
+    let safe_rect = screen_rect.shrink(48.0);
+    let on_screen_rect = screen_rect.shrink(14.0);
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Middle,
+        egui::Id::new("story_zone_marker"),
+    ));
+    let p = sim.player().position;
+    let dist_m = glam::Vec2::new(zone.pos.x - p.x, zone.pos.z - p.z)
+        .length()
+        .round() as u32;
+    let pulse = 0.5 + 0.5 * ((ctx.input(|i| i.time) as f32) * 5.0).sin();
+
+    if in_front && on_screen_rect.contains(logical_pos) {
+        let hud_band_min_x = screen_rect.center().x - 245.0;
+        let hud_band_max_x = screen_rect.center().x + 245.0;
+        let mut marker_pos = logical_pos;
+        if marker_pos.x > hud_band_min_x && marker_pos.x < hud_band_max_x && marker_pos.y < 204.0 {
+            marker_pos.y = 204.0;
+        }
+        painter.circle_stroke(
+            marker_pos,
+            22.0 + 4.5 * pulse,
+            Stroke::new(2.2_f32, Color32::from_rgba_unmultiplied(255, 65, 55, 210)),
+        );
+        painter.circle_filled(marker_pos, 17.5, Color32::from_rgb(212, 24, 34));
+        painter.circle_stroke(marker_pos, 17.5, Stroke::new(2.0_f32, Color32::WHITE));
+        draw_outlined_text(
+            &painter,
+            marker_pos + EguiVec2::new(0.0, 0.5),
+            Align2::CENTER_CENTER,
+            "!",
+            display_font(22.0),
+            Color32::WHITE,
+            COLOR_INK,
+            1.6,
+        );
+        let pill_center = marker_pos + EguiVec2::new(0.0, 29.0);
+        let pill_rect = Rect::from_center_size(pill_center, EguiVec2::new(156.0, 20.0));
+        painter.rect_filled(
+            pill_rect,
+            Rounding::same(4.0),
+            Color32::from_rgba_unmultiplied(28, 8, 10, 225),
+        );
+        painter.rect_stroke(
+            pill_rect,
+            Rounding::same(4.0),
+            Stroke::new(1.2_f32, COLOR_CRIMSON),
+        );
+        painter.text(
+            pill_center,
+            Align2::CENTER_CENTER,
+            format!("{} · {}m", zone.prompt_label(), dist_m),
+            hud_font(11.5),
+            COLOR_IVORY,
+        );
+    } else {
+        let center = screen_rect.center();
+        let mut dir = logical_pos - center;
+        if dir.length_sq() < 1e-4 {
+            dir = EguiVec2::new(0.0, -1.0);
+        } else {
+            dir = dir.normalized();
+        }
+        let half_w = (safe_rect.width() * 0.5).max(16.0);
+        let half_h = (safe_rect.height() * 0.5).max(16.0);
+        let tx = if dir.x.abs() > 1e-4 {
+            half_w / dir.x.abs()
+        } else {
+            f32::INFINITY
+        };
+        let ty = if dir.y.abs() > 1e-4 {
+            half_h / dir.y.abs()
+        } else {
+            f32::INFINITY
+        };
+        let t = tx.min(ty);
+        let edge_pos = center + dir * t;
+
+        let perp = EguiVec2::new(-dir.y, dir.x);
+        let tip = edge_pos + dir * 22.0;
+        let base_l = edge_pos + dir * 6.0 + perp * 9.0;
+        let base_r = edge_pos + dir * 6.0 - perp * 9.0;
+        painter.add(Shape::convex_polygon(
+            vec![tip, base_l, base_r],
+            COLOR_CRIMSON,
+            Stroke::new(1.5_f32, Color32::WHITE),
+        ));
+
+        let badge_pos = edge_pos - dir * 8.0;
+        painter.circle_filled(badge_pos, 15.0, Color32::from_rgb(208, 28, 36));
+        painter.circle_stroke(badge_pos, 15.0, Stroke::new(1.8_f32, Color32::WHITE));
+        painter.text(
+            badge_pos,
+            Align2::CENTER_CENTER,
+            "!",
+            display_font(18.0),
+            Color32::WHITE,
+        );
+        draw_outlined_text(
+            &painter,
+            badge_pos + EguiVec2::new(0.0, 22.0),
+            Align2::CENTER_CENTER,
+            &format!("{dist_m}m"),
+            hud_font(12.0),
+            COLOR_IVORY,
+            COLOR_INK,
+            1.4,
+        );
+    }
 }
 
 fn draw_paused_modal(

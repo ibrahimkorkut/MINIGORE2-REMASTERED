@@ -49,6 +49,7 @@ fn main() -> anyhow::Result<()> {
                 let mut smoke_story_chapter: Option<usize> = None;
                 let mut smoke_story_beat: Option<StoryBeat> = None;
                 let mut smoke_story_finale = false;
+                let mut smoke_story_zone = false;
                 let mut i = 2;
                 while i < args.len() {
                     match args[i].as_str() {
@@ -117,6 +118,11 @@ fn main() -> anyhow::Result<()> {
                                     "cutscene" => {
                                         start_playing = false;
                                         initial_screen = Some(GameScreen::Cutscene);
+                                    }
+                                    "story_zone" => {
+                                        start_playing = true;
+                                        initial_screen = Some(GameScreen::Playing);
+                                        smoke_story_zone = true;
                                     }
                                     other => {
                                         bail!("Unknown --screen value: {other}");
@@ -247,6 +253,7 @@ fn main() -> anyhow::Result<()> {
                     smoke_story_chapter,
                     smoke_story_beat,
                     smoke_story_finale,
+                    smoke_story_zone,
                     screenshot_path,
                 );
             }
@@ -260,7 +267,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    run_windowed_game(None, false, None, None, None, None, false, false, false, false, None, None, false, None)
+    run_windowed_game(None, false, None, None, None, None, false, false, false, false, None, None, false, false, None)
 }
 
 fn print_usage() {
@@ -287,6 +294,7 @@ fn run_windowed_game(
     smoke_story_chapter: Option<usize>,
     smoke_story_beat: Option<StoryBeat>,
     smoke_story_finale: bool,
+    smoke_story_zone: bool,
     screenshot_path: Option<std::path::PathBuf>,
 ) -> anyhow::Result<()> {
     let mut config = EngineConfig::load_or_default(CONFIG_PATH).sanitized();
@@ -311,7 +319,8 @@ fn run_windowed_game(
     .with_smoke_showcase_v16(smoke_showcase_v16)
     .with_smoke_story_chapter(smoke_story_chapter)
     .with_smoke_story_beat(smoke_story_beat)
-    .with_smoke_story_finale(smoke_story_finale);
+    .with_smoke_story_finale(smoke_story_finale)
+    .with_smoke_story_zone(smoke_story_zone);
     run_app(app, config, runner_cfg)
 }
 

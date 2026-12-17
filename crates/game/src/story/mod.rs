@@ -74,6 +74,46 @@ pub enum CutsceneStepResult {
     CompletedBeat(usize, StoryBeat),
 }
 
+/// World-space crimson exclamation trigger zone that launches a Story Mode cutscene when entered.
+#[derive(Debug, Clone)]
+pub struct CutsceneTriggerZone {
+    pub chapter_idx: usize,
+    pub beat: StoryBeat,
+    pub pos: Vec3,
+    pub radius: f32,
+    pub pulse_time: f32,
+    /// Deferred boss `(kind, preferred_spawn_pos)` spawned when entering a `BossIntro` zone.
+    pub pending_boss: Option<(BossKind, Vec3)>,
+}
+
+impl CutsceneTriggerZone {
+    pub const DEFAULT_RADIUS: f32 = 2.3;
+
+    pub fn new(
+        chapter_idx: usize,
+        beat: StoryBeat,
+        pos: Vec3,
+        pending_boss: Option<(BossKind, Vec3)>,
+    ) -> Self {
+        Self {
+            chapter_idx,
+            beat,
+            pos: Vec3::new(pos.x, 0.0, pos.z),
+            radius: Self::DEFAULT_RADIUS,
+            pulse_time: 0.0,
+            pending_boss,
+        }
+    }
+
+    pub fn prompt_label(&self) -> &'static str {
+        match self.beat {
+            StoryBeat::Intro => "STORY INTRO",
+            StoryBeat::BossIntro => "BOSS ENCOUNTER",
+            StoryBeat::Victory => "CHAPTER FINALE",
+        }
+    }
+}
+
 pub const STORY_CHAPTERS: [StoryChapter; 7] = [
     StoryChapter {
         index: 0,

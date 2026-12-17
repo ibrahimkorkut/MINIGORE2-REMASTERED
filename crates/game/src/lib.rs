@@ -20,4 +20,5 @@ pub mod weapons;
 
 pub use app::MinigoreApp;
 pub use simulation::GameSimulation;
+pub use story::CutsceneTriggerZone;
 pub use types::*;

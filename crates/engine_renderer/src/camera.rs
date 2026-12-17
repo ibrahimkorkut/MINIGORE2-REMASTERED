@@ -210,6 +210,28 @@ impl TopDownCamera {
 
         Some(ray_origin + ray_dir * t)
     }
+
+    /// Projects a 3D world point to 2D top-left screen coordinates `(x, y)` in pixels.
+    /// Returns `Some(([x, y], in_front))`, where `in_front` is `true` when in front of the camera.
+    pub fn world_to_screen(
+        &self,
+        world_pos: Vec3,
+        viewport_size: [f32; 2],
+    ) -> Option<([f32; 2], bool)> {
+        let w = viewport_size[0].max(1.0);
+        let h = viewport_size[1].max(1.0);
+        let clip = self.view_proj(w / h) * Vec4::new(world_pos.x, world_pos.y, world_pos.z, 1.0);
+        if clip.w.abs() < 1e-5 {
+            return None;
+        }
+        let in_front = clip.w > 0.0;
+        let inv_w = clip.w.abs().recip();
+        let ndc_x = clip.x * inv_w;
+        let ndc_y = clip.y * inv_w;
+        let sx = (ndc_x * 0.5 + 0.5) * w;
+        let sy = (0.5 - ndc_y * 0.5) * h;
+        Some(([sx, sy], in_front))
+    }
 }
 
 #[cfg(test)]
@@ -276,5 +298,16 @@ mod tests {
         }
         assert_eq!(cam.trauma, 0.0);
         assert_eq!(cam.shake_offset(), Vec3::ZERO);
+    }
+
+    #[test]
+    fn world_to_screen_projects_target_to_viewport_center() {
+        let cam = TopDownCamera::new(Vec3::new(3.0, 0.0, -5.0));
+        let ([sx, sy], in_front) = cam
+            .world_to_screen(cam.target, [1280.0, 720.0])
+            .expect("target should project");
+        assert!(in_front);
+        assert!((sx - 640.0).abs() < 1.0, "expected center x=640, got {sx}");
+        assert!((sy - 360.0).abs() < 1.0, "expected center y=360, got {sy}");
     }
 }

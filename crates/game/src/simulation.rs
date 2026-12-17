@@ -14,7 +14,9 @@ use crate::missions::{MissionState, MissionStatus};
 use crate::player::{PlayerState, REVIVE_DURATION_SECS, REVIVE_RADIUS};
 use crate::progression::ProgressionState;
 use crate::roguelike::{RunBuildState, RunPassiveKind, RunUpgradeChoice};
-use crate::story::{CutsceneStepResult, StoryBeat, StoryCutsceneState, STORY_CHAPTERS};
+use crate::story::{
+    CutsceneStepResult, CutsceneTriggerZone, StoryBeat, StoryCutsceneState, STORY_CHAPTERS,
+};
 use crate::types::{
     AudioTrigger, BossKind, CharacterId, CompanionKind, GameMode, GameScreen, LootKind, VfxEvent,
     VoiceEvent, WeaponId, ZombieKind,
@@ -75,6 +77,7 @@ pub struct GameSimulation {
     pub run_build: RunBuildState,
     pub challenge_tracker: RunChallengeTracker,
     pub active_cutscene: Option<StoryCutsceneState>,
+    pub pending_cutscene_zone: Option<CutsceneTriggerZone>,
     pub story_chapter_idx: usize,
     pub preview_character: CharacterId,
     pub preview_beast_form: bool,
@@ -150,6 +153,7 @@ impl GameSimulation {
             run_build: RunBuildState::new_for_run(),
             challenge_tracker: RunChallengeTracker::default(),
             active_cutscene: None,
+            pending_cutscene_zone: None,
             story_chapter_idx: 0,
             preview_character: CharacterId::JohnHero,
             preview_beast_form: false,
@@ -213,6 +217,7 @@ impl GameSimulation {
         self.run_build = RunBuildState::new_for_run();
         self.challenge_tracker = RunChallengeTracker::default();
         self.active_cutscene = None;
+        self.pending_cutscene_zone = None;
 
         self.scene_manager.load_biome(biome);
         self.player = PlayerState::new(
@@ -1071,12 +1076,27 @@ impl GameSimulation {
 
                 let chest_id = self.alloc_id();
                 if self.mission.on_boss_defeated() {
-                    self.loots.push(LootEntity::new(
-                        chest_id,
-                        LootKind::VictoryChest,
-                        kill.pos,
-                        bkind.gold_value(),
-                    ));
+                    if self.game_mode == GameMode::Story {
+                        self.loots.push(LootEntity::new(
+                            chest_id,
+                            LootKind::Coin,
+                            kill.pos,
+                            bkind.gold_value(),
+                        ));
+                        self.spawn_cutscene_zone(
+                            self.story_chapter_idx,
+                            StoryBeat::Victory,
+                            Some(kill.pos),
+                            None,
+                        );
+                    } else {
+                        self.loots.push(LootEntity::new(
+                            chest_id,
+                            LootKind::VictoryChest,
+                            kill.pos,
+                            bkind.gold_value(),
+                        ));
+                    }
                 } else {
                     self.loots.push(LootEntity::new(
                         chest_id,
@@ -1172,12 +1192,37 @@ impl GameSimulation {
             self.pending_audio.push(AudioTrigger::RageActivate);
         }
 
-        // WaveDirector spawning.
+        // Check Story Mode red `!` cutscene trigger zone entry before spawning new waves.
+        if self.game_mode == GameMode::Story && self.screen == GameScreen::Playing {
+            let triggered = if let Some(ref mut zone) = self.pending_cutscene_zone {
+                zone.pulse_time += dt;
+                let in_zone = |p: &PlayerState| {
+                    p.is_standing()
+                        && Vec2::new(p.position.x - zone.pos.x, p.position.z - zone.pos.z).length()
+                            <= zone.radius
+                };
+                in_zone(&self.player)
+                    || self
+                        .coop_peers
+                        .iter()
+                        .any(|peer| peer.connected && in_zone(&peer.player))
+            } else {
+                false
+            };
+            if triggered {
+                if let Some(zone) = self.pending_cutscene_zone.take() {
+                    self.activate_cutscene_zone(zone);
+                }
+            }
+        }
+
+        // WaveDirector spawning (paused while a Story Mode red trigger zone awaits entry).
         let any_standing_now = self.player.is_standing()
             || self.coop_peers.iter().any(|p| p.connected && p.player.is_standing());
         let any_alive_now = self.player.is_alive()
             || self.coop_peers.iter().any(|p| p.connected && p.player.is_alive());
         if any_alive_now
+            && self.pending_cutscene_zone.is_none()
             && !matches!(
                 self.mission.status,
                 MissionStatus::ChestSpawned | MissionStatus::Completed | MissionStatus::Failed
@@ -1203,15 +1248,20 @@ impl GameSimulation {
                 self.zombies.push(ZombieEntity::new(id, kind, pos, hp_s, spd_s, dmg_s));
             }
             if let Some((bkind, bpos)) = batch.spawn_boss {
-                let id = self.alloc_id();
-                let coop_hp_scale = 1.0 + 0.45 * self.coop_peers.iter().filter(|p| p.connected).count() as f32;
-                let scale = (1.0 + (self.wave_director.wave_number.saturating_sub(1) as f32) * 0.1)
-                    * coop_hp_scale;
-                self.bosses.push(BossEntity::new(id, bkind, bpos, scale));
-                self.mission.on_boss_spawned();
                 if self.game_mode == GameMode::Story {
-                    self.open_story_cutscene(self.story_chapter_idx, StoryBeat::BossIntro);
+                    self.spawn_cutscene_zone(
+                        self.story_chapter_idx,
+                        StoryBeat::BossIntro,
+                        Some(bpos),
+                        Some((bkind, bpos)),
+                    );
                 } else {
+                    let id = self.alloc_id();
+                    let coop_hp_scale = 1.0 + 0.45 * self.coop_peers.iter().filter(|p| p.connected).count() as f32;
+                    let scale = (1.0 + (self.wave_director.wave_number.saturating_sub(1) as f32) * 0.1)
+                        * coop_hp_scale;
+                    self.bosses.push(BossEntity::new(id, bkind, bpos, scale));
+                    self.mission.on_boss_spawned();
                     self.pending_audio.push(AudioTrigger::BossRoar(bpos));
                     self.pending_audio.push(AudioTrigger::VoiceLine(
                         self.player.character.voice_pack(),
@@ -1730,6 +1780,11 @@ impl GameSimulation {
         self.screen_shake_trauma
     }
 
+    #[inline]
+    pub fn pending_cutscene_zone(&self) -> Option<&CutsceneTriggerZone> {
+        self.pending_cutscene_zone.as_ref()
+    }
+
     /// Clears active combat entities so returning to the Main Menu shows a clean diorama.
     pub fn clear_run_entities(&mut self) {
         self.zombies.clear();
@@ -1739,12 +1794,126 @@ impl GameSimulation {
         self.companions.clear();
         self.merchant_nearby = false;
         self.active_cutscene = None;
+        self.pending_cutscene_zone = None;
         self.pending_audio.clear();
         self.pending_vfx.clear();
         self.screen_shake_trauma = 0.0;
     }
 
-    /// Launches Story Mode on chapter `chapter_idx` (`0..7`), starting with its 3D Intro cutscene.
+    fn pick_cutscene_zone_pos(&self, beat: StoryBeat, preferred: Option<Vec3>) -> Vec3 {
+        let ext = self.scene_manager.active_scene.biome.arena_half_extents;
+        let max_x = (ext.x - 4.2).max(2.0);
+        let max_z = (ext.y - 4.2).max(2.0);
+        if beat == StoryBeat::Intro {
+            return Vec3::new(
+                (3.8_f32).clamp(-max_x, max_x),
+                0.0,
+                (-2.8_f32).clamp(-max_z, max_z),
+            );
+        }
+
+        let p_xz = Vec2::new(self.player.position.x, self.player.position.z);
+        let raw = preferred.unwrap_or(Vec3::new(0.0, 0.0, -6.5));
+        let mut cand = Vec2::new(raw.x.clamp(-max_x, max_x), raw.z.clamp(-max_z, max_z));
+        let delta = cand - p_xz;
+        let dist = delta.length();
+        if dist < 5.8 {
+            let dir = if p_xz.length_squared() > 1.0 {
+                (-p_xz).normalize()
+            } else {
+                Vec2::new(0.0, -1.0)
+            };
+            cand = Vec2::new(
+                (p_xz.x + dir.x * 6.8).clamp(-max_x, max_x),
+                (p_xz.y + dir.y * 6.8).clamp(-max_z, max_z),
+            );
+            if (cand - p_xz).length() < 4.5 {
+                let alt = (-p_xz).normalize_or(Vec2::NEG_Y);
+                cand = Vec2::new(
+                    (p_xz.x + alt.x * 6.8).clamp(-max_x, max_x),
+                    (p_xz.y + alt.y * 6.8).clamp(-max_z, max_z),
+                );
+            }
+        } else if dist > 11.0 {
+            let pulled = p_xz + (delta / dist) * 9.5;
+            cand = Vec2::new(pulled.x.clamp(-max_x, max_x), pulled.y.clamp(-max_z, max_z));
+        }
+        Vec3::new(cand.x, 0.0, cand.y)
+    }
+
+    fn safe_boss_spawn_pos(&self, preferred: Vec3) -> Vec3 {
+        let ext = self.scene_manager.active_scene.biome.arena_half_extents;
+        let max_x = (ext.x - 3.0).max(2.0);
+        let max_z = (ext.y - 3.0).max(2.0);
+        let mut bx = preferred.x.clamp(-max_x, max_x);
+        let mut bz = preferred.z.clamp(-max_z, max_z);
+        let p_xz = Vec2::new(self.player.position.x, self.player.position.z);
+        let delta = Vec2::new(bx - p_xz.x, bz - p_xz.y);
+        if delta.length() < 6.5 {
+            let dir = if delta.length_squared() > 1e-4 {
+                delta.normalize()
+            } else {
+                (-p_xz).normalize_or(Vec2::NEG_Y)
+            };
+            let pushed = p_xz + dir * 7.5;
+            bx = pushed.x.clamp(-max_x, max_x);
+            bz = pushed.y.clamp(-max_z, max_z);
+            if Vec2::new(bx - p_xz.x, bz - p_xz.y).length() < 5.0 {
+                let away = (-p_xz).normalize_or(Vec2::Y);
+                bx = (p_xz.x + away.x * 7.5).clamp(-max_x, max_x);
+                bz = (p_xz.y + away.y * 7.5).clamp(-max_z, max_z);
+            }
+        }
+        Vec3::new(bx, 0.0, bz)
+    }
+
+    fn spawn_cutscene_zone(
+        &mut self,
+        chapter_idx: usize,
+        beat: StoryBeat,
+        preferred: Option<Vec3>,
+        pending_boss: Option<(BossKind, Vec3)>,
+    ) {
+        let pos = self.pick_cutscene_zone_pos(beat, preferred);
+        self.pending_cutscene_zone = Some(CutsceneTriggerZone::new(
+            chapter_idx,
+            beat,
+            pos,
+            pending_boss,
+        ));
+        self.pending_audio.push(AudioTrigger::UiClick);
+    }
+
+    fn activate_cutscene_zone(&mut self, zone: CutsceneTriggerZone) {
+        match zone.beat {
+            StoryBeat::Intro => {
+                self.open_story_cutscene(zone.chapter_idx, StoryBeat::Intro);
+            }
+            StoryBeat::BossIntro => {
+                if let Some((bkind, raw_bpos)) = zone.pending_boss {
+                    let safe_bpos = self.safe_boss_spawn_pos(raw_bpos);
+                    let id = self.alloc_id();
+                    let coop_hp_scale =
+                        1.0 + 0.45 * self.coop_peers.iter().filter(|p| p.connected).count() as f32;
+                    let scale = (1.0
+                        + (self.wave_director.wave_number.saturating_sub(1) as f32) * 0.1)
+                        * coop_hp_scale;
+                    self.bosses.push(BossEntity::new(id, bkind, safe_bpos, scale));
+                    self.mission.on_boss_spawned();
+                }
+                self.open_story_cutscene(zone.chapter_idx, StoryBeat::BossIntro);
+            }
+            StoryBeat::Victory => {
+                self.mission.on_victory_chest_collected();
+                self.progression.mark_biome_completed(self.mission.biome);
+                self.progression
+                    .mark_story_chapter_completed(self.mission.biome);
+                self.open_story_cutscene(zone.chapter_idx, StoryBeat::Victory);
+            }
+        }
+    }
+
+    /// Launches Story Mode on chapter `chapter_idx` (`0..7`), placing a red `!` Intro trigger zone in the arena.
     pub fn start_story_chapter(&mut self, chapter_idx: usize) {
         let idx = chapter_idx.min(STORY_CHAPTERS.len() - 1);
         let ch = &STORY_CHAPTERS[idx];
@@ -1752,7 +1921,7 @@ impl GameSimulation {
         let weapon = self.selected_weapon;
         self.start_new_run_with_mode(ch.biome, hero, weapon, GameMode::Story);
         self.story_chapter_idx = idx;
-        self.open_story_cutscene(idx, StoryBeat::Intro);
+        self.spawn_cutscene_zone(idx, StoryBeat::Intro, None, None);
     }
 
     /// Opens an interactive 3D letterbox cutscene beat (`Intro`, `BossIntro`, or `Victory`) on the chapter biome.
@@ -1762,6 +1931,7 @@ impl GameSimulation {
         self.selected_biome = ch.biome;
         self.story_chapter_idx = idx;
         self.preview_biome(ch.biome);
+        self.pending_cutscene_zone = None;
         self.pending_audio
             .retain(|t| !matches!(t, AudioTrigger::VoiceLine(_, _) | AudioTrigger::BossRoar(_)));
         self.pending_audio.push(AudioTrigger::StopCutsceneVoice);
@@ -1955,6 +2125,37 @@ impl GameSimulation {
 
         self.mission.on_player_died();
         self.screen = GameScreen::GameOver;
+    }
+
+    /// Populates a live Story Mode arena showcase with a glowing red `!` trigger zone for `--screen story_zone`.
+    pub fn setup_story_zone_showcase(&mut self, chapter_idx: usize, beat: StoryBeat) {
+        self.start_story_chapter(chapter_idx);
+        let ch = &STORY_CHAPTERS[self.story_chapter_idx];
+        let zone_pos = Vec3::new(3.8, 0.0, -2.4);
+        let pending_boss = if beat == StoryBeat::BossIntro {
+            self.wave_director.wave_number = self.mission.target_waves;
+            self.mission.current_wave = self.mission.target_waves;
+            self.mission.current_kills = 32;
+            self.mission.score = 2450;
+            for (kind, pos) in [
+                (ZombieKind::Basic, Vec3::new(-4.8, 0.0, -2.5)),
+                (ZombieKind::FurryImp, Vec3::new(5.6, 0.0, 1.4)),
+                (ZombieKind::Giant, Vec3::new(-4.2, 0.0, 2.2)),
+            ] {
+                let id = self.alloc_id();
+                self.zombies.push(ZombieEntity::new(id, kind, pos, 1.0, 1.0, 1.0));
+            }
+            Some((ch.boss, Vec3::new(0.0, 0.0, -9.0)))
+        } else {
+            None
+        };
+        self.pending_cutscene_zone = Some(CutsceneTriggerZone::new(
+            self.story_chapter_idx,
+            beat,
+            zone_pos,
+            pending_boss,
+        ));
+        self.player.yaw = std::f32::consts::PI;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3425,8 +3626,31 @@ mod tests {
     fn story_chapter_start_emits_only_cutscene_voice_without_gameplay_overlap() {
         let mut sim = GameSimulation::default();
         sim.start_story_chapter(0);
-        let audio = sim.drain_audio();
 
+        // Chapter starts in Playing with a red `!` Intro zone safely away from the player.
+        assert_eq!(sim.screen, GameScreen::Playing);
+        let zone = sim
+            .pending_cutscene_zone()
+            .expect("Story chapter start must place an Intro trigger zone")
+            .clone();
+        assert_eq!(zone.beat, StoryBeat::Intro);
+        assert!(
+            Vec2::new(
+                zone.pos.x - sim.player().position.x,
+                zone.pos.z - sim.player().position.z
+            )
+            .length()
+                >= 4.5
+        );
+        let _ = sim.drain_audio();
+
+        // Walking into the red `!` zone opens the Intro cutscene with exclusive voice.
+        sim.player_mut().position = zone.pos;
+        sim.step(0.05, Vec2::ZERO, Vec3::Z, false, false, false, false, None);
+        assert_eq!(sim.screen, GameScreen::Cutscene);
+        assert!(sim.pending_cutscene_zone().is_none());
+
+        let audio = sim.drain_audio();
         assert!(
             !audio.iter().any(|t| matches!(t, AudioTrigger::VoiceLine(_, _))),
             "Story intro must not emit overlapping gameplay VoiceLine: {audio:?}"
@@ -3441,10 +3665,15 @@ mod tests {
     fn story_boss_spawn_emits_only_cutscene_voice_without_overlap() {
         let mut sim = GameSimulation::default();
         sim.start_story_chapter(0);
+        let intro_zone = sim.pending_cutscene_zone().unwrap().clone();
+        sim.player_mut().position = intro_zone.pos;
+        sim.step(0.05, Vec2::ZERO, Vec3::Z, false, false, false, false, None);
+        assert_eq!(sim.screen, GameScreen::Cutscene);
         sim.skip_cutscene();
+        assert_eq!(sim.screen, GameScreen::Playing);
         let _ = sim.drain_audio();
 
-        // Advance wave_director timer to trigger boss wave in Story Mode
+        // Advance wave_director timer to trigger boss wave in Story Mode -> spawns BossIntro zone.
         sim.wave_director.wave_number = sim.mission.target_waves;
         sim.wave_director.boss_spawned_for_wave = false;
         sim.wave_director.spawn_timer = 0.0;
@@ -3452,7 +3681,37 @@ mod tests {
         sim.zombies.clear();
         sim.step(0.05, Vec2::ZERO, Vec3::Z, false, false, false, false, None);
 
+        assert_eq!(sim.screen, GameScreen::Playing, "Boss wave should place a red zone instead of hijacking immediately");
+        assert!(sim.bosses.is_empty(), "Boss must wait until player enters BossIntro zone");
+        let boss_zone = sim
+            .pending_cutscene_zone()
+            .expect("Boss wave in Story Mode must spawn BossIntro trigger zone")
+            .clone();
+        assert_eq!(boss_zone.beat, StoryBeat::BossIntro);
+        assert!(
+            Vec2::new(
+                boss_zone.pos.x - sim.player().position.x,
+                boss_zone.pos.z - sim.player().position.z
+            )
+            .length()
+                >= 4.5
+        );
+
+        // Entering the red `!` zone spawns the boss safely away and opens BossIntro cutscene.
+        sim.player_mut().position = boss_zone.pos;
+        sim.step(0.05, Vec2::ZERO, Vec3::Z, false, false, false, false, None);
+
         assert_eq!(sim.screen, GameScreen::Cutscene);
+        assert_eq!(sim.bosses.len(), 1);
+        assert!(
+            Vec2::new(
+                sim.bosses[0].pos.x - sim.player().position.x,
+                sim.bosses[0].pos.z - sim.player().position.z
+            )
+            .length()
+                >= 4.5,
+            "Spawned boss must keep safe distance from player"
+        );
         let audio = sim.drain_audio();
         assert!(
             !audio.iter().any(|t| matches!(t, AudioTrigger::VoiceLine(_, _) | AudioTrigger::BossRoar(_))),
@@ -3462,6 +3721,52 @@ mod tests {
             audio.iter().any(|t| matches!(t, AudioTrigger::CutsceneVoice("dlg_ch01_boss_01"))),
             "Story boss cutscene must emit exclusive CutsceneVoice: {audio:?}"
         );
+    }
+
+    #[test]
+    fn story_boss_defeat_spawns_victory_zone_instead_of_abrupt_cutscene() {
+        let mut sim = GameSimulation::default();
+        sim.start_story_chapter(0);
+        sim.pending_cutscene_zone = None;
+        sim.weapons.switch_to_weapon(WeaponId::Shotgun);
+        sim.player_mut().position = Vec3::ZERO;
+
+        let mut boss = BossEntity::new(901, BossKind::LumberjackTitan, Vec3::new(0.0, 0.0, 3.0), 1.0);
+        boss.hp = 10.0;
+        sim.bosses.push(boss);
+        sim.mission.on_boss_spawned();
+
+        for _ in 0..8 {
+            sim.step(0.03, Vec2::ZERO, Vec3::new(0.0, 0.0, 3.0), true, false, false, false, None);
+            if sim.pending_cutscene_zone().is_some() {
+                break;
+            }
+        }
+
+        assert_eq!(sim.screen, GameScreen::Playing);
+        let victory_zone = sim
+            .pending_cutscene_zone()
+            .expect("Defeating Story Mode boss must spawn a Victory trigger zone")
+            .clone();
+        assert_eq!(victory_zone.beat, StoryBeat::Victory);
+        assert!(
+            Vec2::new(
+                victory_zone.pos.x - sim.player().position.x,
+                victory_zone.pos.z - sim.player().position.z
+            )
+            .length()
+                >= 4.5
+        );
+
+        sim.player_mut().position = victory_zone.pos;
+        sim.step(0.05, Vec2::ZERO, Vec3::Z, false, false, false, false, None);
+        assert_eq!(sim.screen, GameScreen::Cutscene);
+        assert_eq!(
+            sim.active_cutscene.as_ref().map(|c| c.beat),
+            Some(StoryBeat::Victory)
+        );
+        assert!(sim.progression().completed_biomes.contains(&BiomeId::Forest));
+        assert!(sim.progression().story_completed_chapters.contains(&BiomeId::Forest));
     }
 
     #[test]

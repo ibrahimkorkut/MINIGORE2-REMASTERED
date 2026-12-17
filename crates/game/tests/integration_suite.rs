@@ -153,9 +153,16 @@ fn full_campaign_simulation_all_biomes_weapons_enemies_and_save_roundtrip() {
     assert_eq!(chest.kind, LootKind::VictoryChest);
     assert_ne!(sim.mission().status, MissionStatus::Failed);
 
-    // 7-Chapter Story Mode flow + Cutscene intro/advance/skip verification
+    // 7-Chapter Story Mode flow + Red `!` Trigger Zone + Cutscene intro/advance/skip verification
     for ch_idx in 0..7 {
         sim.start_story_chapter(ch_idx);
+        assert_eq!(sim.screen, GameScreen::Playing);
+        let zone_pos = sim
+            .pending_cutscene_zone()
+            .expect("Story chapter start must place Intro zone")
+            .pos;
+        sim.player_mut().position = zone_pos;
+        sim.step(0.05, Vec2::ZERO, Vec3::Z, false, false, false, false, None);
         assert_eq!(sim.screen, GameScreen::Cutscene);
         assert!(sim.active_cutscene.is_some());
         sim.skip_cutscene();

@@ -11,8 +11,9 @@ use crate::types::{
 use crate::ui::{apply_theme, draw_ui, DebugHudStats, OnlineUiState, UiAction, UiCommand};
 use crate::vfx::{
     build_vfx_cube_model, build_vfx_decal_model_with_tex, build_vfx_glow_model,
-    build_vfx_muzzle_model, build_vfx_projectile_model, build_vfx_reticle_model, VfxSystem,
-    MESH_VFX_CUBE, MESH_VFX_GLOW, MESH_VFX_MUZZLE, MESH_VFX_PROJECTILE, MESH_VFX_RETICLE,
+    build_vfx_muzzle_model, build_vfx_projectile_model, build_vfx_red_cube_model,
+    build_vfx_red_ring_model, build_vfx_reticle_model, VfxSystem, MESH_VFX_CUBE, MESH_VFX_GLOW,
+    MESH_VFX_MUZZLE, MESH_VFX_PROJECTILE, MESH_VFX_RED_CUBE, MESH_VFX_RED_RING, MESH_VFX_RETICLE,
 };
 use engine_animation::{compute_skin_matrices, AnimationPlayer, MAX_JOINTS};
 use engine_assets::{load_manifest_assets, AssetManifest, AssetRegistry};
@@ -117,6 +118,7 @@ pub struct MinigoreApp {
     smoke_story_chapter: Option<usize>,
     smoke_story_beat: Option<StoryBeat>,
     smoke_story_finale: bool,
+    smoke_story_zone: bool,
     cutscene_video: Option<CutsceneVideoPlayer>,
     cutscene_video_key: Option<(usize, StoryBeat)>,
     smoke_test_frames: Option<u32>,
@@ -217,6 +219,7 @@ impl MinigoreApp {
             smoke_story_chapter: None,
             smoke_story_beat: None,
             smoke_story_finale: false,
+            smoke_story_zone: false,
             cutscene_video: None,
             cutscene_video_key: None,
             smoke_test_frames,
@@ -277,6 +280,11 @@ impl MinigoreApp {
         self
     }
 
+    pub fn with_smoke_story_zone(mut self, enabled: bool) -> Self {
+        self.smoke_story_zone = enabled;
+        self
+    }
+
     fn sync_cutscene_video(&mut self) {
         if self.sim.screen != GameScreen::Cutscene {
             self.cutscene_video = None;
@@ -332,6 +340,8 @@ impl MinigoreApp {
             renderer.upload_model(MESH_VFX_GLOW, &build_vfx_glow_model(&root));
             renderer.upload_model(MESH_VFX_PROJECTILE, &build_vfx_projectile_model());
             renderer.upload_model(MESH_VFX_RETICLE, &build_vfx_reticle_model());
+            renderer.upload_model(MESH_VFX_RED_RING, &build_vfx_red_ring_model());
+            renderer.upload_model(MESH_VFX_RED_CUBE, &build_vfx_red_cube_model());
         }
 
         Ok(())
@@ -1096,6 +1106,12 @@ impl GameApp for MinigoreApp {
                 self.camera.distance = 11.0;
                 self.camera.pitch_deg = 38.0;
             }
+            if self.smoke_story_zone {
+                let ch = self.smoke_story_chapter.unwrap_or(1);
+                let beat = self.smoke_story_beat.unwrap_or(StoryBeat::BossIntro);
+                self.sim.setup_story_zone_showcase(ch, beat);
+                self.reset_run_visuals();
+            }
             if self.initial_screen == Some(GameScreen::LevelUp) {
                 self.sim.setup_levelup_showcase();
             }
@@ -1598,6 +1614,62 @@ impl GameApp for MinigoreApp {
         // VFX decals, particles, weather motes
         self.vfx.collect_instances(&mut static_instances);
 
+        // 6b. Story Mode Red `!` Cutscene Trigger Zone (crimson ground rings + bobbing 3D `!`)
+        if matches!(
+            self.sim.screen,
+            GameScreen::Playing | GameScreen::Paused | GameScreen::LevelUp
+        ) {
+            if let Some(zone) = self.sim.pending_cutscene_zone() {
+                let t = ctx.time.elapsed as f32;
+                let pulse = 0.5 + 0.5 * (t * 4.5).sin();
+
+                let outer_ring = Mat4::from_translation(zone.pos + Vec3::Y * 0.055)
+                    * Mat4::from_rotation_y(t * 0.85)
+                    * Mat4::from_scale(Vec3::splat(zone.radius / 0.52));
+                static_instances.push((
+                    MESH_VFX_RED_RING,
+                    InstanceRaw::new(outer_ring, [1.0, 0.06, 0.06, 1.0], 0.0),
+                ));
+
+                let inner_ring = Mat4::from_translation(zone.pos + Vec3::Y * 0.06)
+                    * Mat4::from_rotation_y(-t * 1.35)
+                    * Mat4::from_scale(Vec3::splat(
+                        (zone.radius * 0.68 / 0.52) * (0.94 + 0.08 * pulse),
+                    ));
+                static_instances.push((
+                    MESH_VFX_RED_RING,
+                    InstanceRaw::new(inner_ring, [1.0, 0.14, 0.10, 1.0], 0.0),
+                ));
+
+                let core_ring = Mat4::from_translation(zone.pos + Vec3::Y * 0.065)
+                    * Mat4::from_rotation_y(t * 1.8)
+                    * Mat4::from_scale(Vec3::splat(
+                        (zone.radius * 0.34 / 0.52) * (0.90 + 0.14 * pulse),
+                    ));
+                static_instances.push((
+                    MESH_VFX_RED_RING,
+                    InstanceRaw::new(core_ring, [1.0, 0.04, 0.04, 1.0], 0.0),
+                ));
+
+                let bob = 1.25 + 0.22 * (t * 4.2).sin();
+                let spin = t * 1.5;
+                let dot_mat = Mat4::from_translation(zone.pos + Vec3::Y * bob)
+                    * Mat4::from_rotation_y(spin)
+                    * Mat4::from_scale(Vec3::splat(0.28));
+                static_instances.push((
+                    MESH_VFX_RED_CUBE,
+                    InstanceRaw::new(dot_mat, [1.0, 0.06, 0.06, 1.0], 0.0),
+                ));
+                let stem_mat = Mat4::from_translation(zone.pos + Vec3::Y * (bob + 0.72))
+                    * Mat4::from_rotation_y(spin)
+                    * Mat4::from_scale(Vec3::new(0.26, 0.90, 0.26));
+                static_instances.push((
+                    MESH_VFX_RED_CUBE,
+                    InstanceRaw::new(stem_mat, [1.0, 0.05, 0.05, 1.0], 0.0),
+                ));
+            }
+        }
+
         // 7. Cutscene stage actors OR standard gameplay Hero + Zombies + Bosses
         if self.sim.screen == GameScreen::Cutscene {
             if let Some(cs) = &self.sim.active_cutscene {
@@ -2015,13 +2087,37 @@ impl GameApp for MinigoreApp {
             .map(|(id, inst, pal)| (*id, *inst, pal))
             .collect();
 
-        let point_lights = self.vfx.collect_point_lights_with_loots(
+        let mut point_lights = self.vfx.collect_point_lights_with_loots(
             self.sim.player(),
             self.sim.active_scene(),
             self.sim.loots(),
         );
+        if matches!(
+            self.sim.screen,
+            GameScreen::Playing | GameScreen::Paused | GameScreen::LevelUp
+        ) {
+            if let Some(zone) = self.sim.pending_cutscene_zone() {
+                if point_lights.len() < engine_renderer::MAX_POINT_LIGHTS {
+                    let pulse = 0.5 + 0.5 * ((ctx.time.elapsed as f32) * 4.5).sin();
+                    point_lights.push(engine_renderer::PointLightGpu::new(
+                        zone.pos + Vec3::Y * 1.5,
+                        9.0,
+                        [1.0, 0.14, 0.10],
+                        4.8 + 1.2 * pulse,
+                    ));
+                }
+            }
+        }
 
         self.sync_cutscene_video();
+
+        let zone_screen_pos = if self.sim.screen == GameScreen::Playing {
+            self.sim
+                .pending_cutscene_zone()
+                .and_then(|z| self.camera.world_to_screen(z.pos + Vec3::Y * 1.25, [w as f32, h as f32]))
+        } else {
+            None
+        };
 
         let submission = RenderSubmission {
             camera: &self.camera,
@@ -2069,6 +2165,7 @@ impl GameApp for MinigoreApp {
                 net_status_ref,
                 cutscene_frame,
                 voice_playing_now,
+                zone_screen_pos,
             );
         });
 
@@ -2244,6 +2341,17 @@ mod tests {
         app.on_init(&mut ctx).expect("init");
 
         app.sim.start_story_chapter(0);
+        assert_eq!(app.sim.screen, GameScreen::Playing);
+        let zone_pos = app
+            .sim
+            .pending_cutscene_zone()
+            .expect("Story chapter should place an Intro trigger zone")
+            .pos;
+        app.sim.player_mut().position = zone_pos;
+        ctx.time.advance(1.0 / 60.0);
+        while ctx.time.consume_fixed_step() {
+            app.on_fixed_update(&mut ctx);
+        }
         app.on_update(&mut ctx);
         assert_eq!(app.sim.screen, GameScreen::Cutscene);
         assert!(
