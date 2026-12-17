@@ -103,6 +103,11 @@ impl MenuStormState {
         self.forced_flash.unwrap_or(self.flash).clamp(0.0, 1.0)
     }
 
+    #[inline]
+    fn shows_silhouettes(&self) -> bool {
+        self.intensity() > 0.04
+    }
+
     /// Advances the storm lightning clock; returns `true` on the frame a new strike begins.
     fn update(&mut self, dt: f32) -> bool {
         let dt = dt.max(0.0);
@@ -1577,16 +1582,18 @@ impl GameApp for MinigoreApp {
         let mut biome_cfg = self.sim.active_scene().biome.clone();
         if self.sim.screen == GameScreen::MainMenu {
             let flash = self.menu_storm.intensity();
-            biome_cfg.sky_color = lerp3([0.008, 0.014, 0.028], [0.72, 0.86, 1.0], flash);
-            biome_cfg.fog_color = lerp3([0.008, 0.014, 0.028], [0.54, 0.70, 0.98], flash);
-            biome_cfg.fog_density = 0.056 + (0.020 - 0.056) * flash;
-            biome_cfg.sun_direction = Vec3::new(0.18, -0.52, 0.84).normalize();
-            biome_cfg.sun_color = lerp3([0.28, 0.40, 0.68], [0.82, 0.92, 1.0], flash);
-            biome_cfg.sun_intensity = 0.14 + 2.36 * flash;
-            biome_cfg.ambient_color = lerp3([0.014, 0.020, 0.036], [0.15, 0.21, 0.34], flash);
-            biome_cfg.color_grading.tint = [0.88, 0.95, 1.12];
-            biome_cfg.color_grading.contrast = 1.18;
-            biome_cfg.color_grading.saturation = 0.86;
+            let moon_dir = Vec3::new(0.28, -0.78, -0.46).normalize();
+            let bolt_dir = Vec3::new(0.18, -0.52, 0.84).normalize();
+            biome_cfg.sky_color = lerp3([0.045, 0.082, 0.175], [0.68, 0.82, 1.0], flash);
+            biome_cfg.fog_color = lerp3([0.035, 0.065, 0.145], [0.46, 0.62, 0.90], flash);
+            biome_cfg.fog_density = 0.016 + (0.019 - 0.016) * flash;
+            biome_cfg.sun_direction = moon_dir.lerp(bolt_dir, flash).normalize();
+            biome_cfg.sun_color = lerp3([0.52, 0.68, 0.96], [0.85, 0.93, 1.0], flash);
+            biome_cfg.sun_intensity = 0.68 + 2.05 * flash;
+            biome_cfg.ambient_color = lerp3([0.068, 0.098, 0.175], [0.22, 0.28, 0.40], flash);
+            biome_cfg.color_grading.tint = [0.90, 0.96, 1.10];
+            biome_cfg.color_grading.contrast = 1.16;
+            biome_cfg.color_grading.saturation = 0.88 + 0.16 * flash;
         }
         let mut static_instances: Vec<(&'static str, InstanceRaw)> = Vec::with_capacity(512);
         let mut skinned_entries: Vec<(&'static str, InstanceRaw, [[f32; 16]; MAX_JOINTS])> =
@@ -2204,16 +2211,16 @@ impl GameApp for MinigoreApp {
             }
         }
 
-        // 10. Main Menu Storm: lurking monster silhouettes in the dark treeline behind the hero
-        if self.sim.screen == GameScreen::MainMenu {
+        // 10. Main Menu Storm: lurking monster silhouettes in the dark treeline behind the hero (lightning-gated)
+        if self.sim.screen == GameScreen::MainMenu && self.menu_storm.shows_silhouettes() {
             let lurkers: [(&'static str, Vec3, f32, f32); 7] = [
-                (BossKind::FrankensteinMonstrosity.mesh_id(), Vec3::new(-2.1, 0.0, -7.8), 0.25, 1.25),
-                (BossKind::LumberjackTitan.mesh_id(), Vec3::new(3.3, 0.0, -8.6), -0.28, 1.22),
-                (ZombieKind::GrimReaper.mesh_id(), Vec3::new(-0.2, 0.0, -6.2), 0.10, 1.15),
-                (ZombieKind::ZombieMoose.mesh_id(), Vec3::new(2.1, 0.0, -5.6), -0.35, 1.08),
-                (ZombieKind::Giant.mesh_id(), Vec3::new(-4.1, 0.0, -6.4), 0.42, 1.18),
-                (ZombieKind::PorkGuard.mesh_id(), Vec3::new(4.2, 0.0, -6.0), -0.52, 1.05),
-                (ZombieKind::BunnyBeast.mesh_id(), Vec3::new(1.1, 0.0, -9.6), -0.10, 1.18),
+                (BossKind::FrankensteinMonstrosity.mesh_id(), Vec3::new(-2.4, 0.0, -9.4), 0.25, 1.02),
+                (BossKind::LumberjackTitan.mesh_id(), Vec3::new(3.6, 0.0, -10.2), -0.28, 1.02),
+                (ZombieKind::GrimReaper.mesh_id(), Vec3::new(-0.3, 0.0, -7.6), 0.10, 1.08),
+                (ZombieKind::ZombieMoose.mesh_id(), Vec3::new(2.2, 0.0, -7.0), -0.35, 1.02),
+                (ZombieKind::Giant.mesh_id(), Vec3::new(-4.5, 0.0, -8.2), 0.42, 1.02),
+                (ZombieKind::PorkGuard.mesh_id(), Vec3::new(4.6, 0.0, -7.4), -0.52, 0.98),
+                (ZombieKind::BunnyBeast.mesh_id(), Vec3::new(1.1, 0.0, -11.2), -0.10, 1.08),
             ];
             let t = ctx.time.elapsed as f32;
             for (idx, (mesh_id, pos, yaw, scale)) in lurkers.into_iter().enumerate() {
@@ -2221,7 +2228,7 @@ impl GameApp for MinigoreApp {
                 let mat = Mat4::from_translation(pos)
                     * Mat4::from_rotation_y(sway_yaw)
                     * Mat4::from_scale(Vec3::splat(scale));
-                let inst = InstanceRaw::new(mat, [0.025, 0.030, 0.042, 1.0], 0.0);
+                let inst = InstanceRaw::new(mat, [0.035, 0.042, 0.062, 1.0], 0.0);
                 let pal = self.evaluate_skin_palette(mesh_id, &self.menu_monster_anim);
                 skinned_entries.push((mesh_id, inst, pal));
             }
@@ -2235,22 +2242,29 @@ impl GameApp for MinigoreApp {
 
         let mut point_lights = if self.sim.screen == GameScreen::MainMenu {
             let flash = self.menu_storm.intensity();
-            let mut lights = Vec::with_capacity(2);
-            // Focused moonlight foreground rim on hero only (kept short so monsters stay in darkness).
+            let mut lights = Vec::with_capacity(3);
+            // Warm campfire/lantern foreground key so hero, weapon, and wet grass stay crisp in night rain.
             lights.push(engine_renderer::PointLightGpu::new(
-                Vec3::new(0.6, 1.8, 2.2),
-                5.0,
-                [0.58, 0.72, 0.96],
-                2.25 + 1.2 * flash,
+                Vec3::new(1.3, 1.8, 2.3),
+                6.8,
+                [1.0, 0.68, 0.34],
+                2.7 + 0.6 * flash,
             ));
-            if flash > 0.04 {
+            // Cool moonlit side fill across diorama props and hero rim.
+            lights.push(engine_renderer::PointLightGpu::new(
+                Vec3::new(-2.2, 2.6, 1.8),
+                8.5,
+                [0.48, 0.72, 1.0],
+                1.65,
+            ));
+            if self.menu_storm.shows_silhouettes() {
                 let bolt_xs = [-2.0_f32, 2.2, 0.4, 3.6];
                 let bolt_x = bolt_xs[(self.menu_storm.strike_count as usize) % bolt_xs.len()];
                 lights.push(engine_renderer::PointLightGpu::new(
-                    Vec3::new(bolt_x, 5.5, -13.5),
-                    34.0,
-                    [0.70, 0.85, 1.0],
-                    20.0 * flash,
+                    Vec3::new(bolt_x, 6.0, -14.0),
+                    36.0,
+                    [0.72, 0.86, 1.0],
+                    22.0 * flash,
                 ));
             }
             lights
@@ -2601,16 +2615,22 @@ mod tests {
     fn menu_storm_lightning_triggers_double_flicker_and_decays_to_zero() {
         let mut storm = MenuStormState::new();
         assert_eq!(storm.intensity(), 0.0);
+        assert!(!storm.shows_silhouettes(), "calm moonlit night must hide monster silhouettes");
 
         let mut saw_trigger = false;
+        let mut saw_silhouettes = false;
         let mut peak = 0.0_f32;
         for _ in 0..50 {
             if storm.update(0.05) {
                 saw_trigger = true;
             }
+            if storm.shows_silhouettes() {
+                saw_silhouettes = true;
+            }
             peak = peak.max(storm.intensity());
         }
         assert!(saw_trigger, "storm must trigger initial lightning strike within 2.5s");
+        assert!(saw_silhouettes, "lightning strike must reveal monster silhouettes");
         assert!(peak > 0.80, "lightning strike must reach bright peak, got {peak}");
 
         for _ in 0..25 {
@@ -2620,6 +2640,10 @@ mod tests {
             storm.intensity() < 0.01,
             "lightning flash must decay cleanly back to dark night, got {}",
             storm.intensity()
+        );
+        assert!(
+            !storm.shows_silhouettes(),
+            "monster silhouettes must vanish once lightning fades"
         );
     }
 }

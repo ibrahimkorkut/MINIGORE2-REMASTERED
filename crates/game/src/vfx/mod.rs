@@ -641,17 +641,18 @@ impl VfxSystem {
             m.age += dt;
             m.pos += m.vel * dt;
             m.color = [
-                0.58 + 0.34 * lightning_flash,
-                0.72 + 0.24 * lightning_flash,
-                0.92 + 0.08 * lightning_flash,
-                0.78,
+                0.62 + 0.30 * lightning_flash,
+                0.76 + 0.20 * lightning_flash,
+                0.94 + 0.06 * lightning_flash,
+                0.68,
             ];
-            m.hit_flash = 0.25 + 0.65 * lightning_flash;
+            m.hit_flash = 0.08 + 0.28 * lightning_flash;
             if m.age >= m.ttl
                 || m.pos.y < 0.05
                 || m.pos.y > 12.0
                 || (m.pos.x - center.x).abs() > 16.0
-                || (m.pos.z - center.z).abs() > 16.0
+                || m.pos.z < center.z - 15.0
+                || m.pos.z > center.z - 0.8
             {
                 *m = Self::spawn_storm_rain_mote(&mut self.rng, center, lightning_flash);
             }
@@ -663,8 +664,8 @@ impl VfxSystem {
 
     fn spawn_storm_rain_mote(rng: &mut StdRng, center: Vec3, lightning_flash: f32) -> Particle {
         let offset_x = rng.gen_range(-14.0..14.0);
-        let offset_z = rng.gen_range(-14.0..8.0);
-        let scale_vec = Vec3::new(0.018, rng.gen_range(0.58..0.88), 0.018);
+        let offset_z = rng.gen_range(-14.0..-1.2);
+        let scale_vec = Vec3::new(0.011, rng.gen_range(0.45..0.72), 0.011);
         Particle {
             kind: ParticleKind::WeatherMote,
             mesh_id: MESH_VFX_CUBE,
@@ -681,12 +682,12 @@ impl VfxSystem {
             scale_start: scale_vec,
             scale_end: scale_vec,
             color: [
-                0.58 + 0.34 * lightning_flash,
-                0.72 + 0.24 * lightning_flash,
-                0.92 + 0.08 * lightning_flash,
-                0.78,
+                0.62 + 0.30 * lightning_flash,
+                0.76 + 0.20 * lightning_flash,
+                0.94 + 0.06 * lightning_flash,
+                0.68,
             ],
-            hit_flash: 0.25 + 0.65 * lightning_flash,
+            hit_flash: 0.08 + 0.28 * lightning_flash,
             age: 0.0,
             ttl: rng.gen_range(0.55..1.1),
         }

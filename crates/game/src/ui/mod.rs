@@ -876,7 +876,7 @@ fn draw_main_menu(
         bg_painter.rect_filled(
             screen_rect,
             Rounding::ZERO,
-            Color32::from_rgba_unmultiplied(175, 210, 255, (48.0 * lightning_flash) as u8),
+            Color32::from_rgba_unmultiplied(175, 210, 255, (38.0 * lightning_flash) as u8),
         );
 
         let anchor_frac = 0.68 + ((strike_count.wrapping_mul(37) % 20) as f32) * 0.01;
@@ -929,10 +929,10 @@ fn draw_main_menu(
         }
     }
 
-    let rain_alpha = (68.0 + 57.0 * lightning_flash).clamp(0.0, 255.0) as u8;
+    let rain_alpha = (56.0 + 54.0 * lightning_flash).clamp(0.0, 255.0) as u8;
     let rain_col = Color32::from_rgba_unmultiplied(195, 222, 248, rain_alpha);
     let y_cycle = screen_rect.height() + 160.0;
-    for idx in 0..115 {
+    for idx in 0..105 {
         let seed_x = ((idx as f32 * 0.618_034) % 1.0) * (screen_rect.width() + 200.0) - 100.0;
         let speed = 580.0 + (idx % 6) as f32 * 75.0;
         let y0 = (((idx as f32 * 91.7) + t_ui * speed) % y_cycle) - 80.0;
