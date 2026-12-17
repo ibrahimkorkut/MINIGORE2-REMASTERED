@@ -498,6 +498,9 @@ impl MinigoreApp {
                     }
                 }
                 AudioTrigger::BossRoar(pos) => {
+                    if self.sim.screen == GameScreen::Cutscene {
+                        continue;
+                    }
                     self.audio.play_sfx_3d("boss_roar", pos, listener, 55.0);
                     if self
                         .sim
@@ -506,7 +509,7 @@ impl MinigoreApp {
                         .any(|b| b.kind == BossKind::Metusalem)
                         && self.audio.has_sound("sfx_metusalem_voice")
                     {
-                        self.audio.play_sfx("sfx_metusalem_voice", 0.85);
+                        self.audio.enqueue_voice("sfx_metusalem_voice", 0.90);
                     }
                 }
                 AudioTrigger::UiClick => self.audio.play_sfx("ui_click", 0.7),
@@ -530,15 +533,24 @@ impl MinigoreApp {
                     self.audio.stop_voice();
                 }
                 AudioTrigger::VoiceLine(pack, ev) => {
+                    if self.sim.screen == GameScreen::Cutscene {
+                        continue;
+                    }
                     let priority = matches!(
                         ev,
                         VoiceEvent::Beast | VoiceEvent::Boss | VoiceEvent::Death
                     );
-                    if priority || self.vox_cooldown <= 0.0 {
+                    if priority {
                         let id = self.select_vox_id(pack, ev);
                         if self.audio.has_sound(id) {
-                            self.audio.play_sfx(id, 0.95);
-                            self.vox_cooldown = if priority { 2.0 } else { 4.2 };
+                            self.audio.enqueue_voice(id, 0.95);
+                            self.vox_cooldown = 2.4;
+                        }
+                    } else if self.vox_cooldown <= 0.0 && !self.audio.is_voice_playing() {
+                        let id = self.select_vox_id(pack, ev);
+                        if self.audio.has_sound(id) {
+                            self.audio.enqueue_voice(id, 0.95);
+                            self.vox_cooldown = 4.2;
                         }
                     }
                 }
@@ -1043,6 +1055,7 @@ impl GameApp for MinigoreApp {
         }
         if let Some(hero) = self.smoke_hero {
             self.sim.selected_character = hero;
+            self.sim.preview_character = hero;
         }
         if self.smoke_test_start_playing {
             let biome = self.smoke_biome.unwrap_or(BiomeId::Forest);
@@ -1201,6 +1214,7 @@ impl GameApp for MinigoreApp {
     }
 
     fn on_update(&mut self, ctx: &mut EngineContext) {
+        self.audio.update();
         self.vox_cooldown = (self.vox_cooldown - ctx.time.dt).max(0.0);
         self.online_ui.copied_feedback_timer =
             (self.online_ui.copied_feedback_timer - ctx.time.dt).max(0.0);
@@ -1274,14 +1288,23 @@ impl GameApp for MinigoreApp {
                 }
             }
             if self.sim.screen == GameScreen::Cutscene {
+                let voice_playing = self.audio.is_voice_playing();
+                let mut auto_next_vox = None;
                 if let Some(ref mut cs) = self.sim.active_cutscene {
-                    cs.tick(ctx.time.dt);
+                    if let Some(crate::story::CutsceneStepResult::AdvancedLine(Some(vox))) =
+                        cs.tick_with_voice(ctx.time.dt, voice_playing)
+                    {
+                        auto_next_vox = Some(vox);
+                    }
                     let line = cs.current_line();
                     self.camera.target = line.camera_target;
                     self.camera.desired_target = line.camera_target;
                     self.camera.distance = line.camera_distance;
                     self.camera.pitch_deg = line.camera_pitch_deg;
                     self.camera.yaw_deg = 12.0 + (cs.camera_time * 0.45).sin() * 14.0;
+                }
+                if let Some(vox) = auto_next_vox {
+                    self.audio.play_voice(vox, 1.05);
                 }
                 let audio = self.sim.drain_audio();
                 self.dispatch_audio_triggers(audio);
@@ -1315,17 +1338,48 @@ impl GameApp for MinigoreApp {
                 self.sim.active_scene().biome.id,
                 Vec3::ZERO,
             );
-            // Centered heroic 3D diorama camera framing hero between top logo and bottom arcade bar
-            self.camera.target = Vec3::new(0.0, 0.92, 0.0);
-            self.camera.desired_target = self.camera.target;
-            self.camera.distance = 5.4;
-            self.camera.pitch_deg = 16.0;
-            self.camera.yaw_deg = 10.0 + ((ctx.time.elapsed as f32) * 0.4).sin() * 10.0;
+            if self.sim.screen == GameScreen::CharacterSelect {
+                if self.sim.hero_turntable_auto_spin {
+                    self.sim.hero_turntable_yaw =
+                        (self.sim.hero_turntable_yaw + ctx.time.dt * 0.85).rem_euclid(std::f32::consts::TAU);
+                }
+                // Heroic 3D turntable framing centered in the open left stage (above dossier, left of roster drawer)
+                if self.sim.preview_beast_form {
+                    self.camera.target = Vec3::new(0.75, 0.85, 0.0);
+                    self.camera.distance = 5.45;
+                    self.camera.pitch_deg = 12.0;
+                } else {
+                    self.camera.target = Vec3::new(0.65, 0.55, 0.0);
+                    self.camera.distance = 4.35;
+                    self.camera.pitch_deg = 12.0;
+                }
+                self.camera.desired_target = self.camera.target;
+                self.camera.yaw_deg = 0.0;
+            } else if self.sim.screen == GameScreen::MainMenu {
+                // Asymmetrical Zombie Survival framing: hero stands clear on the right-center stage
+                self.camera.target = Vec3::new(-0.95, 0.90, 0.0);
+                self.camera.desired_target = self.camera.target;
+                self.camera.distance = 4.9;
+                self.camera.pitch_deg = 14.0;
+                self.camera.yaw_deg = 10.0 + ((ctx.time.elapsed as f32) * 0.35).sin() * 8.0;
+            } else {
+                self.camera.target = Vec3::new(0.0, 0.92, 0.0);
+                self.camera.desired_target = self.camera.target;
+                self.camera.distance = 5.4;
+                self.camera.pitch_deg = 16.0;
+                self.camera.yaw_deg = 10.0 + ((ctx.time.elapsed as f32) * 0.4).sin() * 10.0;
+            }
         }
 
         if self.prev_screen != self.sim.screen {
             if self.prev_screen == GameScreen::Cutscene && self.sim.screen != GameScreen::Cutscene {
                 self.audio.stop_voice();
+            }
+            if self.sim.screen == GameScreen::CharacterSelect
+                && self.prev_screen != GameScreen::CharacterSelect
+            {
+                self.sim.preview_character = self.sim.selected_character;
+                self.sim.preview_beast_form = false;
             }
             if self.sim.screen == GameScreen::Playing
                 && !matches!(self.prev_screen, GameScreen::Paused | GameScreen::LevelUp)
@@ -1509,13 +1563,15 @@ impl GameApp for MinigoreApp {
         // 7. Cutscene stage actors OR standard gameplay Hero + Zombies + Bosses
         if self.sim.screen == GameScreen::Cutscene {
             if let Some(cs) = &self.sim.active_cutscene {
+                let mut cutscene_idle = AnimationPlayer::new("Idle");
+                cutscene_idle.update(cs.camera_time);
                 for actor in cs.stage_actors(self.sim.selected_character) {
                     let mat = Mat4::from_translation(actor.pos)
                         * Mat4::from_rotation_y(actor.yaw)
                         * Mat4::from_scale(Vec3::splat(actor.scale));
                     let inst = InstanceRaw::from_matrix(mat);
                     if actor.is_skinned {
-                        let pal = self.evaluate_skin_palette(actor.mesh_id, &self.player_anim);
+                        let pal = self.evaluate_skin_palette(actor.mesh_id, &cutscene_idle);
                         skinned_entries.push((actor.mesh_id, inst, pal));
                     } else {
                         static_instances.push((actor.mesh_id, inst));
@@ -1534,16 +1590,38 @@ impl GameApp for MinigoreApp {
                     | GameScreen::MissionVictory
                     | GameScreen::GameOver
             );
-            let is_beast = !in_menu_showcase && player.is_raging();
+            let in_hero_turntable = self.sim.screen == GameScreen::CharacterSelect;
+            let is_beast = if in_hero_turntable {
+                self.sim.preview_beast_form
+            } else {
+                !in_menu_showcase && player.is_raging()
+            };
+            let showcase_char = if in_hero_turntable {
+                self.sim.preview_character
+            } else {
+                self.sim.selected_character
+            };
             let hero_mesh = if in_menu_showcase {
-                self.sim.selected_character.mesh_id()
+                if is_beast {
+                    showcase_char.beast_mesh_id()
+                } else {
+                    showcase_char.mesh_id()
+                }
             } else if is_beast {
                 player.character.beast_mesh_id()
             } else {
                 player.character.mesh_id()
             };
-            let hero_yaw = if in_menu_showcase { 0.18 } else { player.yaw };
-            let p_scale = if in_menu_showcase {
+            let hero_yaw = if in_hero_turntable {
+                self.sim.hero_turntable_yaw
+            } else if in_menu_showcase {
+                0.18
+            } else {
+                player.yaw
+            };
+            let p_scale = if in_hero_turntable {
+                if is_beast { 1.0 } else { 1.22 }
+            } else if in_menu_showcase {
                 1.0
             } else if is_beast {
                 // *Beast GLBs are natively tall (~2.35m); add a subtle pulse scale rather than 1.35x double-scaling.
@@ -1581,7 +1659,18 @@ impl GameApp for MinigoreApp {
             let palette = self.evaluate_skin_palette(hero_mesh, &self.player_anim);
             skinned_entries.push((hero_mesh, InstanceRaw::new(p_mat, p_tint, p_flash), palette));
 
-            if is_beast {
+            if in_hero_turntable {
+                let ab = showcase_char.ability_color();
+                let pulse = 1.65 + 0.10 * ((ctx.time.elapsed as f32) * 3.5).sin();
+                let ped_mat = Mat4::from_translation(Vec3::new(0.0, 0.035, 0.0))
+                    * Mat4::from_scale(Vec3::splat(pulse));
+                static_instances.push((
+                    MESH_VFX_GLOW,
+                    InstanceRaw::new(ped_mat, [ab[0], ab[1], ab[2], 0.90], 0.72),
+                ));
+            }
+
+            if !in_menu_showcase && is_beast {
                 let pulse = 2.05 + 0.22 * ((ctx.time.elapsed as f32) * 7.5).sin();
                 let aura_mat = Mat4::from_translation(Vec3::new(p_pos.x, 0.04, p_pos.z))
                     * Mat4::from_scale(Vec3::splat(pulse));
@@ -1601,7 +1690,7 @@ impl GameApp for MinigoreApp {
                 ));
             }
 
-            // Equipped weapon attached to player's forward combat hand (hidden when downed)
+            // Equipped weapon attached to player's forward combat hand (hidden when downed or beast preview)
             let aim_fwd = if in_menu_showcase {
                 Vec3::new(hero_yaw.sin(), 0.0, hero_yaw.cos())
             } else {
@@ -1613,7 +1702,7 @@ impl GameApp for MinigoreApp {
             } else {
                 self.sim.weapons().active_weapon()
             };
-            if in_menu_showcase || player.is_standing() {
+            if (in_menu_showcase && !(in_hero_turntable && is_beast)) || (!in_menu_showcase && player.is_standing()) {
                 let (fwd_off, right_off, w_scale) = if weapon_id == WeaponId::Chainsaw {
                     (0.54 * p_scale, 0.24 * p_scale, p_scale * 1.18)
                 } else {
@@ -1896,6 +1985,7 @@ impl GameApp for MinigoreApp {
         let online_ui_ref = &mut self.online_ui;
         let net_status_ref = &self.net_status_cache;
         let cutscene_video_ref = &mut self.cutscene_video;
+        let voice_playing_now = self.audio.is_voice_playing();
 
         let render_res = renderer.render_frame(&submission, |egui_ctx| {
             let cutscene_frame = if sim_ref.screen == GameScreen::Cutscene {
@@ -1916,6 +2006,7 @@ impl GameApp for MinigoreApp {
                 online_ui_ref,
                 net_status_ref,
                 cutscene_frame,
+                voice_playing_now,
             );
         });
 

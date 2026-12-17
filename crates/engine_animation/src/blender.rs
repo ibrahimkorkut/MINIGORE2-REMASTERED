@@ -1,6 +1,6 @@
 //! Pose blending and `AnimationPlayer` with smooth cross-fade transitions.
 
-use crate::clip::sample_clip;
+use crate::clip::{sample_clip, sanitize_chibi_pose};
 use crate::skeleton::{rest_pose, LocalTransform};
 use engine_assets::{AnimationClip, Skeleton};
 
@@ -125,7 +125,9 @@ impl AnimationPlayer {
                     None => rest_pose(skeleton),
                 };
                 let weight = (self.fade_elapsed / self.fade_duration).clamp(0.0, 1.0);
-                return blend_poses(&prev_pose, &current_pose, weight);
+                let mut blended = blend_poses(&prev_pose, &current_pose, weight);
+                sanitize_chibi_pose(skeleton, &self.current_clip, &mut blended);
+                return blended;
             }
         }
 

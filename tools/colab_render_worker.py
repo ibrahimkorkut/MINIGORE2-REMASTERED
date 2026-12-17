@@ -44,11 +44,15 @@ for sc in bpy.data.scenes:
     bpy.context.window.scene = sc
     sc.render.engine = "CYCLES"
     sc.cycles.device = "GPU" if device_used.startswith("GPU") else "CPU"
+    sc.cycles.samples = 32
     sc.cycles.use_adaptive_sampling = True
-    sc.cycles.adaptive_threshold = 0.03
+    sc.cycles.adaptive_threshold = 0.04
+    sc.cycles.volume_bounces = 0
     sc.cycles.use_denoising = True
     try:
         sc.cycles.denoiser = "OPENIMAGEDENOISE"
+        sc.cycles.denoising_use_gpu = True
+        sc.cycles.denoising_prefilter = "FAST"
     except Exception:
         pass
     sc.render.image_settings.file_format = "JPEG"

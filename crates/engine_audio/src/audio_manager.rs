@@ -6,8 +6,10 @@ use glam::Vec3;
 use kira::manager::backend::DefaultBackend;
 use kira::manager::{AudioManager as KiraManager, AudioManagerSettings};
 use kira::sound::static_sound::StaticSoundHandle;
+use kira::sound::PlaybackState;
 use kira::tween::Tween;
 use kira::Volume;
+use std::collections::VecDeque;
 use std::path::Path;
 use std::time::Duration;
 
@@ -32,6 +34,8 @@ pub fn compute_spatial_attenuation(
     (gain, panning)
 }
 
+const MAX_QUEUED_VOICES: usize = 4;
+
 /// Manages SFX, looping music, non-overlapping dialogue voice playback, BGM ducking, and fallback.
 pub struct AudioManager {
     backend: Option<KiraManager<DefaultBackend>>,
@@ -41,6 +45,10 @@ pub struct AudioManager {
     music_duck_factor: f32,
     voice_handle: Option<StaticSoundHandle>,
     voice_base_volume: f32,
+    voice_queue: VecDeque<(String, f32)>,
+    active_voice_id: Option<String>,
+    #[cfg(test)]
+    test_simulated_voice_playing: bool,
     pub master_volume: f32,
     pub sfx_volume: f32,
     pub music_volume: f32,
@@ -72,6 +80,10 @@ impl AudioManager {
             music_duck_factor: 1.0,
             voice_handle: None,
             voice_base_volume: 1.0,
+            voice_queue: VecDeque::with_capacity(MAX_QUEUED_VOICES),
+            active_voice_id: None,
+            #[cfg(test)]
+            test_simulated_voice_playing: false,
             master_volume: 0.8,
             sfx_volume: 1.0,
             music_volume: 0.6,
@@ -88,6 +100,10 @@ impl AudioManager {
             music_duck_factor: 1.0,
             voice_handle: None,
             voice_base_volume: 1.0,
+            voice_queue: VecDeque::with_capacity(MAX_QUEUED_VOICES),
+            active_voice_id: None,
+            #[cfg(test)]
+            test_simulated_voice_playing: false,
             master_volume: 0.8,
             sfx_volume: 1.0,
             music_volume: 0.6,
@@ -189,35 +205,103 @@ impl AudioManager {
         }
     }
 
-    /// Plays a non-overlapping cutscene voice line, fading out any previous dialogue clip.
-    pub fn play_voice(&mut self, id: &str, volume: f32) {
+    /// Returns `true` if a voice line is currently playing or fading out on the exclusive voice channel.
+    pub fn is_voice_playing(&self) -> bool {
+        #[cfg(test)]
+        if self.test_simulated_voice_playing {
+            return true;
+        }
+        self.voice_handle.as_ref().is_some_and(|h| {
+            matches!(h.state(), PlaybackState::Playing | PlaybackState::Stopping)
+        })
+    }
+
+    /// Number of voice clips waiting in the sequential voice queue.
+    pub fn pending_voice_count(&self) -> usize {
+        self.voice_queue.len()
+    }
+
+    fn start_voice_now(&mut self, id: &str, volume: f32) {
         if let Some(mut prev) = self.voice_handle.take() {
             prev.stop(Tween {
-                duration: Duration::from_millis(40),
+                duration: Duration::from_millis(30),
                 ..Default::default()
             });
         }
         self.voice_base_volume = volume.clamp(0.0, 2.0);
+        self.active_voice_id = Some(id.to_string());
         let Some(manager) = self.backend.as_mut() else {
             return;
         };
         let Some(data) = self.cache.get(id) else {
             tracing::debug!("play_voice: sound '{id}' not loaded");
+            self.active_voice_id = None;
             return;
         };
         let gain = (self.voice_base_volume * self.sfx_volume * self.master_volume).max(0.0);
         let sound = data.clone().volume(Volume::Amplitude(f64::from(gain)));
         match manager.play(sound) {
             Ok(handle) => self.voice_handle = Some(handle),
-            Err(err) => tracing::warn!("Failed to play voice '{id}': {err}"),
+            Err(err) => {
+                self.active_voice_id = None;
+                tracing::warn!("Failed to play voice '{id}': {err}");
+            }
         }
     }
 
-    /// Stops any active cutscene dialogue voice cleanly.
+    /// Plays an exclusive cutscene voice line immediately, clearing any queued gameplay voices.
+    pub fn play_voice(&mut self, id: &str, volume: f32) {
+        self.voice_queue.clear();
+        self.start_voice_now(id, volume);
+    }
+
+    /// Plays a voice clip immediately if the voice channel is free, or queues it sequentially
+    /// (up to 4 entries, deduplicating consecutive repeats) so hero and boss voices never overlap.
+    pub fn enqueue_voice(&mut self, id: &str, volume: f32) {
+        if !self.is_voice_playing() && self.voice_queue.is_empty() {
+            self.start_voice_now(id, volume);
+            return;
+        }
+        if self.voice_queue.len() >= MAX_QUEUED_VOICES {
+            return;
+        }
+        let last_or_active = self
+            .voice_queue
+            .back()
+            .map(|(q_id, _)| q_id.as_str())
+            .or(self.active_voice_id.as_deref());
+        if last_or_active == Some(id) {
+            return;
+        }
+        self.voice_queue.push_back((id.to_string(), volume));
+    }
+
+    /// Advances the sequential voice channel: releases finished handles and starts the next queued voice.
+    pub fn update(&mut self) {
+        if let Some(handle) = self.voice_handle.as_ref() {
+            if matches!(handle.state(), PlaybackState::Stopped) {
+                self.voice_handle = None;
+                self.active_voice_id = None;
+            }
+        }
+        if !self.is_voice_playing() {
+            if let Some((next_id, next_vol)) = self.voice_queue.pop_front() {
+                self.start_voice_now(&next_id, next_vol);
+            }
+        }
+    }
+
+    /// Stops any active cutscene/queued dialogue voice cleanly.
     pub fn stop_voice(&mut self) {
+        self.voice_queue.clear();
+        self.active_voice_id = None;
+        #[cfg(test)]
+        {
+            self.test_simulated_voice_playing = false;
+        }
         if let Some(mut handle) = self.voice_handle.take() {
             handle.stop(Tween {
-                duration: Duration::from_millis(60),
+                duration: Duration::from_millis(45),
                 ..Default::default()
             });
         }
@@ -341,5 +425,39 @@ mod tests {
         let mut audio = AudioManager::new();
         audio.set_volumes(0.9, 0.8, 0.7);
         assert!((audio.master_volume - 0.9).abs() < 1e-5);
+    }
+
+    #[test]
+    fn enqueue_voice_queues_and_stop_voice_clears_queue() {
+        let mut audio = AudioManager::new_headless();
+        audio.test_simulated_voice_playing = true;
+        audio.active_voice_id = Some("sfx_metusalem_voice".to_string());
+
+        audio.enqueue_voice("vox_john_boss_1", 0.95);
+        audio.enqueue_voice("vox_john_boss_1", 0.95); // consecutive duplicate skipped
+        audio.enqueue_voice("vox_john_beast_1", 0.95);
+        assert_eq!(audio.pending_voice_count(), 2);
+
+        audio.test_simulated_voice_playing = false;
+        audio.update();
+        assert_eq!(audio.pending_voice_count(), 1);
+        assert_eq!(audio.active_voice_id.as_deref(), Some("vox_john_boss_1"));
+
+        audio.stop_voice();
+        assert_eq!(audio.pending_voice_count(), 0);
+        assert!(audio.active_voice_id.is_none());
+    }
+
+    #[test]
+    fn play_voice_clears_queued_voices() {
+        let mut audio = AudioManager::new_headless();
+        audio.test_simulated_voice_playing = true;
+        audio.enqueue_voice("vox_john_boss_1", 0.95);
+        audio.enqueue_voice("vox_john_kill_1", 0.95);
+        assert_eq!(audio.pending_voice_count(), 2);
+
+        audio.play_voice("dlg_ch01_boss_01", 1.05);
+        assert_eq!(audio.pending_voice_count(), 0);
+        assert_eq!(audio.active_voice_id.as_deref(), Some("dlg_ch01_boss_01"));
     }
 }

@@ -455,6 +455,7 @@ pub struct StoryCutsceneState {
     pub line_index: usize,
     pub char_progress: f32,
     pub camera_time: f32,
+    pub post_voice_pause: f32,
 }
 
 impl StoryCutsceneState {
@@ -465,6 +466,7 @@ impl StoryCutsceneState {
             line_index: 0,
             char_progress: 0.0,
             camera_time: 0.0,
+            post_voice_pause: 0.0,
         }
     }
 
@@ -501,6 +503,22 @@ impl StoryCutsceneState {
         }
     }
 
+    /// Advances cutscene timers and automatically hands turn to the next speaker
+    /// 0.55s after both text reveal and current dialogue voice finish playing.
+    pub fn tick_with_voice(&mut self, dt: f32, is_voice_playing: bool) -> Option<CutsceneStepResult> {
+        let clamped_dt = dt.clamp(0.0, 0.1);
+        self.tick(clamped_dt);
+        if self.is_line_fully_revealed() && !is_voice_playing {
+            self.post_voice_pause += clamped_dt;
+            if self.post_voice_pause >= 0.55 && self.line_index + 1 < self.current_lines().len() {
+                return Some(self.advance_or_finish());
+            }
+        } else {
+            self.post_voice_pause = 0.0;
+        }
+        None
+    }
+
     /// Reveals the rest of the current line, or advances to the next line / completes the beat.
     pub fn advance_or_finish(&mut self) -> CutsceneStepResult {
         if !self.is_line_fully_revealed() {
@@ -511,6 +529,7 @@ impl StoryCutsceneState {
         if self.line_index + 1 < lines.len() {
             self.line_index += 1;
             self.char_progress = 0.0;
+            self.post_voice_pause = 0.0;
             return CutsceneStepResult::AdvancedLine(lines[self.line_index].vox_id);
         }
         CutsceneStepResult::CompletedBeat(self.chapter_idx, self.beat)
@@ -707,5 +726,32 @@ mod tests {
             }
         }
         assert_eq!(seen.len(), 25);
+    }
+
+    #[test]
+    fn cutscene_turn_taking_auto_advances_after_voice_finishes() {
+        let mut cs = StoryCutsceneState::new(0, StoryBeat::BossIntro);
+        assert_eq!(cs.line_index, 0);
+
+        // Reveal full text while voice is still playing -> must NOT advance yet.
+        for _ in 0..40 {
+            assert!(cs.tick_with_voice(0.1, true).is_none());
+        }
+        assert!(cs.is_line_fully_revealed());
+        assert_eq!(cs.line_index, 0);
+
+        // Once voice stops, hold 0.55s beat pause then advance cleanly to speaker 2.
+        let mut advanced = None;
+        for _ in 0..7 {
+            if let Some(res) = cs.tick_with_voice(0.1, false) {
+                advanced = Some(res);
+                break;
+            }
+        }
+        assert_eq!(
+            advanced,
+            Some(CutsceneStepResult::AdvancedLine(Some("dlg_ch01_boss_02")))
+        );
+        assert_eq!(cs.line_index, 1);
     }
 }

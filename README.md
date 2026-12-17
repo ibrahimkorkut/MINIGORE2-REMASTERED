@@ -8,11 +8,16 @@
 
 A complete modern 3D top-down twin-stick zombie survival shooter remastered from scratch on a **custom 10-crate Rust game engine** (`wgpu 22` PBR, `Bevy ECS`, `Rapier3D`, `Kira`, `egui-wgpu`, `iroh 1.7` P2P) and a **Blender 5.2** asset pipeline.
 
-![Minigore 2 Remastered Main Menu](documentation/ingame_menu.png)
+![Minigore 2 Remastered Main Menu](documentation/v21_main_menu.png)
 
 ---
 
 ## Key Features
+
+- **Sequential Voice Turn-Taking, Chibi Rig Fix, 360° 3D Heroes Showcase & Zombie Survival UI (`V2.1`)**:
+  - Upgraded `crates/engine_audio` with an exclusive sequential voice queue (`enqueue_voice` / `is_voice_playing` / `update`), suppressed overlapping gameplay/boss voices during Story Mode cutscenes, and added automatic turn-taking (`StoryCutsceneState::tick_with_voice`).
+  - Added real-time `sanitize_chibi_pose()` clamping in `crates/engine_animation` plus `apply_chibi_safe_cinematic_anim()` across all 21 re-rendered Colab L4 Cycles `.mgcv` cinematics so characters stay upright and distortion-free.
+  - Redesigned the **Heroes** screen into a giant **360° rotating 3D Turntable Showcase** (auto-spin, drag-to-rotate, Hero/Beast form toggle, `96×96` portraits) and overhauled the **Main Menu** and UI into a modern **Quarantine Crimson & Ash** Zombie Survival theme.
 
 - **Neural Story Mode Voice Acting & 7 Distinct Horror Boss Voices (`V2.0`)**:
   - Added full ElevenLabs-style voiced performances for all **25 Story Mode dialogue lines** (`assets/audio/dialogue/dlg_ch0{1..7}_*.ogg`) across **12 unique character profiles** (`John Gore`, `Merchant`, `Battle Santa`, `Uncle Jerry`, `Jenny Hunter`, plus 7 completely distinct, terrifying boss voices for *Metusalem*, *Lumberjack Titan*, *Wormwolf*, *Winter General*, *Cossack General*, *Frankenstein*, and *Necromancer Lord*) mastered via `tools/generate_story_voices.py`.
@@ -66,6 +71,15 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 ---
 
 ## Screenshots
+
+### V2.1 Zombie Survival UI, 360° 3D Heroes Showcase & Clean Cutscene Rigs
+| Modern Zombie Survival Main Menu (`110 FPS`) | 360° 3D Heroes Showcase (`98 FPS`) |
+|---|---|
+| ![Main Menu V2.1](documentation/v21_main_menu.png) | ![Heroes 3D Turntable V2.1](documentation/v21_heroes_3d.png) |
+
+| 360° 3D Jenny Hunter Turntable (`153 FPS`) | Ch.7 Finale — Clean Jenny Rig (`99 FPS`) |
+|---|---|
+| ![Heroes 3D Jenny V2.1](documentation/v21_heroes_3d_spin.png) | ![Story Ch.7 Victory V2.1](documentation/v21_cutscene_ch7_victory.png) |
 
 ### V2.0 Neural Story Mode Voices & Scary Boss Encounters
 | Ch.1 Intro — Voiced Metusalem Rift Abduction (`68 FPS`) | Ch.5 Boss — Electric Frankenstein Encounter (`70 FPS`) |

@@ -252,21 +252,23 @@ fn draw_thumb_box(
 const FONT_DISPLAY_BYTES: &[u8] = include_bytes!("../../../../assets/fonts/LilitaOne-Regular.ttf");
 const FONT_HUD_BYTES: &[u8] = include_bytes!("../../../../assets/fonts/BarlowCondensed-Bold.ttf");
 
-// Warm timber/iron arcade palette (never generic SaaS slate)
-pub const COLOR_INK: Color32 = Color32::from_rgb(15, 10, 9);
-pub const COLOR_PLAQUE_BG: Color32 = Color32::from_rgb(30, 23, 21);
-pub const COLOR_PLAQUE_ALT: Color32 = Color32::from_rgb(40, 31, 28);
-pub const COLOR_BRASS: Color32 = Color32::from_rgb(232, 174, 52);
-pub const COLOR_CRIMSON: Color32 = Color32::from_rgb(218, 36, 46);
-pub const COLOR_CRIMSON_DARK: Color32 = Color32::from_rgb(122, 18, 24);
-pub const COLOR_GOLD: Color32 = Color32::from_rgb(255, 210, 74);
-pub const COLOR_IVORY: Color32 = Color32::from_rgb(255, 244, 214);
-pub const COLOR_ARMOR_BLUE: Color32 = Color32::from_rgb(66, 162, 238);
-pub const COLOR_CLOVER_GREEN: Color32 = Color32::from_rgb(66, 214, 98);
-pub const COLOR_XP_CYAN: Color32 = Color32::from_rgb(46, 224, 248);
-pub const COLOR_TEXT_PRIMARY: Color32 = Color32::from_rgb(248, 242, 230);
-pub const COLOR_TEXT_MUTED: Color32 = Color32::from_rgb(202, 188, 166);
-pub const COLOR_BORDER: Color32 = Color32::from_rgb(104, 80, 56);
+// Modern Zombie Survival ("Quarantine Crimson & Ash") palette
+pub const COLOR_INK: Color32 = Color32::from_rgb(10, 11, 14);
+pub const COLOR_OBSIDIAN: Color32 = Color32::from_rgba_premultiplied(10, 12, 15, 232);
+pub const COLOR_PLAQUE_BG: Color32 = Color32::from_rgb(17, 20, 25);
+pub const COLOR_PLAQUE_ALT: Color32 = Color32::from_rgb(26, 30, 37);
+pub const COLOR_GUNMETAL: Color32 = Color32::from_rgb(58, 64, 72);
+pub const COLOR_BRASS: Color32 = Color32::from_rgb(223, 155, 44);
+pub const COLOR_CRIMSON: Color32 = Color32::from_rgb(200, 30, 40);
+pub const COLOR_CRIMSON_DARK: Color32 = Color32::from_rgb(112, 16, 24);
+pub const COLOR_GOLD: Color32 = Color32::from_rgb(236, 178, 62);
+pub const COLOR_IVORY: Color32 = Color32::from_rgb(236, 232, 224);
+pub const COLOR_ARMOR_BLUE: Color32 = Color32::from_rgb(76, 168, 232);
+pub const COLOR_CLOVER_GREEN: Color32 = Color32::from_rgb(78, 184, 104);
+pub const COLOR_XP_CYAN: Color32 = Color32::from_rgb(64, 212, 235);
+pub const COLOR_TEXT_PRIMARY: Color32 = Color32::from_rgb(236, 232, 224);
+pub const COLOR_TEXT_MUTED: Color32 = Color32::from_rgb(164, 160, 154);
+pub const COLOR_BORDER: Color32 = Color32::from_rgb(58, 64, 72);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ArcadeBtnStyle {
@@ -279,37 +281,37 @@ enum ArcadeBtnStyle {
 
 impl ArcadeBtnStyle {
     fn palette(self) -> (Color32, Color32, Color32, Color32) {
-        // (face, top_highlight, bottom_lip, text_color)
+        // (surface_fill, border_accent, hover_fill, text_color)
         match self {
             ArcadeBtnStyle::PlayGreen => (
-                Color32::from_rgb(44, 184, 66),
-                Color32::from_rgb(110, 236, 126),
-                Color32::from_rgb(20, 104, 34),
-                Color32::WHITE,
+                Color32::from_rgba_unmultiplied(24, 62, 38, 236),
+                COLOR_CLOVER_GREEN,
+                Color32::from_rgba_unmultiplied(36, 86, 54, 245),
+                COLOR_IVORY,
             ),
             ArcadeBtnStyle::AmberGold => (
-                Color32::from_rgb(228, 148, 28),
-                Color32::from_rgb(255, 210, 102),
-                Color32::from_rgb(138, 78, 10),
-                Color32::WHITE,
+                Color32::from_rgba_unmultiplied(54, 38, 16, 236),
+                COLOR_BRASS,
+                Color32::from_rgba_unmultiplied(78, 54, 22, 245),
+                COLOR_IVORY,
             ),
             ArcadeBtnStyle::Crimson => (
-                Color32::from_rgb(216, 40, 48),
-                Color32::from_rgb(255, 112, 118),
-                Color32::from_rgb(122, 18, 24),
+                Color32::from_rgba_unmultiplied(154, 22, 30, 242),
+                Color32::from_rgb(235, 68, 76),
+                Color32::from_rgba_unmultiplied(192, 30, 40, 250),
                 Color32::WHITE,
             ),
             ArcadeBtnStyle::Plaque => (
-                Color32::from_rgb(56, 44, 39),
-                Color32::from_rgb(94, 76, 66),
-                Color32::from_rgb(26, 20, 18),
+                Color32::from_rgba_unmultiplied(20, 24, 30, 232),
+                COLOR_GUNMETAL,
+                Color32::from_rgba_unmultiplied(34, 40, 49, 242),
                 COLOR_IVORY,
             ),
             ArcadeBtnStyle::MutedLocked => (
-                Color32::from_rgb(38, 33, 33),
-                Color32::from_rgb(58, 51, 51),
-                Color32::from_rgb(20, 17, 17),
-                Color32::from_rgb(168, 156, 146),
+                Color32::from_rgba_unmultiplied(18, 20, 24, 200),
+                Color32::from_rgb(44, 48, 54),
+                Color32::from_rgba_unmultiplied(18, 20, 24, 200),
+                Color32::from_rgb(122, 120, 118),
             ),
         }
     }
@@ -463,16 +465,53 @@ pub fn apply_theme(ctx: &egui::Context) {
 
 fn plaque_frame() -> Frame {
     Frame::none()
-        .fill(COLOR_PLAQUE_BG)
-        .stroke(Stroke::new(2.5_f32, COLOR_INK))
-        .rounding(Rounding::same(10.0))
+        .fill(COLOR_OBSIDIAN)
+        .stroke(Stroke::new(1.5_f32, COLOR_GUNMETAL))
+        .rounding(Rounding::same(6.0))
         .inner_margin(Margin::same(18.0))
 }
 
 fn draw_plaque_inner_trim(ui: &Ui, accent: Color32) {
     let rect = ui.min_rect().expand(10.0);
-    ui.painter()
-        .rect_stroke(rect, Rounding::same(7.0), Stroke::new(1.2_f32, accent));
+    let corner = 12.0;
+    let stroke = Stroke::new(1.5_f32, accent);
+    let p = ui.painter();
+    p.line_segment([rect.left_top(), rect.left_top() + EguiVec2::new(corner, 0.0)], stroke);
+    p.line_segment([rect.left_top(), rect.left_top() + EguiVec2::new(0.0, corner)], stroke);
+    p.line_segment([rect.right_bottom(), rect.right_bottom() - EguiVec2::new(corner, 0.0)], stroke);
+    p.line_segment([rect.right_bottom(), rect.right_bottom() - EguiVec2::new(0.0, corner)], stroke);
+}
+
+fn chamfered_rect_points(rect: Rect, cut: f32) -> Vec<Pos2> {
+    let c = cut.min(rect.width() * 0.25).min(rect.height() * 0.45);
+    vec![
+        Pos2::new(rect.left() + c, rect.top()),
+        Pos2::new(rect.right(), rect.top()),
+        Pos2::new(rect.right(), rect.bottom() - c),
+        Pos2::new(rect.right() - c, rect.bottom()),
+        Pos2::new(rect.left(), rect.bottom()),
+        Pos2::new(rect.left(), rect.top() + c),
+    ]
+}
+
+fn paint_chamfered_box(
+    painter: &egui::Painter,
+    rect: Rect,
+    cut: f32,
+    fill: Color32,
+    stroke: Stroke,
+) {
+    let shadow_rect = rect.translate(EguiVec2::new(0.0, 3.0));
+    painter.add(Shape::convex_polygon(
+        chamfered_rect_points(shadow_rect, cut),
+        Color32::from_rgba_unmultiplied(4, 5, 7, 175),
+        Stroke::NONE,
+    ));
+    painter.add(Shape::convex_polygon(
+        chamfered_rect_points(rect, cut),
+        fill,
+        stroke,
+    ));
 }
 
 fn draw_outlined_text(
@@ -552,73 +591,181 @@ fn arcade_button(ui: &mut Ui, label: &str, style: ArcadeBtnStyle, width: f32, he
     } else {
         ArcadeBtnStyle::MutedLocked
     };
-    let (mut face, mut top_bevel, lip, text_col) = effective_style.palette();
+    let (fill, accent, hover_fill, text_col) = effective_style.palette();
 
     let (rect, response) = ui.allocate_exact_size(EguiVec2::new(width, height), Sense::click());
     if ui.is_rect_visible(rect) {
         let hovered = enabled && response.hovered();
         let pressed = enabled && response.is_pointer_button_down_on();
-        if hovered {
-            face = brighten(face, 20);
-            top_bevel = brighten(top_bevel, 18);
-        }
+        let shift = if pressed { 1.5 } else { 0.0 };
+        let body_rect = rect.translate(EguiVec2::new(0.0, shift));
+        let cur_fill = if hovered { hover_fill } else { fill };
+        let border_col = if hovered {
+            if matches!(effective_style, ArcadeBtnStyle::Plaque) {
+                COLOR_CRIMSON
+            } else {
+                brighten(accent, 30)
+            }
+        } else {
+            accent
+        };
 
-        let rounding = Rounding::same(9.0);
-        let painter = ui.painter();
-
-        // Ground shadow
-        painter.rect_filled(
-            rect.translate(EguiVec2::new(0.0, 3.0)),
-            rounding,
-            Color32::from_rgba_unmultiplied(8, 5, 4, 175),
+        let cut = (height * 0.20).clamp(5.0, 9.0);
+        paint_chamfered_box(
+            ui.painter(),
+            body_rect,
+            cut,
+            cur_fill,
+            Stroke::new(if hovered { 1.8_f32 } else { 1.3_f32 }, border_col),
         );
 
-        let press_shift = if pressed { 3.0 } else { 0.0 };
-        let body_rect = Rect::from_min_max(
-            rect.min + EguiVec2::new(0.0, press_shift),
-            rect.max - EguiVec2::new(0.0, if pressed { 0.0 } else { 1.0 }),
-        );
-
-        // 3D bottom lip
-        painter.rect_filled(body_rect, rounding, lip);
-
-        // Main glossy upper face
-        let lip_h = if pressed { 2.0 } else { 5.0 };
-        let face_rect = Rect::from_min_max(
-            body_rect.min,
-            Pos2::new(body_rect.max.x, (body_rect.max.y - lip_h).max(body_rect.min.y + 4.0)),
-        );
-        painter.rect_filled(face_rect, rounding, face);
-
-        // Crisp top specular highlight strip
-        let spec_rect = Rect::from_min_max(
-            face_rect.min + EguiVec2::new(5.0, 2.5),
-            Pos2::new(face_rect.max.x - 5.0, (face_rect.min.y + 6.5).min(face_rect.max.y)),
-        );
-        painter.rect_filled(
-            spec_rect,
-            Rounding::same(3.0),
-            Color32::from_rgba_unmultiplied(top_bevel.r(), top_bevel.g(), top_bevel.b(), 150),
-        );
-
-        // Dark cartoon ink outline + subtle hover gold rim
-        let border_col = if hovered { COLOR_GOLD } else { COLOR_INK };
-        painter.rect_stroke(body_rect, rounding, Stroke::new(2.4_f32, border_col));
-
-        let font_size = (height * 0.46).clamp(15.0, 28.0);
-        draw_outlined_text(
-            painter,
-            face_rect.center() + EguiVec2::new(0.0, 1.0),
+        let font_size = (height * 0.44).clamp(13.5, 22.0);
+        ui.painter().text(
+            body_rect.center(),
             Align2::CENTER_CENTER,
             label,
             display_font(font_size),
             text_col,
-            COLOR_INK,
-            1.8,
         );
     }
 
     enabled && response.clicked()
+}
+
+fn survival_menu_button(
+    ui: &mut Ui,
+    title: &str,
+    subtitle: &str,
+    style: ArcadeBtnStyle,
+    width: f32,
+    height: f32,
+) -> bool {
+    let (fill, accent, hover_fill, text_col) = style.palette();
+    let (rect, response) = ui.allocate_exact_size(EguiVec2::new(width, height), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let hovered = response.hovered();
+        let pressed = response.is_pointer_button_down_on();
+        let body_rect = rect.translate(EguiVec2::new(if hovered { 3.0 } else { 0.0 }, if pressed { 1.5 } else { 0.0 }));
+        let cur_fill = if hovered { hover_fill } else { fill };
+        let border_col = if hovered {
+            if matches!(style, ArcadeBtnStyle::Plaque) {
+                COLOR_CRIMSON
+            } else {
+                brighten(accent, 28)
+            }
+        } else {
+            accent
+        };
+
+        paint_chamfered_box(
+            ui.painter(),
+            body_rect,
+            8.0,
+            cur_fill,
+            Stroke::new(if hovered { 1.8_f32 } else { 1.3_f32 }, border_col),
+        );
+
+        // Leading tactical diamond glyph
+        let p = ui.painter();
+        let d_cx = body_rect.left() + 18.0;
+        let d_cy = body_rect.center().y;
+        let d_r = 4.5;
+        let diamond = vec![
+            Pos2::new(d_cx, d_cy - d_r),
+            Pos2::new(d_cx + d_r, d_cy),
+            Pos2::new(d_cx, d_cy + d_r),
+            Pos2::new(d_cx - d_r, d_cy),
+        ];
+        p.add(Shape::convex_polygon(diamond, border_col, Stroke::NONE));
+
+        let title_y = if subtitle.is_empty() {
+            body_rect.center().y
+        } else {
+            body_rect.center().y - 8.0
+        };
+        p.text(
+            Pos2::new(body_rect.left() + 34.0, title_y),
+            Align2::LEFT_CENTER,
+            title,
+            display_font(20.0),
+            text_col,
+        );
+        if !subtitle.is_empty() {
+            p.text(
+                Pos2::new(body_rect.left() + 34.0, body_rect.center().y + 10.0),
+                Align2::LEFT_CENTER,
+                subtitle,
+                hud_font(12.5),
+                if matches!(style, ArcadeBtnStyle::Crimson) {
+                    Color32::from_rgb(245, 212, 212)
+                } else {
+                    COLOR_TEXT_MUTED
+                },
+            );
+        }
+        p.text(
+            Pos2::new(body_rect.right() - 16.0, body_rect.center().y),
+            Align2::RIGHT_CENTER,
+            ">",
+            display_font(18.0),
+            if hovered { COLOR_IVORY } else { border_col },
+        );
+    }
+    response.clicked()
+}
+
+fn survival_compact_tile(
+    ui: &mut Ui,
+    label: &str,
+    badge: Option<&str>,
+    accent: Color32,
+    width: f32,
+    height: f32,
+) -> bool {
+    let (rect, response) = ui.allocate_exact_size(EguiVec2::new(width, height), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let hovered = response.hovered();
+        let fill = if hovered {
+            Color32::from_rgba_unmultiplied(32, 38, 46, 240)
+        } else {
+            Color32::from_rgba_unmultiplied(16, 19, 24, 224)
+        };
+        let border = if hovered { accent } else { COLOR_GUNMETAL };
+        paint_chamfered_box(
+            ui.painter(),
+            rect,
+            6.0,
+            fill,
+            Stroke::new(if hovered { 1.6_f32 } else { 1.1_f32 }, border),
+        );
+
+        let p = ui.painter();
+        if let Some(b) = badge {
+            p.text(
+                Pos2::new(rect.left() + 12.0, rect.center().y),
+                Align2::LEFT_CENTER,
+                label,
+                display_font(14.5),
+                COLOR_IVORY,
+            );
+            p.text(
+                Pos2::new(rect.right() - 10.0, rect.center().y),
+                Align2::RIGHT_CENTER,
+                b,
+                hud_font(12.0),
+                accent,
+            );
+        } else {
+            p.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                label,
+                display_font(14.5),
+                COLOR_IVORY,
+            );
+        }
+    }
+    response.clicked()
 }
 
 /// Renders the active UI screen, HUD, radar minimap, and optional F3 debug profiler.
@@ -631,6 +778,7 @@ pub fn draw_ui(
     online_ui: &mut OnlineUiState,
     net_status: &NetStatus,
     cutscene_frame: Option<(egui::TextureId, [f32; 2])>,
+    voice_playing: bool,
 ) -> UiAction {
     let mut action = UiAction::default();
     let return_screen_id = egui::Id::new("settings_return_screen");
@@ -643,7 +791,7 @@ pub fn draw_ui(
             draw_story_select(ctx, sim, &mut action);
         }
         GameScreen::Cutscene => {
-            draw_cutscene_overlay(ctx, sim, &mut action, cutscene_frame);
+            draw_cutscene_overlay(ctx, sim, &mut action, cutscene_frame, voice_playing);
         }
         GameScreen::OnlineLobby => {
             draw_online_lobby(ctx, sim, online_ui, net_status, &mut action);
@@ -708,93 +856,264 @@ fn draw_main_menu(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut Ui
     let settings_return_id = egui::Id::new("settings_return_screen");
     ctx.data_mut(|d| d.insert_temp(settings_return_id, GameScreen::MainMenu));
 
-    // 1. Floating Top-Center Title Emblem + Crimson Ribbon (NO background card!)
-    egui::Area::new(egui::Id::new("menu_title_emblem"))
-        .anchor(Align2::CENTER_TOP, EguiVec2::new(0.0, 20.0))
+    let screen_rect = ctx.screen_rect();
+    let has_progress =
+        sim.progression().total_kills > 0 || !sim.progression().completed_biomes.is_empty();
+
+    // 0. Atmospheric left-side smoked dark scrim so typography reads crisply over live 3D arena
+    let bg_painter = ctx.layer_painter(egui::LayerId::background());
+    let scrim_w = (screen_rect.width() * 0.46).clamp(380.0, 620.0);
+    let slices = 32;
+    for i in 0..slices {
+        let t0 = i as f32 / slices as f32;
+        let t1 = (i + 1) as f32 / slices as f32;
+        let alpha = ((1.0 - t0).powf(1.5) * 212.0) as u8;
+        let x0 = screen_rect.left() + scrim_w * t0;
+        let x1 = screen_rect.left() + scrim_w * t1 + 0.5;
+        bg_painter.rect_filled(
+            Rect::from_min_max(Pos2::new(x0, screen_rect.top()), Pos2::new(x1, screen_rect.bottom())),
+            Rounding::ZERO,
+            Color32::from_rgba_unmultiplied(8, 10, 13, alpha),
+        );
+    }
+
+    // 1. Left Tactical Command Column: Brand Lockup + Deploy Modes + 2x3 Loadout Grid
+    egui::Area::new(egui::Id::new("menu_command_column"))
+        .anchor(Align2::LEFT_TOP, EguiVec2::new(28.0, 24.0))
         .show(ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(EguiVec2::new(560.0, 106.0), Sense::hover());
-            let painter = ui.painter();
-            let cx = rect.center().x;
+            ui.set_width(336.0);
 
-            draw_outlined_text(
-                painter,
-                Pos2::new(cx, rect.top() + 34.0),
-                Align2::CENTER_CENTER,
+            // Brand Title Lockup (no eyebrow above heading; bold survival typography)
+            let (title_rect, _) = ui.allocate_exact_size(EguiVec2::new(336.0, 88.0), Sense::hover());
+            let tp = ui.painter();
+            tp.text(
+                Pos2::new(title_rect.left() + 2.0, title_rect.top() + 30.0),
+                Align2::LEFT_CENTER,
                 "MINIGORE 2",
-                display_font(62.0),
-                COLOR_GOLD,
-                COLOR_INK,
-                3.6,
+                display_font(54.0),
+                Color32::from_rgba_unmultiplied(4, 5, 7, 210),
+            );
+            tp.text(
+                Pos2::new(title_rect.left(), title_rect.top() + 27.0),
+                Align2::LEFT_CENTER,
+                "MINIGORE 2",
+                display_font(54.0),
+                COLOR_IVORY,
+            );
+            tp.line_segment(
+                [
+                    Pos2::new(title_rect.left(), title_rect.top() + 56.0),
+                    Pos2::new(title_rect.left() + 230.0, title_rect.top() + 56.0),
+                ],
+                Stroke::new(2.0_f32, COLOR_CRIMSON),
+            );
+            tp.text(
+                Pos2::new(title_rect.left() + 2.0, title_rect.top() + 73.0),
+                Align2::LEFT_CENTER,
+                "ZOMBIES REMASTERED",
+                hud_font(15.5),
+                COLOR_TEXT_MUTED,
             );
 
-            // Notched crimson arcade ribbon under logo
-            let rw = 290.0;
-            let rh = 30.0;
-            let ry = rect.top() + 74.0;
-            let notch = 14.0;
-            let ribbon_pts = vec![
-                Pos2::new(cx - rw * 0.5 - notch, ry),
-                Pos2::new(cx + rw * 0.5 + notch, ry),
-                Pos2::new(cx + rw * 0.5, ry + rh * 0.5),
-                Pos2::new(cx + rw * 0.5 + notch, ry + rh),
-                Pos2::new(cx - rw * 0.5 - notch, ry + rh),
-                Pos2::new(cx - rw * 0.5, ry + rh * 0.5),
-            ];
-            let shadow_pts: Vec<Pos2> = ribbon_pts
-                .iter()
-                .map(|p| *p + EguiVec2::new(0.0, 3.0))
-                .collect();
-            painter.add(Shape::convex_polygon(
-                shadow_pts,
-                Color32::from_rgba_unmultiplied(8, 4, 4, 185),
-                Stroke::NONE,
-            ));
-            painter.add(Shape::convex_polygon(
-                ribbon_pts,
-                COLOR_CRIMSON,
-                Stroke::new(2.2_f32, COLOR_INK),
-            ));
-            draw_outlined_text(
-                painter,
-                Pos2::new(cx, ry + rh * 0.5),
-                Align2::CENTER_CENTER,
-                "ZOMBIES REMASTERED",
-                display_font(19.0),
-                COLOR_IVORY,
-                COLOR_INK,
-                1.8,
+            ui.add_space(10.0);
+
+            // Primary Deploy Modes (1 dominant Crimson CTA + distinct secondary options)
+            if survival_menu_button(
+                ui,
+                "CAMPAIGN",
+                sim.selected_biome.display_name(),
+                ArcadeBtnStyle::Crimson,
+                332.0,
+                56.0,
+            ) {
+                action.command = UiCommand::StartNewRun;
+                action.play_click = true;
+            }
+            ui.add_space(4.0);
+
+            if has_progress {
+                if survival_menu_button(
+                    ui,
+                    "CONTINUE",
+                    "Resume Next Quarantine Zone",
+                    ArcadeBtnStyle::PlayGreen,
+                    332.0,
+                    50.0,
+                ) {
+                    action.command = UiCommand::ContinueRun;
+                    action.play_click = true;
+                }
+                ui.add_space(4.0);
+            }
+
+            if survival_menu_button(
+                ui,
+                "STORY MODE",
+                "7 Voiced Cinematic Chapters",
+                ArcadeBtnStyle::AmberGold,
+                332.0,
+                50.0,
+            ) {
+                sim.screen = GameScreen::StorySelect;
+                action.play_click = true;
+            }
+            ui.add_space(4.0);
+
+            if survival_menu_button(
+                ui,
+                "ENDLESS",
+                "Infinite Horde Survival",
+                ArcadeBtnStyle::Plaque,
+                332.0,
+                48.0,
+            ) {
+                action.command = UiCommand::StartEndlessRun;
+                action.play_click = true;
+            }
+            ui.add_space(4.0);
+
+            if survival_menu_button(
+                ui,
+                "ONLINE CO-OP",
+                "2-4 Player P2P Squad",
+                ArcadeBtnStyle::Plaque,
+                332.0,
+                48.0,
+            ) {
+                sim.screen = GameScreen::OnlineLobby;
+                action.play_click = true;
+            }
+
+            ui.add_space(10.0);
+            let (sep_rect, _) = ui.allocate_exact_size(EguiVec2::new(332.0, 14.0), Sense::hover());
+            ui.painter().line_segment(
+                [
+                    Pos2::new(sep_rect.left(), sep_rect.center().y),
+                    Pos2::new(sep_rect.right(), sep_rect.center().y),
+                ],
+                Stroke::new(1.0_f32, COLOR_GUNMETAL),
             );
+            ui.add_space(4.0);
+
+            // 2x3 Compact Tactical Armory Grid
+            let tile_w = 161.0;
+            let tile_h = 38.0;
+            ui.horizontal(|ui| {
+                if survival_compact_tile(
+                    ui,
+                    "HEROES",
+                    Some("26"),
+                    Color32::from_rgb(240, 86, 94),
+                    tile_w,
+                    tile_h,
+                ) {
+                    sim.preview_character = sim.selected_character;
+                    sim.preview_beast_form = false;
+                    sim.screen = GameScreen::CharacterSelect;
+                    action.play_click = true;
+                }
+                ui.add_space(6.0);
+                if survival_compact_tile(ui, "WEAPONS", Some("15"), COLOR_GOLD, tile_w, tile_h) {
+                    sim.screen = GameScreen::WeaponSelect;
+                    action.play_click = true;
+                }
+            });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if survival_compact_tile(ui, "STAGES", Some("7"), COLOR_XP_CYAN, tile_w, tile_h) {
+                    sim.screen = GameScreen::BiomeSelect;
+                    action.play_click = true;
+                }
+                ui.add_space(6.0);
+                if survival_compact_tile(ui, "SHOP", Some("UPGRADE"), COLOR_BRASS, tile_w, tile_h) {
+                    sim.screen = GameScreen::Shop;
+                    action.play_click = true;
+                }
+            });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if survival_compact_tile(ui, "CHALLENGES", None, COLOR_CLOVER_GREEN, tile_w, tile_h) {
+                    sim.screen = GameScreen::Challenges;
+                    action.play_click = true;
+                }
+                ui.add_space(6.0);
+                if survival_compact_tile(ui, "SETTINGS", None, COLOR_IVORY, tile_w, tile_h) {
+                    sim.screen = GameScreen::Settings;
+                    action.play_click = true;
+                }
+            });
         });
 
-    // 2. Floating Top-Left Loadout Pill (NO giant container box!)
-    egui::Area::new(egui::Id::new("menu_top_left_badge"))
-        .anchor(Align2::LEFT_TOP, EguiVec2::new(22.0, 22.0))
+    // 2. Top-Right Utility Strip: Gold Balance + Exit
+    egui::Area::new(egui::Id::new("menu_top_right_strip"))
+        .anchor(Align2::RIGHT_TOP, EguiVec2::new(-24.0, 22.0))
         .show(ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(EguiVec2::new(255.0, 56.0), Sense::hover());
+            ui.horizontal(|ui| {
+                let (coin_rect, _) =
+                    ui.allocate_exact_size(EguiVec2::new(138.0, 40.0), Sense::hover());
+                let p = ui.painter();
+                paint_chamfered_box(
+                    p,
+                    coin_rect,
+                    6.0,
+                    COLOR_OBSIDIAN,
+                    Stroke::new(1.3_f32, COLOR_GUNMETAL),
+                );
+                draw_gold_coin_icon(
+                    p,
+                    Pos2::new(coin_rect.left() + 22.0, coin_rect.center().y),
+                    11.0,
+                );
+                p.text(
+                    Pos2::new(coin_rect.left() + 42.0, coin_rect.center().y),
+                    Align2::LEFT_CENTER,
+                    &format!("{} G", sim.progression().gold),
+                    display_font(20.0),
+                    COLOR_GOLD,
+                );
+
+                ui.add_space(6.0);
+                if arcade_button(ui, "EXIT", ArcadeBtnStyle::Plaque, 84.0, 40.0) {
+                    action.command = UiCommand::Exit;
+                    action.play_click = true;
+                }
+            });
+        });
+
+    // 3. Bottom-Right Active Survivor Loadout Card (positioned cleanly above FPS counter)
+    egui::Area::new(egui::Id::new("menu_survivor_dossier"))
+        .anchor(Align2::RIGHT_BOTTOM, EguiVec2::new(-24.0, -56.0))
+        .show(ctx, |ui| {
+            let (rect, resp) = ui.allocate_exact_size(EguiVec2::new(306.0, 74.0), Sense::click());
+            let hovered = resp.hovered();
             let p = ui.painter();
-            p.rect_filled(
-                rect,
-                Rounding::same(8.0),
-                Color32::from_rgba_unmultiplied(24, 18, 16, 225),
-            );
-            p.rect_stroke(rect, Rounding::same(8.0), Stroke::new(2.2_f32, COLOR_INK));
-            draw_outlined_text(
+            paint_chamfered_box(
                 p,
-                Pos2::new(rect.left() + 12.0, rect.top() + 18.0),
+                rect,
+                8.0,
+                if hovered {
+                    Color32::from_rgba_unmultiplied(24, 28, 35, 240)
+                } else {
+                    COLOR_OBSIDIAN
+                },
+                Stroke::new(
+                    if hovered { 1.6_f32 } else { 1.2_f32 },
+                    if hovered { COLOR_CRIMSON } else { COLOR_GUNMETAL },
+                ),
+            );
+            p.text(
+                Pos2::new(rect.left() + 14.0, rect.top() + 22.0),
                 Align2::LEFT_CENTER,
                 &format!(
                     "{}  ·  {}",
                     sim.selected_character.display_name().to_uppercase(),
                     sim.selected_weapon.display_name().to_uppercase()
                 ),
-                hud_font(15.0),
+                display_font(17.0),
                 COLOR_IVORY,
-                COLOR_INK,
-                1.4,
             );
-            draw_outlined_text(
-                p,
-                Pos2::new(rect.left() + 12.0, rect.top() + 39.0),
+            p.text(
+                Pos2::new(rect.left() + 14.0, rect.top() + 48.0),
                 Align2::LEFT_CENTER,
                 &format!(
                     "{}  ·  {} KILLS  ·  WAVE {}",
@@ -804,115 +1123,20 @@ fn draw_main_menu(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut Ui
                 ),
                 hud_font(13.0),
                 COLOR_GOLD,
-                COLOR_INK,
-                1.2,
             );
-        });
-
-    // 3. Floating Top-Right Gold Coin Counter + Exit Button
-    egui::Area::new(egui::Id::new("menu_top_right_strip"))
-        .anchor(Align2::RIGHT_TOP, EguiVec2::new(-22.0, 22.0))
-        .show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                let (coin_rect, _) =
-                    ui.allocate_exact_size(EguiVec2::new(136.0, 42.0), Sense::hover());
-                let p = ui.painter();
-                p.rect_filled(
-                    coin_rect,
-                    Rounding::same(8.0),
-                    Color32::from_rgba_unmultiplied(24, 18, 16, 225),
-                );
-                p.rect_stroke(coin_rect, Rounding::same(8.0), Stroke::new(2.2_f32, COLOR_INK));
-                draw_gold_coin_icon(
-                    p,
-                    Pos2::new(coin_rect.left() + 22.0, coin_rect.center().y),
-                    12.0,
-                );
-                draw_outlined_text(
-                    p,
-                    Pos2::new(coin_rect.left() + 42.0, coin_rect.center().y),
-                    Align2::LEFT_CENTER,
-                    &format!("{}", sim.progression().gold),
-                    display_font(22.0),
-                    COLOR_GOLD,
-                    COLOR_INK,
-                    1.8,
-                );
-
-                ui.add_space(6.0);
-                if arcade_button(ui, "EXIT", ArcadeBtnStyle::Crimson, 86.0, 42.0) {
-                    action.command = UiCommand::Exit;
-                    action.play_click = true;
-                }
-            });
-        });
-
-    // 4. Floating Bottom-Center Play & Arcade Navigation Dock (NO enclosing card!)
-    egui::Area::new(egui::Id::new("menu_bottom_dock"))
-        .anchor(Align2::CENTER_BOTTOM, EguiVec2::new(0.0, -22.0))
-        .show(ctx, |ui| {
-            ui.vertical_centered(|ui| {
-                // Primary Play row: Story Mode, Campaign, Endless, Online Co-op (+ Continue if saved progress)
-                ui.horizontal(|ui| {
-                    let has_progress =
-                        sim.progression().total_kills > 0 || !sim.progression().completed_biomes.is_empty();
-                    let row_w: f32 = if has_progress { 820.0 } else { 700.0 };
-                    let pad = ((832.0_f32 - row_w) * 0.5).max(0.0);
-                    ui.add_space(pad);
-
-                    if arcade_button(ui, "STORY MODE", ArcadeBtnStyle::AmberGold, 160.0, 56.0) {
-                        sim.screen = GameScreen::StorySelect;
-                        action.play_click = true;
-                    }
-                    if arcade_button(ui, "CAMPAIGN", ArcadeBtnStyle::PlayGreen, 162.0, 56.0) {
-                        action.command = UiCommand::StartNewRun;
-                        action.play_click = true;
-                    }
-                    if arcade_button(ui, "ENDLESS", ArcadeBtnStyle::Crimson, 146.0, 56.0) {
-                        action.command = UiCommand::StartEndlessRun;
-                        action.play_click = true;
-                    }
-                    if arcade_button(ui, "ONLINE CO-OP", ArcadeBtnStyle::Plaque, 178.0, 56.0) {
-                        sim.screen = GameScreen::OnlineLobby;
-                        action.play_click = true;
-                    }
-                    if has_progress && arcade_button(ui, "CONTINUE", ArcadeBtnStyle::Plaque, 114.0, 56.0)
-                    {
-                        action.command = UiCommand::ContinueRun;
-                        action.play_click = true;
-                    }
-                });
-
-                ui.add_space(10.0);
-
-                // Tactile horizontal arcade navigation bar
-                ui.horizontal(|ui| {
-                    if arcade_button(ui, "HEROES", ArcadeBtnStyle::Plaque, 106.0, 44.0) {
-                        sim.screen = GameScreen::CharacterSelect;
-                        action.play_click = true;
-                    }
-                    if arcade_button(ui, "WEAPONS", ArcadeBtnStyle::Plaque, 106.0, 44.0) {
-                        sim.screen = GameScreen::WeaponSelect;
-                        action.play_click = true;
-                    }
-                    if arcade_button(ui, "STAGES", ArcadeBtnStyle::Plaque, 106.0, 44.0) {
-                        sim.screen = GameScreen::BiomeSelect;
-                        action.play_click = true;
-                    }
-                    if arcade_button(ui, "SHOP", ArcadeBtnStyle::AmberGold, 106.0, 44.0) {
-                        sim.screen = GameScreen::Shop;
-                        action.play_click = true;
-                    }
-                    if arcade_button(ui, "CHALLENGES", ArcadeBtnStyle::Plaque, 120.0, 44.0) {
-                        sim.screen = GameScreen::Challenges;
-                        action.play_click = true;
-                    }
-                    if arcade_button(ui, "SETTINGS", ArcadeBtnStyle::Plaque, 106.0, 44.0) {
-                        sim.screen = GameScreen::Settings;
-                        action.play_click = true;
-                    }
-                });
-            });
+            p.text(
+                Pos2::new(rect.right() - 14.0, rect.top() + 22.0),
+                Align2::RIGHT_CENTER,
+                "HEROES >",
+                hud_font(12.0),
+                if hovered { COLOR_CRIMSON } else { COLOR_TEXT_MUTED },
+            );
+            if resp.clicked() {
+                sim.preview_character = sim.selected_character;
+                sim.preview_beast_form = false;
+                sim.screen = GameScreen::CharacterSelect;
+                action.play_click = true;
+            }
         });
 }
 
@@ -1395,82 +1619,346 @@ fn draw_screen_header(ui: &mut Ui, title: &str, gold: u32) {
     ui.separator();
 }
 
+fn draw_hero_stat_bar(ui: &mut Ui, label: &str, value_str: &str, frac: f32, fill: Color32, width: f32) {
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(label)
+                .font(hud_font(12.0))
+                .color(COLOR_TEXT_MUTED),
+        );
+        let (bar_rect, _) = ui.allocate_exact_size(EguiVec2::new(width, 8.0), Sense::hover());
+        let p = ui.painter();
+        p.rect_filled(bar_rect, Rounding::same(2.0), Color32::from_rgb(28, 32, 38));
+        let fill_w = (bar_rect.width() * frac.clamp(0.05, 1.0)).max(4.0);
+        p.rect_filled(
+            Rect::from_min_size(bar_rect.min, EguiVec2::new(fill_w, bar_rect.height())),
+            Rounding::same(2.0),
+            fill,
+        );
+        ui.label(
+            RichText::new(value_str)
+                .font(hud_font(12.0))
+                .color(COLOR_IVORY),
+        );
+    });
+}
+
 fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAction) {
     let thumbs = UiThumbnails::get(ctx);
-    let preview_id = egui::Id::new("hero_select_preview_char");
-    let mut focused = ctx
-        .data(|d| d.get_temp::<CharacterId>(preview_id))
-        .unwrap_or(sim.selected_character);
+    let screen_rect = ctx.screen_rect();
+    let drawer_w = 456.0_f32.min((screen_rect.width() * 0.44).max(360.0));
+    let left_stage_w = (screen_rect.width() - drawer_w - 48.0).max(340.0);
+    let focused = sim.preview_character;
+    let unlocked = sim.progression().is_character_unlocked(focused);
+    let equipped = unlocked && sim.selected_character == focused;
+    let ac = focused.ability_color();
+    let ab_color = Color32::from_rgb(
+        (ac[0] * 255.0) as u8,
+        (ac[1] * 255.0) as u8,
+        (ac[2] * 255.0) as u8,
+    );
 
+    // 1. Open Left 3D Turntable Interactive Drag Area (rotates character 360 deg on drag)
+    let drag_h = (screen_rect.height() - 255.0).max(200.0);
+    egui::Area::new(egui::Id::new("hero_turntable_drag_stage"))
+        .order(egui::Order::Background)
+        .fixed_pos(Pos2::new(0.0, 56.0))
+        .show(ctx, |ui| {
+            let (_, resp) = ui.allocate_exact_size(EguiVec2::new(left_stage_w + 24.0, drag_h), Sense::drag());
+            if resp.dragged() {
+                sim.hero_turntable_auto_spin = false;
+                sim.hero_turntable_yaw =
+                    (sim.hero_turntable_yaw + resp.drag_delta().x * 0.012).rem_euclid(std::f32::consts::TAU);
+            }
+        });
+
+    // 2. Top-Left 360 Turntable Controls (Auto-Spin + Beast Form Toggle)
+    egui::Area::new(egui::Id::new("hero_turntable_controls"))
+        .anchor(Align2::LEFT_TOP, EguiVec2::new(22.0, 18.0))
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                let (badge_rect, _) = ui.allocate_exact_size(EguiVec2::new(226.0, 34.0), Sense::hover());
+                paint_chamfered_box(
+                    ui.painter(),
+                    badge_rect,
+                    6.0,
+                    COLOR_OBSIDIAN,
+                    Stroke::new(1.2_f32, COLOR_GUNMETAL),
+                );
+                ui.painter().text(
+                    badge_rect.center(),
+                    Align2::CENTER_CENTER,
+                    "360° 3D STAGE  ·  DRAG TO SPIN",
+                    hud_font(12.5),
+                    COLOR_TEXT_MUTED,
+                );
+
+                ui.add_space(6.0);
+                let spin_label = if sim.hero_turntable_auto_spin {
+                    "SPIN: AUTO"
+                } else {
+                    "SPIN: MANUAL"
+                };
+                if arcade_button(
+                    ui,
+                    spin_label,
+                    if sim.hero_turntable_auto_spin {
+                        ArcadeBtnStyle::PlayGreen
+                    } else {
+                        ArcadeBtnStyle::Plaque
+                    },
+                    124.0,
+                    34.0,
+                ) {
+                    sim.hero_turntable_auto_spin = !sim.hero_turntable_auto_spin;
+                    action.play_click = true;
+                }
+
+                ui.add_space(6.0);
+                let form_label = if sim.preview_beast_form {
+                    "FORM: BEAST"
+                } else {
+                    "FORM: HERO"
+                };
+                if arcade_button(
+                    ui,
+                    form_label,
+                    if sim.preview_beast_form {
+                        ArcadeBtnStyle::Crimson
+                    } else {
+                        ArcadeBtnStyle::AmberGold
+                    },
+                    124.0,
+                    34.0,
+                ) {
+                    sim.preview_beast_form = !sim.preview_beast_form;
+                    action.play_click = true;
+                }
+            });
+        });
+
+    // 3. Bottom-Left Survivor Dossier Card (over open 3D stage bottom)
+    egui::Area::new(egui::Id::new("hero_dossier_bottom_left"))
+        .anchor(Align2::LEFT_BOTTOM, EguiVec2::new(22.0, -20.0))
+        .show(ctx, |ui| {
+            let card_w = left_stage_w.clamp(360.0, 560.0);
+            Frame::none()
+                .fill(COLOR_OBSIDIAN)
+                .stroke(Stroke::new(1.5_f32, if equipped { COLOR_CLOVER_GREEN } else { ab_color }))
+                .rounding(Rounding::same(6.0))
+                .inner_margin(Margin::same(14.0))
+                .show(ui, |ui| {
+                    ui.set_width(card_w - 28.0);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(focused.display_name().to_uppercase())
+                                .font(display_font(24.0))
+                                .color(COLOR_IVORY),
+                        );
+                        ui.add_space(8.0);
+                        let (status_txt, status_col) = if equipped {
+                            ("EQUIPPED", COLOR_CLOVER_GREEN)
+                        } else if unlocked {
+                            ("UNLOCKED", COLOR_GOLD)
+                        } else {
+                            ("LOCKED", COLOR_CRIMSON)
+                        };
+                        ui.label(
+                            RichText::new(status_txt)
+                                .font(hud_font(12.5))
+                                .color(status_col),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if unlocked {
+                                let label = if equipped { "EQUIPPED" } else { "SELECT HERO" };
+                                let st = if equipped {
+                                    ArcadeBtnStyle::PlayGreen
+                                } else {
+                                    ArcadeBtnStyle::Crimson
+                                };
+                                if arcade_button(ui, label, st, 146.0, 38.0) {
+                                    sim.selected_character = focused;
+                                    action.play_click = true;
+                                }
+                            } else {
+                                let cost = focused.unlock_cost();
+                                let can_afford = sim.progression().gold >= cost;
+                                ui.add_enabled_ui(can_afford, |ui| {
+                                    if arcade_button(
+                                        ui,
+                                        &format!("UNLOCK {cost}G"),
+                                        ArcadeBtnStyle::AmberGold,
+                                        146.0,
+                                        38.0,
+                                    ) && sim.progression_mut().unlock_character(focused)
+                                    {
+                                        sim.selected_character = focused;
+                                        action.play_click = true;
+                                        action.save_profile = true;
+                                    }
+                                });
+                            }
+                        });
+                    });
+
+                    ui.label(
+                        RichText::new(focused.description())
+                            .size(12.5)
+                            .color(COLOR_TEXT_MUTED),
+                    );
+                    ui.add_space(6.0);
+
+                    ui.horizontal(|ui| {
+                        draw_hero_stat_bar(
+                            ui,
+                            "HP",
+                            &format!("{:.0}", focused.base_hp()),
+                            focused.base_hp() / 160.0,
+                            COLOR_CLOVER_GREEN,
+                            68.0,
+                        );
+                        ui.add_space(8.0);
+                        draw_hero_stat_bar(
+                            ui,
+                            "SPD",
+                            &format!("{:.1}", focused.base_speed()),
+                            focused.base_speed() / 9.0,
+                            COLOR_XP_CYAN,
+                            68.0,
+                        );
+                        ui.add_space(8.0);
+                        draw_hero_stat_bar(
+                            ui,
+                            "DMG",
+                            &format!("{:.0}%", focused.damage_mult() * 100.0),
+                            focused.damage_mult() / 1.4,
+                            COLOR_CRIMSON,
+                            68.0,
+                        );
+                    });
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "PASSIVE · {}: {}",
+                            focused.passive_title().to_uppercase(),
+                            focused.passive_desc()
+                        ))
+                        .size(12.0)
+                        .color(COLOR_GOLD),
+                    );
+                    ui.label(
+                        RichText::new(format!(
+                            "[F] ACTIVE · {} ({:.0}s CD): {}",
+                            focused.ability_name().to_uppercase(),
+                            focused.ability_cooldown(),
+                            focused.ability_desc()
+                        ))
+                        .size(12.0)
+                        .color(ab_color),
+                    );
+                });
+        });
+
+    // 4. Right Roster Drawer (3-column grid with large 96x96 portraits)
     egui::Area::new(egui::Id::new("char_select_area"))
-        .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
+        .anchor(Align2::RIGHT_CENTER, EguiVec2::new(-20.0, 0.0))
         .show(ctx, |ui| {
             plaque_frame().show(ui, |ui| {
-                ui.set_min_width(920.0);
-                ui.set_max_width(940.0);
-                draw_screen_header(ui, "SELECT HERO  (26 ARCHETYPES · BEAST FORMS)", sim.progression().gold);
+                ui.set_width(drawer_w - 36.0);
+                let scroll_h = (screen_rect.height() - 175.0).max(320.0);
 
-                // 6-column scrollable portrait roster for all 26 authentic Minigore 2 heroes
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("SURVIVORS (26)")
+                            .font(display_font(26.0))
+                            .color(COLOR_IVORY),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!("{} G", sim.progression().gold))
+                                .font(display_font(20.0))
+                                .color(COLOR_GOLD),
+                        );
+                    });
+                });
+                ui.separator();
+
                 let all = CharacterId::all();
                 egui::ScrollArea::vertical()
                     .id_salt("hero_roster_scroll")
-                    .max_height(292.0)
+                    .max_height(scroll_h)
                     .show(ui, |ui| {
-                        for row in all.chunks(6) {
-                            ui.columns(6, |cols| {
+                        for row in all.chunks(3) {
+                            ui.columns(3, |cols| {
                                 for (col_idx, &ch) in row.iter().enumerate() {
                                     let ui = &mut cols[col_idx];
-                                    let unlocked = sim.progression().is_character_unlocked(ch);
-                                    let equipped = sim.selected_character == ch;
+                                    let ch_unlocked = sim.progression().is_character_unlocked(ch);
+                                    let ch_equipped = ch_unlocked && sim.selected_character == ch;
                                     let is_focused = focused == ch;
-                                    let ab_col = ch.ability_color();
+                                    let c_ab = ch.ability_color();
                                     let accent = Color32::from_rgb(
-                                        (ab_col[0] * 255.0) as u8,
-                                        (ab_col[1] * 255.0) as u8,
-                                        (ab_col[2] * 255.0) as u8,
+                                        (c_ab[0] * 255.0) as u8,
+                                        (c_ab[1] * 255.0) as u8,
+                                        (c_ab[2] * 255.0) as u8,
                                     );
 
-                                    let bg = if equipped {
-                                        Color32::from_rgb(44, 56, 36)
+                                    let bg = if ch_equipped {
+                                        Color32::from_rgb(24, 46, 32)
                                     } else if is_focused {
-                                        Color32::from_rgb(56, 40, 28)
+                                        Color32::from_rgb(44, 24, 28)
                                     } else {
                                         COLOR_PLAQUE_ALT
                                     };
-                                    let stroke = if equipped {
-                                        Stroke::new(2.5_f32, COLOR_CLOVER_GREEN)
+                                    let stroke = if ch_equipped {
+                                        Stroke::new(2.0_f32, COLOR_CLOVER_GREEN)
                                     } else if is_focused {
-                                        Stroke::new(2.5_f32, COLOR_GOLD)
+                                        Stroke::new(2.0_f32, COLOR_CRIMSON)
                                     } else {
-                                        Stroke::new(1.5_f32, COLOR_BORDER)
+                                        Stroke::new(1.2_f32, COLOR_GUNMETAL)
                                     };
 
                                     let resp = Frame::none()
                                         .fill(bg)
                                         .stroke(stroke)
-                                        .rounding(Rounding::same(8.0))
-                                        .inner_margin(Margin::symmetric(5.0, 5.0))
+                                        .rounding(Rounding::same(6.0))
+                                        .inner_margin(Margin::symmetric(6.0, 6.0))
                                         .show(ui, |ui| {
                                             ui.vertical_centered(|ui| {
                                                 draw_thumb_box(
                                                     ui,
                                                     thumbs.hero(ch),
-                                                    EguiVec2::splat(60.0),
-                                                    equipped || is_focused,
-                                                    !unlocked,
+                                                    EguiVec2::splat(96.0),
+                                                    ch_equipped || is_focused,
+                                                    !ch_unlocked,
                                                 );
-                                                ui.add_space(3.0);
+                                                ui.add_space(4.0);
                                                 ui.label(
                                                     RichText::new(ch.short_name())
-                                                        .font(display_font(13.0))
-                                                        .color(if is_focused || equipped { COLOR_GOLD } else { COLOR_IVORY }),
+                                                        .font(display_font(14.5))
+                                                        .color(if is_focused || ch_equipped {
+                                                            COLOR_IVORY
+                                                        } else {
+                                                            COLOR_TEXT_PRIMARY
+                                                        }),
                                                 );
-                                                if equipped {
-                                                    ui.label(RichText::new("EQUIPPED").size(10.0).color(COLOR_CLOVER_GREEN));
-                                                } else if unlocked {
-                                                    ui.label(RichText::new(ch.ability_name()).size(10.0).color(accent));
+                                                if ch_equipped {
+                                                    ui.label(
+                                                        RichText::new("EQUIPPED")
+                                                            .size(10.5)
+                                                            .color(COLOR_CLOVER_GREEN),
+                                                    );
+                                                } else if ch_unlocked {
+                                                    ui.label(
+                                                        RichText::new(ch.ability_name())
+                                                            .size(10.5)
+                                                            .color(accent),
+                                                    );
                                                 } else {
-                                                    ui.label(RichText::new(format!("{}G", ch.unlock_cost())).size(10.0).color(COLOR_GOLD));
+                                                    ui.label(
+                                                        RichText::new(format!("{} G", ch.unlock_cost()))
+                                                            .size(10.5)
+                                                            .color(COLOR_GOLD),
+                                                    );
                                                 }
                                             });
                                         })
@@ -1478,135 +1966,30 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
                                         .interact(Sense::click());
 
                                     if resp.clicked() {
-                                        focused = ch;
-                                        ctx.data_mut(|d| d.insert_temp(preview_id, ch));
-                                        if unlocked {
+                                        sim.preview_character = ch;
+                                        if ch_unlocked {
                                             sim.selected_character = ch;
                                         }
                                         action.play_click = true;
                                     }
                                 }
                             });
-                            ui.add_space(5.0);
+                            ui.add_space(6.0);
                         }
                     });
-                ui.add_space(6.0);
 
-                // Detailed trait & [F] Signature Skill inspector for the focused hero
-                let unlocked = sim.progression().is_character_unlocked(focused);
-                let equipped = sim.selected_character == focused;
-                let ac = focused.ability_color();
-                let ab_color = Color32::from_rgb(
-                    (ac[0] * 255.0) as u8,
-                    (ac[1] * 255.0) as u8,
-                    (ac[2] * 255.0) as u8,
-                );
-
-                Frame::none()
-                    .fill(COLOR_PLAQUE_ALT)
-                    .stroke(Stroke::new(2.0_f32, COLOR_BRASS))
-                    .rounding(Rounding::same(8.0))
-                    .inner_margin(Margin::same(12.0))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            draw_thumb_box(
-                                ui,
-                                thumbs.hero(focused),
-                                EguiVec2::splat(96.0),
-                                true,
-                                !unlocked,
-                            );
-                            ui.add_space(12.0);
-                            ui.vertical(|ui| {
-                                ui.set_min_width(510.0);
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(focused.display_name().to_uppercase())
-                                            .font(display_font(22.0))
-                                            .color(COLOR_GOLD),
-                                    );
-                                    ui.add_space(10.0);
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "HP {:.0}  ·  SPD {:.1}  ·  DMG {:.0}%  ·  CRIT +{:.0}%  ·  ARM +{:.0}",
-                                            focused.base_hp(),
-                                            focused.base_speed(),
-                                            focused.damage_mult() * 100.0,
-                                            focused.crit_bonus() * 100.0,
-                                            focused.base_armor()
-                                        ))
-                                        .size(12.5)
-                                        .color(COLOR_IVORY),
-                                    );
-                                });
-                                ui.label(RichText::new(focused.description()).size(12.5).color(COLOR_TEXT_MUTED));
-                                ui.add_space(4.0);
-                                ui.label(
-                                    RichText::new(format!(
-                                        "PASSIVE — {}: {}",
-                                        focused.passive_title().to_uppercase(),
-                                        focused.passive_desc()
-                                    ))
-                                    .size(12.5)
-                                    .color(COLOR_GOLD),
-                                );
-                                ui.label(
-                                    RichText::new(format!(
-                                        "[F] ACTIVE — {} ({:.0}s CD): {}",
-                                        focused.ability_name().to_uppercase(),
-                                        focused.ability_cooldown(),
-                                        focused.ability_desc()
-                                    ))
-                                    .size(12.5)
-                                    .color(ab_color),
-                                );
-                            });
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if unlocked {
-                                    let label = if equipped { "EQUIPPED" } else { "SELECT" };
-                                    let st = if equipped {
-                                        ArcadeBtnStyle::PlayGreen
-                                    } else {
-                                        ArcadeBtnStyle::Plaque
-                                    };
-                                    if arcade_button(ui, label, st, 150.0, 44.0) {
-                                        sim.selected_character = focused;
-                                        action.play_click = true;
-                                    }
-                                } else {
-                                    let cost = focused.unlock_cost();
-                                    let can_afford = sim.progression().gold >= cost;
-                                    ui.add_enabled_ui(can_afford, |ui| {
-                                        if arcade_button(
-                                            ui,
-                                            &format!("UNLOCK {cost}G"),
-                                            ArcadeBtnStyle::AmberGold,
-                                            150.0,
-                                            44.0,
-                                        ) && sim.progression_mut().unlock_character(focused)
-                                        {
-                                            sim.selected_character = focused;
-                                            action.play_click = true;
-                                            action.save_profile = true;
-                                        }
-                                    });
-                                }
-                            });
-                        });
-                    });
-
-                ui.add_space(10.0);
+                ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 160.0, 38.0) {
+                    if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 150.0, 38.0) {
                         sim.screen = GameScreen::MainMenu;
                         action.play_click = true;
                     }
-                    if arcade_button(ui, "CREDITS & CONTROLS", ArcadeBtnStyle::Plaque, 200.0, 38.0) {
+                    if arcade_button(ui, "CREDITS & CONTROLS", ArcadeBtnStyle::Plaque, 210.0, 38.0) {
                         sim.screen = GameScreen::Credits;
                         action.play_click = true;
                     }
                 });
-                draw_plaque_inner_trim(ui, COLOR_BRASS);
+                draw_plaque_inner_trim(ui, COLOR_CRIMSON);
             });
         });
 }
@@ -3822,6 +4205,7 @@ fn draw_cutscene_overlay(
     sim: &mut GameSimulation,
     action: &mut UiAction,
     cutscene_frame: Option<(egui::TextureId, [f32; 2])>,
+    voice_playing: bool,
 ) {
     let Some(ref cs) = sim.active_cutscene else {
         return;
@@ -3956,11 +4340,24 @@ fn draw_cutscene_overlay(
                             ui.add_space(12.0);
                             ui.vertical(|ui| {
                                 ui.set_min_width((box_rect.width() - 330.0).max(260.0));
-                                ui.label(
-                                    RichText::new(line.speaker_name)
-                                        .font(display_font(21.0))
-                                        .color(COLOR_GOLD),
-                                );
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(line.speaker_name)
+                                            .font(display_font(21.0))
+                                            .color(COLOR_GOLD),
+                                    );
+                                    ui.add_space(10.0);
+                                    let (status_label, status_col) = if voice_playing {
+                                        ("LIVE · SPEAKING", COLOR_CLOVER_GREEN)
+                                    } else {
+                                        ("READY · NEXT TURN", COLOR_XP_CYAN)
+                                    };
+                                    ui.label(
+                                        RichText::new(status_label)
+                                            .font(hud_font(12.0))
+                                            .color(status_col),
+                                    );
+                                });
                                 ui.add_space(4.0);
                                 ui.label(
                                     RichText::new(&revealed)

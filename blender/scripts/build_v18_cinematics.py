@@ -259,6 +259,71 @@ def import_glb(scene, rel_path, name_prefix="Asset", col=None):
     return root, kept_objs, new_acts
 
 
+def apply_chibi_safe_cinematic_anim(arm, anim_clip, name_prefix, anim_offset=0):
+    """Build clean, loopable, chibi-safe Blender keyframes directly on `arm` so imported
+    extreme GLB clips (e.g. -2.3 rad Special or -1.55 rad Shoot) never fold or tear characters."""
+    specs = {
+        "Idle": [
+            (1, {"Spine": (0.04, 0.0, 0.0), "Head": (0.0, 0.0, 0.02), "Arm_L": (-0.06, 0.06, 0.0), "Arm_R": (-0.06, -0.06, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (20, {"Spine": (0.06, 0.0, 0.02), "Head": (-0.04, 0.0, -0.03), "Arm_L": (-0.10, 0.08, 0.0), "Arm_R": (-0.10, -0.08, 0.0)}, {"Pelvis": (0.0, 0.0, 0.022)}),
+            (40, {"Spine": (0.04, 0.0, 0.0), "Head": (0.0, 0.0, 0.02), "Arm_L": (-0.06, 0.06, 0.0), "Arm_R": (-0.06, -0.06, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+        ],
+        "Shoot": [
+            (1, {"Chest": (0.03, 0.0, -0.04), "Head": (0.0, 0.0, 0.02), "Arm_R": (-0.22, -0.05, 0.0), "Forearm_R": (-0.10, 0.0, 0.0), "Arm_L": (-0.10, 0.06, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (6, {"Chest": (-0.06, 0.0, -0.08), "Head": (-0.04, 0.0, 0.04), "Arm_R": (-0.30, -0.05, 0.0), "Forearm_R": (-0.16, 0.0, 0.0), "Arm_L": (-0.12, 0.08, 0.0)}, {"Pelvis": (0.0, 0.012, -0.02)}),
+            (18, {"Chest": (0.03, 0.0, -0.04), "Head": (0.0, 0.0, 0.02), "Arm_R": (-0.22, -0.05, 0.0), "Forearm_R": (-0.10, 0.0, 0.0), "Arm_L": (-0.10, 0.06, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+        ],
+        "Attack": [
+            (1, {"Chest": (0.02, 0.0, 0.0), "Arm_R": (-0.14, -0.08, 0.0), "Arm_L": (-0.10, 0.08, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (10, {"Chest": (-0.06, 0.0, -0.10), "Head": (-0.04, 0.0, 0.0), "Arm_R": (-0.28, -0.12, -0.08), "Forearm_R": (-0.16, 0.0, 0.0), "Arm_L": (-0.16, 0.12, 0.06)}, {"Pelvis": (0.0, 0.0, 0.025)}),
+            (20, {"Chest": (0.09, 0.0, 0.10), "Head": (0.04, 0.0, 0.0), "Arm_R": (-0.16, 0.10, 0.12), "Forearm_R": (-0.10, 0.0, 0.0), "Arm_L": (0.10, 0.10, -0.06)}, {"Pelvis": (0.0, 0.0, -0.03)}),
+            (30, {"Chest": (0.02, 0.0, 0.0), "Arm_R": (-0.14, -0.08, 0.0), "Arm_L": (-0.10, 0.08, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+        ],
+        "Run": [
+            (1, {"Spine": (0.08, 0.0, 0.06), "Head": (-0.04, 0.0, -0.04), "Thigh_L": (0.24, 0.0, 0.0), "Shin_L": (-0.20, 0.0, 0.0), "Thigh_R": (-0.22, 0.0, 0.0), "Arm_L": (-0.22, 0.08, 0.0), "Arm_R": (0.18, -0.08, 0.0)}, {"Pelvis": (0.0, 0.0, -0.015)}),
+            (7, {"Spine": (0.10, 0.0, 0.0), "Head": (-0.05, 0.0, 0.0), "Thigh_L": (0.06, 0.0, 0.0), "Shin_L": (-0.22, 0.0, 0.0), "Thigh_R": (-0.06, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.048)}),
+            (13, {"Spine": (0.08, 0.0, -0.06), "Head": (-0.04, 0.0, 0.04), "Thigh_L": (-0.22, 0.0, 0.0), "Thigh_R": (0.24, 0.0, 0.0), "Shin_R": (-0.20, 0.0, 0.0), "Arm_L": (0.18, 0.08, 0.0), "Arm_R": (-0.22, -0.08, 0.0)}, {"Pelvis": (0.0, 0.0, -0.015)}),
+            (19, {"Spine": (0.10, 0.0, 0.0), "Head": (-0.05, 0.0, 0.0), "Thigh_L": (-0.06, 0.0, 0.0), "Thigh_R": (0.06, 0.0, 0.0), "Shin_R": (-0.22, 0.0, 0.0)}, {"Pelvis": (0.0, 0.0, 0.048)}),
+            (24, {"Spine": (0.08, 0.0, 0.06), "Head": (-0.04, 0.0, -0.04), "Thigh_L": (0.24, 0.0, 0.0), "Shin_L": (-0.20, 0.0, 0.0), "Thigh_R": (-0.22, 0.0, 0.0), "Arm_L": (-0.22, 0.08, 0.0), "Arm_R": (0.18, -0.08, 0.0)}, {"Pelvis": (0.0, 0.0, -0.015)}),
+        ],
+        "Special": [
+            (1, {"Spine": (0.02, 0.0, 0.0), "Head": (0.0, 0.0, 0.02), "Arm_L": (-0.12, 0.10, 0.0), "Arm_R": (-0.12, -0.10, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+            (12, {"Spine": (0.05, 0.0, 0.0), "Head": (-0.06, 0.0, 0.04), "Arm_L": (-0.22, 0.14, 0.0), "Arm_R": (-0.22, -0.14, 0.0), "Thigh_L": (0.12, 0.04, 0.0), "Thigh_R": (0.12, -0.04, 0.0)}, {"Pelvis": (0.0, 0.0, -0.03)}),
+            (24, {"Spine": (-0.05, 0.0, 0.0), "Chest": (-0.04, 0.0, 0.0), "Head": (0.05, 0.0, -0.03), "Arm_L": (-0.18, 0.18, 0.0), "Arm_R": (-0.18, -0.18, 0.0)}, {"Pelvis": (0.0, 0.0, 0.08)}),
+            (36, {"Spine": (0.02, 0.0, 0.0), "Head": (0.0, 0.0, 0.02), "Arm_L": (-0.12, 0.10, 0.0), "Arm_R": (-0.12, -0.10, 0.0)}, {"Pelvis": (0.0, 0.0, 0.0)}),
+        ],
+    }
+
+    key = anim_clip if anim_clip in specs else "Idle"
+    keyframes = specs[key]
+    act = bpy.data.actions.new(name=f"{name_prefix}_{key}_Safe")
+    arm.animation_data_create()
+    arm.animation_data.action = act
+
+    for frame, rot_map, loc_map in keyframes:
+        for bname, pb in arm.pose.bones.items():
+            pb.rotation_mode = "XYZ"
+            pb.rotation_euler = Euler(rot_map.get(bname, (0.0, 0.0, 0.0)), "XYZ")
+            pb.location = Vector(loc_map.get(bname, (0.0, 0.0, 0.0)))
+            pb.scale = Vector((1.0, 1.0, 1.0))
+            pb.keyframe_insert(data_path="rotation_euler", frame=frame)
+            if bname in loc_map or bname == "Pelvis":
+                pb.keyframe_insert(data_path="location", frame=frame)
+
+    arm.animation_data.action = None
+    track = arm.animation_data.nla_tracks.new()
+    track.name = f"{name_prefix}_{key}"
+    span = max(1, int(act.frame_range[1] - act.frame_range[0] + 1))
+    start_f = 1 - (anim_offset % span)
+    strip = track.strips.new(act.name, start_f, act)
+    strip.repeat = 14.0
+    if hasattr(act, "slots") and act.slots and hasattr(strip, "action_slot"):
+        try:
+            strip.action_slot = act.slots[0]
+        except Exception:
+            pass
+
+
 def place_glb(
     scene,
     rel_path,
@@ -271,7 +336,7 @@ def place_glb(
     col=None,
     anim_offset=0,
 ):
-    root, objs, actions = import_glb(scene, rel_path, name_prefix, col=col)
+    root, objs, _actions = import_glb(scene, rel_path, name_prefix, col=col)
     arm = next((o for o in objs if o.type == "ARMATURE"), None)
 
     # CRITICAL: import_scene.gltf leaves all 9 NLA tracks active/stacked (including Death/Hit),
@@ -282,6 +347,7 @@ def place_glb(
                 arm.animation_data.nla_tracks.remove(t)
             arm.animation_data.action = None
         for pb in arm.pose.bones:
+            pb.rotation_mode = "XYZ"
             pb.location = Vector((0.0, 0.0, 0.0))
             pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
             pb.rotation_euler = Euler((0.0, 0.0, 0.0), "XYZ")
@@ -298,32 +364,8 @@ def place_glb(
         root.location.z += float(loc[2]) - min_v.z
         bpy.context.view_layer.update()
 
-    if arm is not None and actions and anim_clip:
-        chosen = None
-        for act in actions:
-            if act.name == anim_clip or act.name.startswith(anim_clip + "."):
-                chosen = act
-                break
-        if chosen is None:
-            for act in actions:
-                if "Idle" in act.name:
-                    chosen = act
-                    break
-        if chosen is None:
-            chosen = actions[0]
-
-        arm.animation_data_create()
-        arm.animation_data.action = None
-        track = arm.animation_data.nla_tracks.new()
-        track.name = f"{name_prefix}_{anim_clip}"
-        start_f = 1 - (anim_offset % max(1, int(chosen.frame_range[1] - chosen.frame_range[0] + 1)))
-        strip = track.strips.new(chosen.name, start_f, chosen)
-        strip.repeat = 14.0
-        if hasattr(chosen, "slots") and chosen.slots and hasattr(strip, "action_slot"):
-            try:
-                strip.action_slot = chosen.slots[0]
-            except Exception:
-                pass
+    if arm is not None and anim_clip:
+        apply_chibi_safe_cinematic_anim(arm, anim_clip, name_prefix, anim_offset=anim_offset)
 
     return root, objs, arm
 

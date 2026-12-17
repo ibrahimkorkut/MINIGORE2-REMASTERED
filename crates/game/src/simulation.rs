@@ -76,6 +76,10 @@ pub struct GameSimulation {
     pub challenge_tracker: RunChallengeTracker,
     pub active_cutscene: Option<StoryCutsceneState>,
     pub story_chapter_idx: usize,
+    pub preview_character: CharacterId,
+    pub preview_beast_form: bool,
+    pub hero_turntable_yaw: f32,
+    pub hero_turntable_auto_spin: bool,
 
     physics: PhysicsWorld,
     spatial_grid: SpatialGrid,
@@ -147,6 +151,10 @@ impl GameSimulation {
             challenge_tracker: RunChallengeTracker::default(),
             active_cutscene: None,
             story_chapter_idx: 0,
+            preview_character: CharacterId::JohnHero,
+            preview_beast_form: false,
+            hero_turntable_yaw: 0.35,
+            hero_turntable_auto_spin: true,
             physics: PhysicsWorld::default(),
             spatial_grid: SpatialGrid::new(2.5),
             swarm_scratch: SwarmScratch::default(),
@@ -234,10 +242,12 @@ impl GameSimulation {
         self.mission = MissionState::for_biome_and_mode(biome, mode);
         self.wave_director = WaveDirector::new_with_mode(biome, self.mission.target_waves, mode, 1);
         self.rebuild_world_physics_and_barrels();
-        self.pending_audio.push(AudioTrigger::VoiceLine(
-            character.voice_pack(),
-            VoiceEvent::Start,
-        ));
+        if mode != GameMode::Story {
+            self.pending_audio.push(AudioTrigger::VoiceLine(
+                character.voice_pack(),
+                VoiceEvent::Start,
+            ));
+        }
 
         self.screen = GameScreen::Playing;
     }
@@ -1199,13 +1209,14 @@ impl GameSimulation {
                     * coop_hp_scale;
                 self.bosses.push(BossEntity::new(id, bkind, bpos, scale));
                 self.mission.on_boss_spawned();
-                self.pending_audio.push(AudioTrigger::BossRoar(bpos));
-                self.pending_audio.push(AudioTrigger::VoiceLine(
-                    self.player.character.voice_pack(),
-                    VoiceEvent::Boss,
-                ));
                 if self.game_mode == GameMode::Story {
                     self.open_story_cutscene(self.story_chapter_idx, StoryBeat::BossIntro);
+                } else {
+                    self.pending_audio.push(AudioTrigger::BossRoar(bpos));
+                    self.pending_audio.push(AudioTrigger::VoiceLine(
+                        self.player.character.voice_pack(),
+                        VoiceEvent::Boss,
+                    ));
                 }
             }
         }
@@ -1700,6 +1711,9 @@ impl GameSimulation {
         self.selected_biome = ch.biome;
         self.story_chapter_idx = idx;
         self.preview_biome(ch.biome);
+        self.pending_audio
+            .retain(|t| !matches!(t, AudioTrigger::VoiceLine(_, _) | AudioTrigger::BossRoar(_)));
+        self.pending_audio.push(AudioTrigger::StopCutsceneVoice);
         let cs = StoryCutsceneState::new(idx, beat);
         if let Some(vox) = cs.current_line().vox_id {
             self.pending_audio.push(AudioTrigger::CutsceneVoice(vox));
@@ -3285,5 +3299,48 @@ mod tests {
             assert!(!sim.activate_hero_ability(&mut dummy_out));
             assert!((sim.player().ability_cooldown - cd_after_first).abs() < 1e-4);
         }
+    }
+
+    #[test]
+    fn story_chapter_start_emits_only_cutscene_voice_without_gameplay_overlap() {
+        let mut sim = GameSimulation::default();
+        sim.start_story_chapter(0);
+        let audio = sim.drain_audio();
+
+        assert!(
+            !audio.iter().any(|t| matches!(t, AudioTrigger::VoiceLine(_, _))),
+            "Story intro must not emit overlapping gameplay VoiceLine: {audio:?}"
+        );
+        assert!(
+            audio.iter().any(|t| matches!(t, AudioTrigger::CutsceneVoice("dlg_ch01_intro_01"))),
+            "Story intro must emit exclusive CutsceneVoice: {audio:?}"
+        );
+    }
+
+    #[test]
+    fn story_boss_spawn_emits_only_cutscene_voice_without_overlap() {
+        let mut sim = GameSimulation::default();
+        sim.start_story_chapter(0);
+        sim.skip_cutscene();
+        let _ = sim.drain_audio();
+
+        // Advance wave_director timer to trigger boss wave in Story Mode
+        sim.wave_director.wave_number = sim.mission.target_waves;
+        sim.wave_director.boss_spawned_for_wave = false;
+        sim.wave_director.spawn_timer = 0.0;
+        sim.wave_director.remaining_to_spawn = 0;
+        sim.zombies.clear();
+        sim.step(0.05, Vec2::ZERO, Vec3::Z, false, false, false, false, None);
+
+        assert_eq!(sim.screen, GameScreen::Cutscene);
+        let audio = sim.drain_audio();
+        assert!(
+            !audio.iter().any(|t| matches!(t, AudioTrigger::VoiceLine(_, _) | AudioTrigger::BossRoar(_))),
+            "Story boss cutscene must suppress overlapping BossRoar and VoiceLine: {audio:?}"
+        );
+        assert!(
+            audio.iter().any(|t| matches!(t, AudioTrigger::CutsceneVoice("dlg_ch01_boss_01"))),
+            "Story boss cutscene must emit exclusive CutsceneVoice: {audio:?}"
+        );
     }
 }
