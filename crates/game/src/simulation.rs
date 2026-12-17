@@ -9,11 +9,11 @@ use crate::combat::{
 use crate::enemies::{
     step_zombie_swarm_multi, SwarmScratch, WaveDirector, ZombieAiState, ZombieEntity,
 };
-use crate::loot::{spawn_zombie_loot, step_loots_multi, LootEntity};
+use crate::loot::{spawn_zombie_loot_with_luck, step_loots_multi, LootEntity};
 use crate::missions::{MissionState, MissionStatus};
 use crate::player::{PlayerState, REVIVE_DURATION_SECS, REVIVE_RADIUS};
 use crate::progression::ProgressionState;
-use crate::roguelike::{RunBuildState, RunPassiveKind, RunUpgradeChoice};
+use crate::roguelike::{RunBuildState, RunPassiveKind, RunTacticalKind, RunUpgradeChoice};
 use crate::story::{
     CutsceneStepResult, CutsceneTriggerZone, StoryBeat, StoryCutsceneState, STORY_CHAPTERS,
 };
@@ -21,7 +21,7 @@ use crate::types::{
     AudioTrigger, BossKind, CharacterId, CompanionKind, GameMode, GameScreen, LootKind, VfxEvent,
     VoiceEvent, WeaponId, ZombieKind,
 };
-use crate::weapons::{load_weapon_table_or_default, WeaponInventory};
+use crate::weapons::{load_weapon_table_or_default, MeleeCleave, WeaponInventory};
 use engine_core::InputState;
 use engine_net::{
     NetBarrelState, NetBossState, NetLobbyState, NetLootState, NetMode, NetPlayerInput,
@@ -91,6 +91,7 @@ pub struct GameSimulation {
 
     player: PlayerState,
     weapons: WeaponInventory,
+    pre_rage_weapon_index: Option<usize>,
     zombies: Vec<ZombieEntity>,
     bosses: Vec<BossEntity>,
     projectiles: Vec<Projectile>,
@@ -165,6 +166,7 @@ impl GameSimulation {
             scene_manager,
             player,
             weapons,
+            pre_rage_weapon_index: None,
             zombies: Vec::with_capacity(300),
             bosses: Vec::with_capacity(4),
             projectiles: Vec::with_capacity(256),
@@ -231,6 +233,7 @@ impl GameSimulation {
             &self.progression.weapon_levels,
         );
         self.weapons.switch_to_weapon(starting_weapon);
+        self.pre_rage_weapon_index = None;
 
         self.zombies.clear();
         self.bosses.clear();
@@ -398,8 +401,11 @@ impl GameSimulation {
         id
     }
 
-    /// Cycles active weapon via mouse scroll wheel.
+    /// Cycles active weapon via mouse scroll wheel (disabled while in Beast Mode).
     pub fn scroll_weapon(&mut self, delta: i32) {
+        if self.player.is_raging() {
+            return;
+        }
         if self.weapons.cycle(delta) {
             self.pending_audio.push(AudioTrigger::UiClick);
         }
@@ -622,24 +628,32 @@ impl GameSimulation {
             self.mission.elapsed_seconds += dt;
         }
 
-        // Weapon switching & reload for Peer 0 (local/host).
+        // Weapon switching & reload for Peer 0 (blocked while in Beast/Claw Mode).
         self.challenge_tracker.tick(dt);
-        if let Some(idx) = weapon_switch {
-            if self.weapons.switch_to(idx) {
-                self.pending_audio.push(AudioTrigger::UiClick);
+        let activating_rage = !self.player.is_raging() && rage_pressed && self.player.clovers >= 3;
+        if !self.player.is_raging() && !activating_rage {
+            if let Some(idx) = weapon_switch {
+                if self.weapons.switch_to(idx) {
+                    self.pending_audio.push(AudioTrigger::UiClick);
+                }
+            }
+            if reload_pressed
+                && self
+                    .weapons
+                    .start_reload_with_mult(self.run_build.reload_time_mult() / self.player.character.reload_speed_mult())
+            {
+                self.pending_audio.push(AudioTrigger::Reload);
             }
         }
-        if reload_pressed
-            && self
-                .weapons
-                .start_reload_with_mult(self.run_build.reload_time_mult() / self.player.character.reload_speed_mult())
-        {
-            self.pending_audio.push(AudioTrigger::Reload);
-        }
 
-        let completed_reload = self.weapons.tick(dt, fire_held);
+        let completed_reload = self.weapons.tick(dt, fire_held && !self.player.is_raging());
         if completed_reload {
             self.pending_audio.push(AudioTrigger::UiClick);
+        }
+
+        let run_armor_regen = self.run_build.armor_regen_per_sec();
+        if run_armor_regen > 0.0 && self.player.max_armor > 0.0 && self.player.is_standing() {
+            self.player.armor = (self.player.armor + run_armor_regen * dt).min(self.player.max_armor);
         }
 
         // Downed bleedout ticking.
@@ -651,7 +665,8 @@ impl GameSimulation {
         }
 
         // Player 0 movement, dash, rage, aim.
-        let is_reloading = self.weapons.active_slot().is_reloading();
+        let was_raging = self.player.is_raging();
+        let is_reloading = !was_raging && self.weapons.active_slot().is_reloading();
         let player_events = self.player.update(
             dt,
             move_axis,
@@ -662,9 +677,21 @@ impl GameSimulation {
             rage_pressed,
             &self.physics,
         );
+        if player_events.dashed {
+            self.player.dash_cooldown *= self.run_build.cooldown_mult();
+        }
         let arena_ext_bounds = self.scene_manager.active_scene.biome.arena_half_extents;
         Self::clamp_player_to_fence(&mut self.player, arena_ext_bounds);
         self.pending_audio.extend(player_events.audio);
+        if !was_raging && self.player.is_raging() {
+            self.pre_rage_weapon_index = Some(self.weapons.active_index);
+            self.weapons.active_slot_mut().reload_timer = 0.0;
+            self.player.extend_rage_duration(self.run_build.bonus_rage_duration());
+        } else if was_raging && !self.player.is_raging() {
+            if let Some(saved_idx) = self.pre_rage_weapon_index.take() {
+                self.weapons.switch_to(saved_idx);
+            }
+        }
         if player_events.triggered_rage {
             self.screen_shake_trauma = (self.screen_shake_trauma + 0.4).min(1.0);
             self.pending_audio.push(AudioTrigger::VoiceLine(
@@ -711,11 +738,16 @@ impl GameSimulation {
                 continue;
             }
             let inp = self.coop_peers[pi].last_input;
-            self.coop_peers[pi].weapons.switch_to(inp.weapon_idx as usize);
-            if inp.reload_pressed {
-                let _ = self.coop_peers[pi].weapons.start_reload();
+            let peer_raging = self.coop_peers[pi].player.is_raging();
+            if !peer_raging {
+                self.coop_peers[pi].weapons.switch_to(inp.weapon_idx as usize);
+                if inp.reload_pressed {
+                    let _ = self.coop_peers[pi].weapons.start_reload();
+                }
             }
-            self.coop_peers[pi].weapons.tick(dt, inp.fire_held);
+            self.coop_peers[pi]
+                .weapons
+                .tick(dt, inp.fire_held && !peer_raging);
             let p_reloading = self.coop_peers[pi].weapons.active_slot().is_reloading();
             let peer_standing = self.coop_peers[pi].player.is_standing();
             let ev = self.coop_peers[pi].player.update(
@@ -838,6 +870,24 @@ impl GameSimulation {
                         VoiceEvent::Hit,
                     ));
                     self.screen_shake_trauma = (self.screen_shake_trauma + 0.25).min(1.0);
+                    let thorns = self.run_build.thorns_damage();
+                    if thorns > 0.0 {
+                        let p_pos = self.player.position;
+                        let p_xz = Vec2::new(p_pos.x, p_pos.z);
+                        for z in &mut self.zombies {
+                            if z.is_alive() && Vec2::new(z.pos.x, z.pos.z).distance_squared(p_xz) <= 2.4 * 2.4 {
+                                let kb_dir = (z.pos - p_pos).normalize_or_zero();
+                                let (_, killed) = z.apply_damage(thorns, kb_dir, 6.5, false, false);
+                                self.pending_vfx.push(VfxEvent::HitSpark {
+                                    pos: z.pos + Vec3::Y * 0.8,
+                                });
+                                if killed {
+                                    self.mission.current_kills += 1;
+                                    self.progression.total_kills += 1;
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1027,14 +1077,14 @@ impl GameSimulation {
 
             if let Some(zi) = kill.zombie_index {
                 let kind = self.zombies[zi].kind;
-                let steal = self.player.character.lifesteal_on_kill();
+                let steal = self.player.character.lifesteal_on_kill() + self.run_build.lifesteal_on_kill();
                 if steal > 0.0 {
                     self.player.heal(steal);
                 }
                 self.mission.current_kills += 1;
                 self.progression.total_kills += 1;
                 self.challenge_tracker.run_kills += 1;
-                if self.weapons.active_weapon() == WeaponId::Shotgun {
+                if !self.player.is_raging() && self.weapons.active_weapon() == WeaponId::Shotgun {
                     self.challenge_tracker.shotgun_kills += 1;
                 }
                 self.mission.score += ((kind.score_value() as f32) * mult).round() as u64;
@@ -1047,15 +1097,82 @@ impl GameSimulation {
                         | ZombieKind::GrimReaper
                 );
                 let mut next_id = self.next_entity_id;
-                spawn_zombie_loot(
+                spawn_zombie_loot_with_luck(
                     &mut next_id,
                     kill.pos,
                     kind.gold_value(),
                     is_big,
+                    self.run_build.clover_luck_mult(),
                     &mut self.rng,
                     &mut self.loots,
                 );
                 self.next_entity_id = next_id;
+
+                let arc_chance = self.run_build.chain_lightning_chance();
+                if arc_chance > 0.0 && self.rng.gen::<f32>() < arc_chance {
+                    let k_xz = Vec2::new(kill.pos.x, kill.pos.z);
+                    if let Some((target_idx, _)) = self
+                        .zombies
+                        .iter()
+                        .enumerate()
+                        .filter(|(idx, z)| *idx != zi && z.is_alive())
+                        .map(|(idx, z)| (idx, Vec2::new(z.pos.x, z.pos.z).distance_squared(k_xz)))
+                        .filter(|(_, d2)| *d2 <= 7.5 * 7.5)
+                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                    {
+                        let arc_dmg = 36.0 * self.player.damage_multiplier() * self.run_build.damage_mult();
+                        let t_pos = self.zombies[target_idx].pos;
+                        let (_, arc_killed) = self.zombies[target_idx].apply_damage(
+                            arc_dmg,
+                            (t_pos - kill.pos).normalize_or_zero(),
+                            3.0,
+                            true,
+                            false,
+                        );
+                        self.pending_vfx.push(VfxEvent::HitSpark {
+                            pos: t_pos + Vec3::Y * 0.9,
+                        });
+                        self.pending_vfx.push(VfxEvent::MuzzleFlash {
+                            pos: kill.pos + Vec3::Y * 0.9,
+                            dir: (t_pos - kill.pos).normalize_or_zero(),
+                            color: [0.35, 0.85, 1.0],
+                        });
+                        if arc_killed {
+                            self.mission.current_kills += 1;
+                            self.progression.total_kills += 1;
+                        }
+                    }
+                }
+
+                let det_chance = self.run_build.corpse_explosion_chance();
+                if det_chance > 0.0 && self.rng.gen::<f32>() < det_chance {
+                    let rad = 3.2 * self.run_build.blast_radius_mult();
+                    let dmg = 55.0 * self.run_build.blast_damage_mult();
+                    self.pending_vfx.push(VfxEvent::Explosion {
+                        pos: kill.pos + Vec3::Y * 0.4,
+                        radius: rad,
+                    });
+                    self.pending_audio.push(AudioTrigger::Explosion(kill.pos));
+                    let k_xz = Vec2::new(kill.pos.x, kill.pos.z);
+                    for (oidx, oz) in self.zombies.iter_mut().enumerate() {
+                        if oidx == zi || !oz.is_alive() {
+                            continue;
+                        }
+                        if Vec2::new(oz.pos.x, oz.pos.z).distance_squared(k_xz) <= rad * rad {
+                            let (_, det_killed) = oz.apply_damage(
+                                dmg,
+                                (oz.pos - kill.pos).normalize_or_zero(),
+                                6.0,
+                                false,
+                                true,
+                            );
+                            if det_killed {
+                                self.mission.current_kills += 1;
+                                self.progression.total_kills += 1;
+                            }
+                        }
+                    }
+                }
             }
 
             if let Some(bi) = kill.boss_index {
@@ -1129,7 +1246,9 @@ impl GameSimulation {
         self.pending_audio.extend(loot_out.audio);
         self.challenge_tracker.pickups_collected += loot_out.pickups_collected;
         if loot_out.gold_gained > 0 {
-            let bonus_gold = ((loot_out.gold_gained as f32) * self.player.character.gold_mult())
+            let bonus_gold = ((loot_out.gold_gained as f32)
+                * self.player.character.gold_mult()
+                * self.run_build.xp_gold_mult())
                 .round()
                 .max(1.0) as u32;
             self.run_build.run_gold += bonus_gold;
@@ -1137,10 +1256,16 @@ impl GameSimulation {
             self.progression.gold += bonus_gold;
         }
         if loot_out.xp_gained > 0 {
-            let gained_lvls = self.run_build.add_xp(loot_out.xp_gained);
+            let scaled_xp = ((loot_out.xp_gained as f32) * self.run_build.xp_gold_mult())
+                .round()
+                .max(1.0) as u32;
+            let gained_lvls = self.run_build.add_xp(scaled_xp);
             if gained_lvls > 0 && self.run_build.active_choices.is_empty() {
-                self.run_build
-                    .roll_choices(&self.progression.unlocked_weapons, &mut self.rng);
+                self.run_build.roll_choices_for_active(
+                    &self.progression.unlocked_weapons,
+                    self.weapons.active_weapon(),
+                    &mut self.rng,
+                );
                 self.pending_audio.push(AudioTrigger::UiClick);
                 if self.coop_peers.is_empty() && !self.is_net_client {
                     self.screen = GameScreen::LevelUp;
@@ -1148,6 +1273,11 @@ impl GameSimulation {
             }
         }
         if loot_out.rage_activated {
+            if self.pre_rage_weapon_index.is_none() && self.player.is_raging() {
+                self.pre_rage_weapon_index = Some(self.weapons.active_index);
+                self.weapons.active_slot_mut().reload_timer = 0.0;
+                self.player.extend_rage_duration(self.run_build.bonus_rage_duration());
+            }
             self.screen_shake_trauma = (self.screen_shake_trauma + 0.4).min(1.0);
             self.pending_audio.push(AudioTrigger::VoiceLine(
                 self.player.character.voice_pack(),
@@ -1793,6 +1923,7 @@ impl GameSimulation {
         self.loots.clear();
         self.companions.clear();
         self.merchant_nearby = false;
+        self.pre_rage_weapon_index = None;
         self.active_cutscene = None;
         self.pending_cutscene_zone = None;
         self.pending_audio.clear();
@@ -2012,7 +2143,11 @@ impl GameSimulation {
         match choice {
             RunUpgradeChoice::EvolveWeapon(w) => {
                 self.challenge_tracker.evolved_count += 1;
-                let _ = self.weapons.switch_to_weapon(w);
+                if self.player.is_raging() {
+                    self.pre_rage_weapon_index = Some(w.index());
+                } else {
+                    let _ = self.weapons.switch_to_weapon(w);
+                }
                 self.pending_audio.push(AudioTrigger::RageActivate);
             }
             RunUpgradeChoice::UpgradeWeapon(_) => {
@@ -2035,15 +2170,74 @@ impl GameSimulation {
                 }
                 self.pending_audio.push(AudioTrigger::UiClick);
             }
+            RunUpgradeChoice::Tactical(t) => {
+                match t {
+                    RunTacticalKind::SummonDrone => {
+                        self.spawn_companion(CompanionKind::GuardianDemon, 35.0);
+                        self.spawn_companion(CompanionKind::BattlePenguin, 35.0);
+                        self.pending_audio.push(AudioTrigger::HeroAbility);
+                    }
+                    RunTacticalKind::DualWieldSurge => {
+                        self.player.dual_wield_timer = self.player.dual_wield_timer.max(22.0);
+                        self.weapons.add_ammo_all(0.60);
+                        self.pending_audio.push(AudioTrigger::RageActivate);
+                    }
+                    RunTacticalKind::BeastElixir => {
+                        self.player.heal(self.player.max_hp * 0.35);
+                        let was_raging = self.player.is_raging();
+                        let mut rage_triggered = false;
+                        for _ in 0..2 {
+                            if self.player.collect_clover() {
+                                rage_triggered = true;
+                            }
+                        }
+                        if rage_triggered || (!was_raging && self.player.is_raging()) {
+                            self.pre_rage_weapon_index = Some(self.weapons.active_index);
+                            self.weapons.active_slot_mut().reload_timer = 0.0;
+                            self.player.extend_rage_duration(self.run_build.bonus_rage_duration());
+                            self.pending_audio.push(AudioTrigger::RageActivate);
+                        } else {
+                            self.pending_audio.push(AudioTrigger::MedkitPickup);
+                        }
+                    }
+                    RunTacticalKind::SupplyDrop => {
+                        self.progression.gold += 150;
+                        self.mission.gold_earned += 150;
+                        self.run_build.run_gold += 150;
+                        self.weapons.add_ammo_all(0.50);
+                        self.player.max_armor = self.player.max_armor.max(40.0);
+                        self.player.armor = self.player.max_armor;
+                        self.pending_audio.push(AudioTrigger::CoinPickup);
+                    }
+                }
+            }
         }
 
         if self.run_build.pending_level_ups > 0 {
-            self.run_build
-                .roll_choices(&self.progression.unlocked_weapons, &mut self.rng);
+            self.run_build.rerolls_left = 1;
+            self.run_build.roll_choices_for_active(
+                &self.progression.unlocked_weapons,
+                self.weapons.active_weapon(),
+                &mut self.rng,
+            );
         } else if self.screen == GameScreen::LevelUp {
             self.screen = GameScreen::Playing;
         }
         true
+    }
+
+    /// Consumes a level-up reroll to refresh the 3 upgrade cards without duplicates.
+    pub fn reroll_level_up(&mut self) -> bool {
+        if self.run_build.reroll_choices(
+            &self.progression.unlocked_weapons,
+            self.weapons.active_weapon(),
+            &mut self.rng,
+        ) {
+            self.pending_audio.push(AudioTrigger::UiClick);
+            true
+        } else {
+            false
+        }
     }
 
     /// Populates a realistic Level 3 showcase with a ready Weapon Evolution card for `--screen levelup`.
@@ -2052,13 +2246,14 @@ impl GameSimulation {
         self.run_build.xp = 42;
         self.run_build.xp_to_next = 144;
         self.run_build.pending_level_ups = 1;
+        self.run_build.rerolls_left = 1;
         self.run_build.weapon_run_levels[WeaponId::Shotgun.index()] = 3;
         self.run_build.passives[RunPassiveKind::ProjectileCount.index()] = 1;
         self.run_build.passives[RunPassiveKind::Damage.index()] = 1;
         self.run_build.active_choices = vec![
             RunUpgradeChoice::EvolveWeapon(WeaponId::Shotgun),
-            RunUpgradeChoice::UpgradeWeapon(WeaponId::Pistol),
-            RunUpgradeChoice::Passive(RunPassiveKind::AttackSpeed),
+            RunUpgradeChoice::Passive(RunPassiveKind::ChainLightning),
+            RunUpgradeChoice::Tactical(RunTacticalKind::DualWieldSurge),
         ];
         self.screen = GameScreen::LevelUp;
     }
@@ -2174,6 +2369,60 @@ impl GameSimulation {
         pending_vfx: &mut Vec<VfxEvent>,
         screen_shake_trauma: &mut f32,
     ) {
+        let hp_frac = if actor.max_hp > 0.0 {
+            (actor.hp / actor.max_hp).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let aim_dir = actor.aim_direction();
+        let scale = actor.model_scale();
+        let dmg_mult = actor.damage_multiplier()
+            * run_build.map_or(1.0, |b| b.damage_mult() * b.berserk_damage_mult(hp_frac));
+        let rate_mult = actor.fire_rate_multiplier()
+            * run_build.map_or(1.0, |b| b.attack_speed_mult() * b.berserk_rate_mult(hp_frac));
+        let crit = actor.character.crit_bonus() + run_build.map_or(0.0, |b| b.bonus_crit_chance());
+        let crit_dmg_mult = run_build.map_or(1.0, |b| b.crit_damage_mult());
+        let blast_rad_mult = run_build.map_or(1.0, |b| b.blast_radius_mult());
+        let blast_dmg_mult = run_build.map_or(1.0, |b| b.blast_damage_mult());
+        let run_vamp = run_build.map_or(0.0, |b| b.lifesteal_on_kill());
+
+        // Werewolf / Beast Mode: claws-only savage melee swipe; no guns or ammo usage until Beast Mode ends.
+        if actor.is_raging() {
+            if actor.beast_claw_cooldown <= 0.0 {
+                actor.beast_claw_cooldown = (0.24 / rate_mult).clamp(0.11, 0.35);
+                actor.beast_claw_combo_side ^= 1;
+                actor.anim_clip = "Attack";
+                actor.anim_time = 0.0;
+                let is_crit = rng.gen::<f32>() < crit.clamp(0.0, 0.95);
+                let c_mult = if is_crit { 1.75 * crit_dmg_mult } else { 1.0 };
+                let cleave = MeleeCleave {
+                    origin: actor.position + Vec3::Y * (0.65 * scale),
+                    direction: aim_dir,
+                    range: 2.75 * scale * blast_rad_mult,
+                    blade_half_width: 1.40 * scale * blast_rad_mult,
+                    cos_half_angle: 0.25,
+                    damage: 38.0 * dmg_mult * c_mult,
+                    knockback: 8.5,
+                    is_crit,
+                    lifesteal_on_kill: 3.0 + run_vamp,
+                };
+                resolve_melee_cleave(&cleave, zombies, bosses, barrels, actor, combat_out);
+
+                let right = Vec3::new(aim_dir.z, 0.0, -aim_dir.x);
+                let swipe_sign = if actor.beast_claw_combo_side == 0 { 1.0 } else { -1.0 };
+                for step in [-0.75_f32, 0.0, 0.75] {
+                    let slash_pos = actor.position
+                        + Vec3::Y * (0.78 * scale)
+                        + aim_dir * (1.35 * scale)
+                        + right * (step * swipe_sign * 0.85 * scale);
+                    pending_vfx.push(VfxEvent::HitSpark { pos: slash_pos });
+                }
+                pending_audio.push(AudioTrigger::WeaponFire(WeaponId::Sabre));
+                *screen_shake_trauma = (*screen_shake_trauma + 0.06).min(1.0);
+            }
+            return;
+        }
+
         let reload_mult = run_build.map_or(1.0, |b| b.reload_time_mult())
             / actor.character.reload_speed_mult();
         let need_auto_reload = {
@@ -2185,19 +2434,14 @@ impl GameSimulation {
         }
         let active_id = weapons.active_weapon();
         let is_melee = weapons.active_slot().effective_stats().is_melee;
-        let aim_dir = actor.aim_direction();
-        let scale = actor.model_scale();
         let muzzle = if is_melee {
             actor.position + Vec3::Y * (0.52 * scale)
         } else {
             actor.position + Vec3::Y * 1.05 + aim_dir * 0.75
         };
-        let dmg_mult = actor.damage_multiplier() * run_build.map_or(1.0, |b| b.damage_mult());
-        let rate_mult = actor.fire_rate_multiplier() * run_build.map_or(1.0, |b| b.attack_speed_mult());
         let proj_spd_mult = run_build.map_or(1.0, |b| b.projectile_speed_mult())
             * actor.character.projectile_speed_mult();
         let bonus_pellets = run_build.map_or(0, |b| b.bonus_projectiles());
-        let crit = actor.character.crit_bonus() + run_build.map_or(0.0, |b| b.bonus_crit_chance());
         let run_rank = run_build.map_or(1, |b| b.weapon_run_level(active_id));
         let evolved = run_build.is_some_and(|b| b.is_evolved(active_id));
         let dual_wield =
@@ -2225,7 +2469,7 @@ impl GameSimulation {
                 slot.mag_ammo = (slot.mag_ammo + 1).min(slot.max_mag);
             }
 
-            let chill_duration: f32 = if matches!(
+            let base_chill: f32 = if matches!(
                 actor.character,
                 CharacterId::EmperorPenguin | CharacterId::MiniPenguin
             ) {
@@ -2233,7 +2477,9 @@ impl GameSimulation {
             } else {
                 0.0
             };
-            let expl_mult = actor.character.explosion_radius_mult();
+            let chill_duration: f32 = base_chill.max(run_build.map_or(0.0, |b| b.chill_duration()));
+            let expl_mult = actor.character.explosion_radius_mult() * blast_rad_mult;
+            let bonus_pierce = run_build.map_or(0, |b| b.bonus_pierce());
 
             for shot in fire_res.shots {
                 let id = *next_entity_id;
@@ -2253,6 +2499,8 @@ impl GameSimulation {
                 } else {
                     shot.direction * shot.speed
                 };
+                let extra_crit_dmg = if shot.is_crit { crit_dmg_mult } else { 1.0 };
+                let extra_blast_dmg = if shot.is_grenade || shot.is_sheep { blast_dmg_mult } else { 1.0 };
                 projectiles.push(Projectile {
                     id,
                     owner: ProjectileOwner::Player,
@@ -2267,12 +2515,12 @@ impl GameSimulation {
                     } else {
                         0.14
                     },
-                    damage: shot.damage,
+                    damage: shot.damage * extra_crit_dmg * extra_blast_dmg,
                     knockback: shot.knockback,
                     is_crit: shot.is_crit,
                     is_explosive: shot.is_grenade || shot.is_sheep,
                     explosion_radius: shot.explosion_radius * expl_mult,
-                    pierce_remaining: shot.pierce_remaining,
+                    pierce_remaining: shot.pierce_remaining.saturating_add(bonus_pierce),
                     cluster_bomblets: shot.cluster_bomblets,
                     ttl,
                     color: shot.color,
@@ -2284,8 +2532,11 @@ impl GameSimulation {
             }
 
             if let Some(mut cleave) = fire_res.melee {
-                cleave.range *= scale;
-                cleave.blade_half_width *= scale;
+                cleave.range *= scale * blast_rad_mult;
+                cleave.blade_half_width *= scale * blast_rad_mult;
+                if cleave.is_crit {
+                    cleave.damage *= crit_dmg_mult;
+                }
                 resolve_melee_cleave(&cleave, zombies, bosses, barrels, actor, combat_out);
             }
         }
@@ -2301,7 +2552,7 @@ impl GameSimulation {
         let dmg_mult = self.player.damage_multiplier() * self.run_build.damage_mult();
         let color = ch.ability_color();
 
-        self.player.ability_cooldown = ch.ability_cooldown();
+        self.player.ability_cooldown = ch.ability_cooldown() * self.run_build.cooldown_mult();
         self.player.anim_clip = "Special";
         self.player.anim_time = 0.0;
         self.screen_shake_trauma = (self.screen_shake_trauma + 0.35).min(1.0);
@@ -3798,5 +4049,47 @@ mod tests {
 
         sim.tick_game_over(0.8);
         assert!((sim.player.death_fall_progress() - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn beast_mode_uses_claws_only_and_restores_previous_weapon() {
+        let mut sim = GameSimulation::default();
+        sim.start_new_run(BiomeId::Forest, CharacterId::JohnHero, WeaponId::Shotgun);
+        assert_eq!(sim.weapons().active_weapon(), WeaponId::Shotgun);
+        let initial_mag = sim.weapons().active_slot().mag_ammo;
+
+        // Place a zombie directly in front of the player within claw range.
+        sim.zombies.clear();
+        let z = ZombieEntity::new(9901, ZombieKind::Basic, Vec3::new(0.0, 0.0, 1.8), 1.0, 1.0, 1.0);
+        let start_hp = z.hp;
+        sim.zombies.push(z);
+
+        // Collect 3 clovers to trigger Beast Mode.
+        assert!(!sim.player.collect_clover());
+        assert!(!sim.player.collect_clover());
+        // Step once with rage_pressed via clover on 3rd clover:
+        sim.player.clovers = 3;
+        sim.step(0.016, Vec2::ZERO, Vec3::new(0.0, 0.0, 5.0), true, false, false, true, Some(0));
+
+        assert!(sim.player().is_raging(), "Beast Mode must activate");
+        // Weapon switch to Pistol (slot 0) must be blocked during Beast Mode.
+        assert_eq!(sim.weapons().active_weapon(), WeaponId::Shotgun);
+        // Zero bullets must be spawned and zero ammo consumed in Beast Mode.
+        assert!(sim.projectiles.is_empty(), "Beast Mode must use claws only, not guns");
+        assert_eq!(sim.weapons().active_slot().mag_ammo, initial_mag);
+        // Claw swipe must have damaged or killed the zombie in front.
+        let damaged_or_dead = sim.zombies.is_empty() || sim.zombies[0].hp < start_hp;
+        assert!(damaged_or_dead, "Beast Mode claws must hit enemies in front");
+
+        // Advance past full Beast Mode duration (10s) and verify previous weapon (Shotgun) is restored.
+        for _ in 0..110 {
+            sim.step(0.1, Vec2::ZERO, Vec3::Z, false, false, false, false, None);
+        }
+        assert!(!sim.player().is_raging(), "Beast Mode must expire after duration");
+        assert_eq!(
+            sim.weapons().active_weapon(),
+            WeaponId::Shotgun,
+            "Previous weapon must be restored when Beast Mode ends"
+        );
     }
 }

@@ -695,11 +695,25 @@ impl VfxSystem {
 
     fn update_weather(&mut self, dt: f32, biome: BiomeId, player_pos: Vec3) {
         let target_count = match biome {
-            BiomeId::SnowyWilderness => MAX_WEATHER_MOTES,
-            BiomeId::DarkForest => 110,
-            BiomeId::Graveyard => 90,
-            BiomeId::Desert | BiomeId::BossArena => 54,
-            BiomeId::Forest | BiomeId::AbandonedVillage => 48,
+            BiomeId::SnowyWilderness | BiomeId::FrostbiteSummit | BiomeId::GlacialBastion => {
+                MAX_WEATHER_MOTES
+            }
+            BiomeId::DarkForest
+            | BiomeId::PlagueMire
+            | BiomeId::FrozenCatacombs
+            | BiomeId::MidnightBriar => 110,
+            BiomeId::Graveyard | BiomeId::BloodMoonCrypt => 90,
+            BiomeId::Desert
+            | BiomeId::BossArena
+            | BiomeId::RedCanyonOutpost
+            | BiomeId::BurningHamlet
+            | BiomeId::ObsidianWastes
+            | BiomeId::HellfireSanctum => 54,
+            BiomeId::Forest
+            | BiomeId::AbandonedVillage
+            | BiomeId::AutumnTimberland
+            | BiomeId::EmeraldGlade
+            | BiomeId::FoggyLoggingCamp => 48,
         };
 
         while self.weather_motes.len() < target_count {
@@ -731,7 +745,10 @@ impl VfxSystem {
         let offset_x = rng.gen_range(-20.0..20.0);
         let offset_z = rng.gen_range(-20.0..20.0);
         let (y, vel, scale_vec, pitch, color, flash) = match biome {
-            BiomeId::SnowyWilderness => {
+            BiomeId::SnowyWilderness
+            | BiomeId::FrostbiteSummit
+            | BiomeId::FrozenCatacombs
+            | BiomeId::GlacialBastion => {
                 let s = rng.gen_range(0.06..0.11);
                 (
                     rng.gen_range(2.5..11.5),
@@ -746,7 +763,7 @@ impl VfxSystem {
                     0.35,
                 )
             }
-            BiomeId::Desert => {
+            BiomeId::Desert | BiomeId::RedCanyonOutpost => {
                 let s = rng.gen_range(0.05..0.10);
                 (
                     rng.gen_range(0.4..4.5),
@@ -761,7 +778,10 @@ impl VfxSystem {
                     0.15,
                 )
             }
-            BiomeId::BossArena => {
+            BiomeId::BossArena
+            | BiomeId::BurningHamlet
+            | BiomeId::ObsidianWastes
+            | BiomeId::HellfireSanctum => {
                 let s = rng.gen_range(0.05..0.10);
                 (
                     rng.gen_range(0.3..3.5),
@@ -776,7 +796,11 @@ impl VfxSystem {
                     1.6,
                 )
             }
-            BiomeId::DarkForest | BiomeId::Graveyard => {
+            BiomeId::DarkForest
+            | BiomeId::Graveyard
+            | BiomeId::PlagueMire
+            | BiomeId::BloodMoonCrypt
+            | BiomeId::MidnightBriar => {
                 if rng.gen_bool(0.32) {
                     // Glowing lime-green / golden bioluminescent fireflies hovering near bushes & puddles
                     let s = rng.gen_range(0.06..0.11);
@@ -813,7 +837,11 @@ impl VfxSystem {
                     )
                 }
             }
-            BiomeId::Forest | BiomeId::AbandonedVillage => {
+            BiomeId::Forest
+            | BiomeId::AbandonedVillage
+            | BiomeId::AutumnTimberland
+            | BiomeId::EmeraldGlade
+            | BiomeId::FoggyLoggingCamp => {
                 let is_firefly = rng.gen_bool(0.35);
                 let s = rng.gen_range(0.04..0.08);
                 (
@@ -933,7 +961,16 @@ impl VfxSystem {
             } else {
                 let is_dark = matches!(
                     scene.biome.id,
-                    BiomeId::Graveyard | BiomeId::DarkForest | BiomeId::BossArena
+                    BiomeId::Graveyard
+                        | BiomeId::DarkForest
+                        | BiomeId::BossArena
+                        | BiomeId::PlagueMire
+                        | BiomeId::BloodMoonCrypt
+                        | BiomeId::BurningHamlet
+                        | BiomeId::FrozenCatacombs
+                        | BiomeId::ObsidianWastes
+                        | BiomeId::MidnightBriar
+                        | BiomeId::HellfireSanctum
                 );
                 out.push(PointLightGpu::new(
                     player.position + Vec3::Y * 2.2,
@@ -946,19 +983,24 @@ impl VfxSystem {
 
         // 3. Atmospheric biome landmark lights (pentagram fire, spore glows, spectral altar, magma).
         match scene.biome.id {
-            BiomeId::DarkForest => {
+            BiomeId::DarkForest | BiomeId::PlagueMire | BiomeId::MidnightBriar => {
                 // Blender (0, +9.5) maps to wgpu (0, 0, -9.5) after glTF Y-up export
                 out.push(PointLightGpu::new(Vec3::new(0.0, 1.4, -9.5), 14.0, [1.0, 0.50, 0.12], 5.8));
                 out.push(PointLightGpu::new(Vec3::new(-6.2, 1.0, -1.8), 8.0, [0.42, 1.0, 0.24], 3.2));
                 out.push(PointLightGpu::new(Vec3::new(8.2, 1.0, -4.6), 8.0, [0.42, 1.0, 0.24], 3.2));
             }
-            BiomeId::Graveyard => {
-                out.push(PointLightGpu::new(Vec3::new(0.0, 1.3, 0.0), 11.5, [0.22, 0.98, 0.65], 4.6));
+            BiomeId::Graveyard | BiomeId::BloodMoonCrypt | BiomeId::FrozenCatacombs => {
+                let col = match scene.biome.id {
+                    BiomeId::BloodMoonCrypt => [1.0, 0.24, 0.30],
+                    BiomeId::FrozenCatacombs => [0.30, 0.78, 1.0],
+                    _ => [0.22, 0.98, 0.65],
+                };
+                out.push(PointLightGpu::new(Vec3::new(0.0, 1.3, 0.0), 11.5, col, 4.6));
             }
-            BiomeId::BossArena => {
+            BiomeId::BossArena | BiomeId::HellfireSanctum | BiomeId::BurningHamlet => {
                 out.push(PointLightGpu::new(Vec3::new(0.0, 1.5, 0.0), 16.0, [1.0, 0.34, 0.08], 5.5));
             }
-            BiomeId::Forest => {
+            BiomeId::Forest | BiomeId::AutumnTimberland | BiomeId::EmeraldGlade => {
                 out.push(PointLightGpu::new(Vec3::new(11.2, 1.8, -11.8), 11.0, [1.0, 0.84, 0.45], 2.8));
             }
             _ => {}

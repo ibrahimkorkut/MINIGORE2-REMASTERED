@@ -8,11 +8,19 @@
 
 A complete modern 3D top-down twin-stick zombie survival shooter remastered from scratch on a **custom 10-crate Rust game engine** (`wgpu 22` PBR, `Bevy ECS`, `Rapier3D`, `Kira`, `egui-wgpu`, `iroh 1.7` P2P) and a **Blender 5.2** asset pipeline.
 
-![Minigore 2 Remastered Main Menu](documentation/v21_main_menu.png)
+<!-- PERMANENT HERO BANNER GIF: DO NOT REPLACE ON FUTURE COMMITS OR RELEASES -->
+![Minigore 2: Zombies Remastered](documentation/hero_banner.gif)
 
 ---
 
 ## Key Features
+
+- **Smooth Storm Silhouettes, RTX Hero Lighting, Beast Claws, 20 Stages & Roguelike Expansion (`V2.6`)**:
+  - Upgraded the rainy night Main Menu with mist-dissolved smooth monster silhouette emergence/fading, tightened 3-point RTX hero studio lighting, and balanced color grading so John Gore pops cleanly against the dark stormy backdrop.
+  - Expanded Roguelike Level-Up progression to **22 run passives**, **4 instant tactical cards**, active-weapon preference, anti-repeat filtering, weapon rank-up capping, and `[R]` Reroll support.
+  - Switched **Werewolf / Beast Mode** to **claws-only melee combat** (hiding guns, blocking weapon switches/reloads, unleashing sweeping claw cleaves, and restoring your previous gun cleanly when Beast Mode expires).
+  - Expanded campaign/arena stages from 7 to **20 playable maps** (*Autumn Timberland*, *Plague Mire*, *Frostbite Summit*, *Blood Moon Crypt*, *Red Canyon Outpost*, *Burning Hamlet*, *Emerald Glade*, *Frozen Catacombs*, *Obsidian Wastes*, *Foggy Logging Camp*, *Midnight Briar*, *Glacial Bastion*, *Hellfire Sanctum*).
+  - Centered all 26 hero portraits with centered `LOCKED` overlays, stripped filler UI badges/copy, and redesigned the Heroes dossier HUD panel.
 
 - **Sequential Voice Turn-Taking, Chibi Rig Fix, 360° 3D Heroes Showcase & Zombie Survival UI (`V2.1`)**:
   - Upgraded `crates/engine_audio` with an exclusive sequential voice queue (`enqueue_voice` / `is_voice_playing` / `update`), suppressed overlapping gameplay/boss voices during Story Mode cutscenes, and added automatic turn-taking (`StoryCutsceneState::tick_with_voice`).
@@ -55,7 +63,7 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 - **6 Run Challenges & Boss Telegraph Rings (`V1.1`)**:
   - Dedicated **Challenges** screen tracking 6 milestone objectives (*Horde Slayer*, *Untouchable Footwork*, *Apex Engineer*, *Buckshot Virtuoso*, *Giant Killer*, *Relic Scavenger*) with persistent completion flags, gold bonuses, and live HUD completion toasts.
   - Clear pulsing ground telegraph rings on bosses (`BossState::Telegraphing`) before *Leap Shockwave* and cleave/volley attacks.
-- **Story, Campaign & Endless Modes**: Rescue Jenny across **7 voiced 3D Story Chapters**, replay unlocked stages sequentially in **Campaign**, or survive infinitely scaling **Endless** waves with bosses every 3rd wave.
+- **20 Playable Arenas & 7-Chapter Story**: Rescue Jenny across **7 voiced 3D Story Chapters**, fight through **20 distinct stages** in **Campaign**, or survive infinitely scaling **Endless** waves with bosses every 3rd wave.
 - **2–4 Player Portless P2P Online Co-op (`iroh 1.7`)**:
   - Instant peer-to-peer rooms using copy-pasteable **`MG2-...` Room Codes** — zero port forwarding or VPN setup required.
   - Host-authoritative simulation (`30 Hz` coalescing snapshots) + smooth local movement prediction + live RTT ping readout.
@@ -71,6 +79,19 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 ---
 
 ## Screenshots
+
+### V2.6 Dark RTX Menu, Beast Claws, 20 Stages, Expanded Level-Up & Redesigned Heroes UI
+| Dark Night RTX Main Menu | Smooth Storm Silhouettes |
+|---|---|
+| ![Dark RTX Main Menu V2.6](documentation/v26_main_menu_dark_rtx.png) | ![Smooth Storm Silhouettes V2.6](documentation/v26_main_menu_lightning_smooth.png) |
+
+| Redesigned Heroes UI & Centered Portraits | 20 Playable Stages |
+|---|---|
+| ![Heroes UI V2.6](documentation/v26_heroes_ui.png) | ![20 Stages V2.6](documentation/v26_stages_20.png) |
+
+| Expanded Level-Up & Reroll | Beast Mode Claws-Only Combat |
+|---|---|
+| ![Level Up V2.6](documentation/v26_levelup_expanded.png) | ![Beast Claws V2.6](documentation/v26_beast_claws.png) |
 
 ### V2.1 Zombie Survival UI, 360° 3D Heroes Showcase & Clean Cutscene Rigs
 | Modern Zombie Survival Main Menu (`110 FPS`) | 360° 3D Heroes Showcase (`98 FPS`) |

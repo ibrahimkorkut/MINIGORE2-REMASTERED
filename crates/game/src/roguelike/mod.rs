@@ -1,4 +1,4 @@
-//! Run-based roguelike XP, leveling, 10 passive upgrades, build archetypes, and 6 weapon evolutions.
+//! Run-based roguelike XP, leveling, 22 passive upgrades, tactical cards, build archetypes, and 15 weapon evolutions.
 
 use crate::types::WeaponId;
 use rand::seq::SliceRandom;
@@ -18,10 +18,24 @@ pub enum RunPassiveKind {
     MovementSpeed,
     MaxHealth,
     Armor,
+    CritDamage,
+    PiercingRounds,
+    VampiricFangs,
+    FrostbiteRounds,
+    BlastRadius,
+    ChainLightning,
+    CorpseExplosion,
+    DashCooldown,
+    CloverLuck,
+    XpAmplifier,
+    ThornsAura,
+    BerserkFury,
 }
 
 impl RunPassiveKind {
-    pub const fn all() -> [RunPassiveKind; 10] {
+    pub const COUNT: usize = 22;
+
+    pub const fn all() -> [RunPassiveKind; Self::COUNT] {
         [
             RunPassiveKind::Damage,
             RunPassiveKind::AttackSpeed,
@@ -33,6 +47,18 @@ impl RunPassiveKind {
             RunPassiveKind::MovementSpeed,
             RunPassiveKind::MaxHealth,
             RunPassiveKind::Armor,
+            RunPassiveKind::CritDamage,
+            RunPassiveKind::PiercingRounds,
+            RunPassiveKind::VampiricFangs,
+            RunPassiveKind::FrostbiteRounds,
+            RunPassiveKind::BlastRadius,
+            RunPassiveKind::ChainLightning,
+            RunPassiveKind::CorpseExplosion,
+            RunPassiveKind::DashCooldown,
+            RunPassiveKind::CloverLuck,
+            RunPassiveKind::XpAmplifier,
+            RunPassiveKind::ThornsAura,
+            RunPassiveKind::BerserkFury,
         ]
     }
 
@@ -48,6 +74,18 @@ impl RunPassiveKind {
             RunPassiveKind::MovementSpeed => 7,
             RunPassiveKind::MaxHealth => 8,
             RunPassiveKind::Armor => 9,
+            RunPassiveKind::CritDamage => 10,
+            RunPassiveKind::PiercingRounds => 11,
+            RunPassiveKind::VampiricFangs => 12,
+            RunPassiveKind::FrostbiteRounds => 13,
+            RunPassiveKind::BlastRadius => 14,
+            RunPassiveKind::ChainLightning => 15,
+            RunPassiveKind::CorpseExplosion => 16,
+            RunPassiveKind::DashCooldown => 17,
+            RunPassiveKind::CloverLuck => 18,
+            RunPassiveKind::XpAmplifier => 19,
+            RunPassiveKind::ThornsAura => 20,
+            RunPassiveKind::BerserkFury => 21,
         }
     }
 
@@ -63,6 +101,18 @@ impl RunPassiveKind {
             RunPassiveKind::MovementSpeed => "Adrenaline Stride",
             RunPassiveKind::MaxHealth => "Combat Vitality",
             RunPassiveKind::Armor => "Ballistic Plating",
+            RunPassiveKind::CritDamage => "Executioner Sight",
+            RunPassiveKind::PiercingRounds => "Tungsten Core",
+            RunPassiveKind::VampiricFangs => "Blood Leech",
+            RunPassiveKind::FrostbiteRounds => "Cryo Payload",
+            RunPassiveKind::BlastRadius => "Thermobaric Charge",
+            RunPassiveKind::ChainLightning => "Tesla Coil",
+            RunPassiveKind::CorpseExplosion => "Volatile Gore",
+            RunPassiveKind::DashCooldown => "Phantom Reflexes",
+            RunPassiveKind::CloverLuck => "Four-Leaf Fortune",
+            RunPassiveKind::XpAmplifier => "Combat Scholar",
+            RunPassiveKind::ThornsAura => "Barbed Chassis",
+            RunPassiveKind::BerserkFury => "Last Stand Fury",
         }
     }
 
@@ -78,12 +128,34 @@ impl RunPassiveKind {
             RunPassiveKind::MovementSpeed => "MOV",
             RunPassiveKind::MaxHealth => "HP",
             RunPassiveKind::Armor => "ARM",
+            RunPassiveKind::CritDamage => "CRD",
+            RunPassiveKind::PiercingRounds => "PRC",
+            RunPassiveKind::VampiricFangs => "VMP",
+            RunPassiveKind::FrostbiteRounds => "ICE",
+            RunPassiveKind::BlastRadius => "AOE",
+            RunPassiveKind::ChainLightning => "ARC",
+            RunPassiveKind::CorpseExplosion => "DET",
+            RunPassiveKind::DashCooldown => "DSH",
+            RunPassiveKind::CloverLuck => "LCK",
+            RunPassiveKind::XpAmplifier => "EXP",
+            RunPassiveKind::ThornsAura => "THN",
+            RunPassiveKind::BerserkFury => "BRK",
         }
     }
 
     pub const fn max_level(self) -> u8 {
         match self {
-            RunPassiveKind::ProjectileCount => 3,
+            RunPassiveKind::ProjectileCount | RunPassiveKind::PiercingRounds | RunPassiveKind::FrostbiteRounds => 3,
+            RunPassiveKind::CritDamage
+            | RunPassiveKind::VampiricFangs
+            | RunPassiveKind::BlastRadius
+            | RunPassiveKind::ChainLightning
+            | RunPassiveKind::CorpseExplosion
+            | RunPassiveKind::DashCooldown
+            | RunPassiveKind::CloverLuck
+            | RunPassiveKind::XpAmplifier
+            | RunPassiveKind::ThornsAura
+            | RunPassiveKind::BerserkFury => 4,
             _ => 5,
         }
     }
@@ -100,16 +172,81 @@ impl RunPassiveKind {
             RunPassiveKind::MovementSpeed => "+7% movement speed per rank. Pairs with Chainsaw evolution.",
             RunPassiveKind::MaxHealth => "+25 max HP and instant +25 heal per rank.",
             RunPassiveKind::Armor => "+20 max armor and instant +20 armor shield per rank.",
+            RunPassiveKind::CritDamage => "+30% critical hit damage multiplier per rank.",
+            RunPassiveKind::PiercingRounds => "+1 projectile pierce through enemies per rank.",
+            RunPassiveKind::VampiricFangs => "Heal +2.5 HP on every kill per rank.",
+            RunPassiveKind::FrostbiteRounds => "Attacks chill enemies (-28% speed) for 1.8s (+0.6s/rank).",
+            RunPassiveKind::BlastRadius => "+20% explosion & cleave radius and +12% blast dmg per rank.",
+            RunPassiveKind::ChainLightning => "18% chance/rank on kill to arc lightning for AoE shock damage.",
+            RunPassiveKind::CorpseExplosion => "22% chance/rank on kill to detonate enemy in a gore blast.",
+            RunPassiveKind::DashCooldown => "-15% Dash & [F] signature skill cooldown per rank.",
+            RunPassiveKind::CloverLuck => "+25% clover drop chance & +1.5s Beast Mode duration per rank.",
+            RunPassiveKind::XpAmplifier => "+22% XP gem & gold pickup value per rank.",
+            RunPassiveKind::ThornsAura => "+1.2 armor/s regen & reflects 35 dmg/rank to melee attackers.",
+            RunPassiveKind::BerserkFury => "Up to +25% damage & +15% fire rate/rank at low HP.",
         }
     }
 
     pub const fn build_archetype(self) -> &'static str {
         match self {
-            RunPassiveKind::Damage => "Heavy Hitter",
+            RunPassiveKind::Damage | RunPassiveKind::BerserkFury => "Heavy Hitter",
             RunPassiveKind::AttackSpeed | RunPassiveKind::ReloadSpeed => "Rapid Fire",
-            RunPassiveKind::ProjectileCount => "Crowd Control",
-            RunPassiveKind::CriticalChance | RunPassiveKind::ProjectileSpeed => "Critical Build",
-            RunPassiveKind::MaxHealth | RunPassiveKind::Armor | RunPassiveKind::PickupRadius | RunPassiveKind::MovementSpeed => "Survivor",
+            RunPassiveKind::ProjectileCount | RunPassiveKind::PiercingRounds => "Ballistics",
+            RunPassiveKind::CriticalChance | RunPassiveKind::ProjectileSpeed | RunPassiveKind::CritDamage => "Critical Build",
+            RunPassiveKind::FrostbiteRounds | RunPassiveKind::ChainLightning => "Elemental",
+            RunPassiveKind::BlastRadius | RunPassiveKind::CorpseExplosion => "Demolition",
+            RunPassiveKind::VampiricFangs => "Vampiric",
+            RunPassiveKind::DashCooldown => "Mobility",
+            RunPassiveKind::CloverLuck => "Beast Craft",
+            RunPassiveKind::ThornsAura => "Juggernaut",
+            RunPassiveKind::MaxHealth | RunPassiveKind::Armor | RunPassiveKind::PickupRadius | RunPassiveKind::XpAmplifier | RunPassiveKind::MovementSpeed => "Survivor",
+        }
+    }
+}
+
+/// Instant tactical support cards mixed into level-up choices for build variety.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum RunTacticalKind {
+    SummonDrone,
+    DualWieldSurge,
+    BeastElixir,
+    SupplyDrop,
+}
+
+impl RunTacticalKind {
+    pub const fn all() -> [RunTacticalKind; 4] {
+        [
+            RunTacticalKind::SummonDrone,
+            RunTacticalKind::DualWieldSurge,
+            RunTacticalKind::BeastElixir,
+            RunTacticalKind::SupplyDrop,
+        ]
+    }
+
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            RunTacticalKind::SummonDrone => "Deploy Battle Companion",
+            RunTacticalKind::DualWieldSurge => "Dual-Wield Overdrive",
+            RunTacticalKind::BeastElixir => "Clover Adrenaline",
+            RunTacticalKind::SupplyDrop => "Tactical Supply Drop",
+        }
+    }
+
+    pub const fn short_code(self) -> &'static str {
+        match self {
+            RunTacticalKind::SummonDrone => "ALLY",
+            RunTacticalKind::DualWieldSurge => "DUAL",
+            RunTacticalKind::BeastElixir => "CLVR",
+            RunTacticalKind::SupplyDrop => "DROP",
+        }
+    }
+
+    pub const fn description(self) -> &'static str {
+        match self {
+            RunTacticalKind::SummonDrone => "Summon an orbiting Guardian Demon & Battle Penguin for 35s.",
+            RunTacticalKind::DualWieldSurge => "Grants 22s Dual-Wield Overdrive and refills +60% reserve ammo.",
+            RunTacticalKind::BeastElixir => "Grants +2 Clovers immediately and heals +35% Max HP.",
+            RunTacticalKind::SupplyDrop => "Grants +150 Gold, +50% ammo on all guns, and full Armor.",
         }
     }
 }
@@ -224,6 +361,7 @@ pub enum RunUpgradeChoice {
     EvolveWeapon(WeaponId),
     UpgradeWeapon(WeaponId),
     Passive(RunPassiveKind),
+    Tactical(RunTacticalKind),
 }
 
 impl RunUpgradeChoice {
@@ -232,6 +370,7 @@ impl RunUpgradeChoice {
             RunUpgradeChoice::EvolveWeapon(_) => "★ EVOLUTION!",
             RunUpgradeChoice::UpgradeWeapon(_) => "WEAPON LV UP",
             RunUpgradeChoice::Passive(p) => p.build_archetype(),
+            RunUpgradeChoice::Tactical(_) => "TACTICAL",
         }
     }
 
@@ -242,6 +381,7 @@ impl RunUpgradeChoice {
             }
             RunUpgradeChoice::UpgradeWeapon(w) => format!("{} +1 Rank", w.display_name()),
             RunUpgradeChoice::Passive(p) => p.display_name().to_string(),
+            RunUpgradeChoice::Tactical(t) => t.display_name().to_string(),
         }
     }
 }
@@ -254,7 +394,9 @@ pub struct RunBuildState {
     pub xp_to_next: u32,
     pub pending_level_ups: u32,
     pub active_choices: Vec<RunUpgradeChoice>,
-    pub passives: [u8; 10],
+    pub last_offered: Vec<RunUpgradeChoice>,
+    pub rerolls_left: u8,
+    pub passives: [u8; RunPassiveKind::COUNT],
     pub weapon_run_levels: [u8; WeaponId::COUNT],
     pub evolved_weapons: [bool; WeaponId::COUNT],
     pub run_gold: u32,
@@ -268,7 +410,9 @@ impl Default for RunBuildState {
             xp_to_next: 60,
             pending_level_ups: 0,
             active_choices: Vec::new(),
-            passives: [0; 10],
+            last_offered: Vec::new(),
+            rerolls_left: 0,
+            passives: [0; RunPassiveKind::COUNT],
             weapon_run_levels: [1; WeaponId::COUNT],
             evolved_weapons: [false; WeaponId::COUNT],
             run_gold: 0,
@@ -357,6 +501,95 @@ impl RunBuildState {
         1.0 + f32::from(self.passive_level(RunPassiveKind::MovementSpeed)) * 0.07
     }
 
+    #[inline]
+    pub fn crit_damage_mult(&self) -> f32 {
+        1.0 + f32::from(self.passive_level(RunPassiveKind::CritDamage)) * 0.30
+    }
+
+    #[inline]
+    pub fn bonus_pierce(&self) -> u8 {
+        self.passive_level(RunPassiveKind::PiercingRounds)
+    }
+
+    #[inline]
+    pub fn lifesteal_on_kill(&self) -> f32 {
+        f32::from(self.passive_level(RunPassiveKind::VampiricFangs)) * 2.5
+    }
+
+    #[inline]
+    pub fn chill_duration(&self) -> f32 {
+        let lvl = self.passive_level(RunPassiveKind::FrostbiteRounds);
+        if lvl == 0 {
+            0.0
+        } else {
+            1.2 + f32::from(lvl) * 0.6
+        }
+    }
+
+    #[inline]
+    pub fn blast_radius_mult(&self) -> f32 {
+        1.0 + f32::from(self.passive_level(RunPassiveKind::BlastRadius)) * 0.20
+    }
+
+    #[inline]
+    pub fn blast_damage_mult(&self) -> f32 {
+        1.0 + f32::from(self.passive_level(RunPassiveKind::BlastRadius)) * 0.12
+    }
+
+    #[inline]
+    pub fn chain_lightning_chance(&self) -> f32 {
+        f32::from(self.passive_level(RunPassiveKind::ChainLightning)) * 0.18
+    }
+
+    #[inline]
+    pub fn corpse_explosion_chance(&self) -> f32 {
+        f32::from(self.passive_level(RunPassiveKind::CorpseExplosion)) * 0.22
+    }
+
+    #[inline]
+    pub fn cooldown_mult(&self) -> f32 {
+        (1.0 - f32::from(self.passive_level(RunPassiveKind::DashCooldown)) * 0.15).max(0.35)
+    }
+
+    #[inline]
+    pub fn clover_luck_mult(&self) -> f32 {
+        1.0 + f32::from(self.passive_level(RunPassiveKind::CloverLuck)) * 0.25
+    }
+
+    #[inline]
+    pub fn bonus_rage_duration(&self) -> f32 {
+        f32::from(self.passive_level(RunPassiveKind::CloverLuck)) * 1.5
+    }
+
+    #[inline]
+    pub fn xp_gold_mult(&self) -> f32 {
+        1.0 + f32::from(self.passive_level(RunPassiveKind::XpAmplifier)) * 0.22
+    }
+
+    #[inline]
+    pub fn thorns_damage(&self) -> f32 {
+        f32::from(self.passive_level(RunPassiveKind::ThornsAura)) * 35.0
+    }
+
+    #[inline]
+    pub fn armor_regen_per_sec(&self) -> f32 {
+        f32::from(self.passive_level(RunPassiveKind::ThornsAura)) * 1.2
+    }
+
+    #[inline]
+    pub fn berserk_damage_mult(&self, hp_frac: f32) -> f32 {
+        let lvl = f32::from(self.passive_level(RunPassiveKind::BerserkFury));
+        let missing = (1.0 - hp_frac.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+        1.0 + lvl * 0.25 * missing
+    }
+
+    #[inline]
+    pub fn berserk_rate_mult(&self, hp_frac: f32) -> f32 {
+        let lvl = f32::from(self.passive_level(RunPassiveKind::BerserkFury));
+        let missing = (1.0 - hp_frac.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+        1.0 + lvl * 0.15 * missing
+    }
+
     /// Adds XP and returns the number of new level-ups triggered.
     pub fn add_xp(&mut self, amount: u32) -> u32 {
         if amount == 0 {
@@ -370,6 +603,9 @@ impl RunBuildState {
             self.pending_level_ups += 1;
             gained += 1;
             self.xp_to_next = (60 + self.level * 28).min(600);
+        }
+        if gained > 0 {
+            self.rerolls_left = 1;
         }
         gained
     }
@@ -385,6 +621,19 @@ impl RunBuildState {
 
     /// Rolls up to 3 distinct upgrade choices, prioritizing eligible weapon evolutions.
     pub fn roll_choices(&mut self, unlocked_weapons: &[WeaponId], rng: &mut impl Rng) {
+        self.roll_choices_for_active(unlocked_weapons, WeaponId::Pistol, rng);
+    }
+
+    /// Rolls up to 3 diverse, non-repetitive upgrade choices with active-weapon awareness.
+    /// - Caps weapon rank-ups to at most 1 card per level-up (preferring `active_weapon`).
+    /// - Excludes cards offered on the previous level-up whenever enough fresh candidates exist.
+    /// - Mixes distinct passive archetypes + occasional tactical support cards.
+    pub fn roll_choices_for_active(
+        &mut self,
+        unlocked_weapons: &[WeaponId],
+        active_weapon: WeaponId,
+        rng: &mut impl Rng,
+    ) {
         self.active_choices.clear();
 
         let mut evolutions: Vec<RunUpgradeChoice> = WeaponId::all()
@@ -397,40 +646,139 @@ impl RunBuildState {
             .collect();
         evolutions.shuffle(rng);
 
-        let mut pool: Vec<RunUpgradeChoice> = Vec::with_capacity(16);
-        for w in WeaponId::all() {
-            let owned = w == WeaponId::Pistol
-                || w == WeaponId::Shotgun
-                || unlocked_weapons.contains(&w);
-            if owned && !self.is_evolved(w) && self.weapon_run_level(w) < 5 {
-                pool.push(RunUpgradeChoice::UpgradeWeapon(w));
-            }
+        let mut weapon_upgrades: Vec<RunUpgradeChoice> = WeaponId::all()
+            .into_iter()
+            .filter(|&w| {
+                let owned = w == WeaponId::Pistol
+                    || w == WeaponId::Shotgun
+                    || unlocked_weapons.contains(&w);
+                owned && !self.is_evolved(w) && self.weapon_run_level(w) < 5
+            })
+            .map(RunUpgradeChoice::UpgradeWeapon)
+            .collect();
+        weapon_upgrades.shuffle(rng);
+        // Prefer active weapon ~60% of the time if upgradable and not just offered.
+        let active_choice = RunUpgradeChoice::UpgradeWeapon(active_weapon);
+        if weapon_upgrades.contains(&active_choice)
+            && !self.last_offered.contains(&active_choice)
+            && rng.gen_bool(0.60)
+        {
+            weapon_upgrades.retain(|&c| c != active_choice);
+            weapon_upgrades.insert(0, active_choice);
         }
-        for p in RunPassiveKind::all() {
-            if self.passive_level(p) < p.max_level() {
-                pool.push(RunUpgradeChoice::Passive(p));
-            }
-        }
-        pool.shuffle(rng);
 
+        let mut passives_pool: Vec<RunUpgradeChoice> = RunPassiveKind::all()
+            .into_iter()
+            .filter(|&p| self.passive_level(p) < p.max_level())
+            .map(RunUpgradeChoice::Passive)
+            .collect();
+        passives_pool.shuffle(rng);
+
+        let mut tacticals_pool: Vec<RunUpgradeChoice> = RunTacticalKind::all()
+            .into_iter()
+            .map(RunUpgradeChoice::Tactical)
+            .collect();
+        tacticals_pool.shuffle(rng);
+
+        let is_fresh = |c: &RunUpgradeChoice, prev: &[RunUpgradeChoice]| !prev.contains(c);
+
+        // 1. Prioritize eligible weapon evolutions (up to 2).
         for ev in evolutions {
-            if self.active_choices.len() < 3 {
+            if self.active_choices.len() < 2 {
                 self.active_choices.push(ev);
             }
         }
-        for item in pool {
+
+        // 2. Offer at most ONE weapon rank-up so cards aren't flooded with gun rank-ups.
+        if self.active_choices.len() < 3 {
+            let fresh_wpn = weapon_upgrades
+                .iter()
+                .find(|c| is_fresh(c, &self.last_offered) && !self.active_choices.contains(c))
+                .copied();
+            let chosen_wpn = fresh_wpn.or_else(|| {
+                weapon_upgrades
+                    .iter()
+                    .find(|c| !self.active_choices.contains(c))
+                    .copied()
+            });
+            if let Some(wpn) = chosen_wpn {
+                // ~75% chance to include 1 weapon rank-up when available, leaving room for pure passive/tactical rolls.
+                if rng.gen_bool(0.75) {
+                    self.active_choices.push(wpn);
+                }
+            }
+        }
+
+        // 3. Optional Tactical card (~30% chance if not offered last time).
+        if self.active_choices.len() < 3 && rng.gen_bool(0.32) {
+            if let Some(&tac) = tacticals_pool
+                .iter()
+                .find(|c| is_fresh(c, &self.last_offered) && !self.active_choices.contains(c))
+            {
+                self.active_choices.push(tac);
+            }
+        }
+
+        // 4. Fill remaining slots with fresh passives from distinct archetypes first.
+        let mut seen_archetypes: Vec<&'static str> = Vec::new();
+        for &c in &passives_pool {
             if self.active_choices.len() >= 3 {
                 break;
             }
-            if !self.active_choices.contains(&item) {
-                self.active_choices.push(item);
+            if !is_fresh(&c, &self.last_offered) || self.active_choices.contains(&c) {
+                continue;
+            }
+            let arch = c.category_tag();
+            if !seen_archetypes.contains(&arch) {
+                seen_archetypes.push(arch);
+                self.active_choices.push(c);
             }
         }
-        // Fallback if everything maxed: grant Damage / AttackSpeed bonus rank capless
+        // Any remaining fresh passives regardless of archetype
+        for &c in &passives_pool {
+            if self.active_choices.len() >= 3 {
+                break;
+            }
+            if is_fresh(&c, &self.last_offered) && !self.active_choices.contains(&c) {
+                self.active_choices.push(c);
+            }
+        }
+        // Fallback if almost everything is maxed: allow previously offered items, tacticals, or remaining weapons
+        for c in passives_pool
+            .into_iter()
+            .chain(tacticals_pool)
+            .chain(weapon_upgrades)
+        {
+            if self.active_choices.len() >= 3 {
+                break;
+            }
+            if !self.active_choices.contains(&c) {
+                self.active_choices.push(c);
+            }
+        }
+
         if self.active_choices.is_empty() {
             self.active_choices
-                .push(RunUpgradeChoice::Passive(RunPassiveKind::Damage));
+                .push(RunUpgradeChoice::Tactical(RunTacticalKind::SupplyDrop));
         }
+
+        self.last_offered = self.active_choices.clone();
+    }
+
+    /// Consumes 1 reroll (if available) and rolls 3 new cards excluding the current ones.
+    pub fn reroll_choices(
+        &mut self,
+        unlocked_weapons: &[WeaponId],
+        active_weapon: WeaponId,
+        rng: &mut impl Rng,
+    ) -> bool {
+        if self.rerolls_left == 0 || self.active_choices.is_empty() {
+            return false;
+        }
+        self.rerolls_left -= 1;
+        self.last_offered = self.active_choices.clone();
+        self.roll_choices_for_active(unlocked_weapons, active_weapon, rng);
+        true
     }
 
     /// Applies one of the currently offered cards (`0..active_choices.len()`).
@@ -449,6 +797,7 @@ impl RunBuildState {
                 let idx = p.index();
                 self.passives[idx] = self.passives[idx].saturating_add(1);
             }
+            RunUpgradeChoice::Tactical(_) => {}
         }
         self.pending_level_ups = self.pending_level_ups.saturating_sub(1);
         self.active_choices.clear();
@@ -501,5 +850,36 @@ mod tests {
         assert_eq!(applied, RunUpgradeChoice::EvolveWeapon(WeaponId::Shotgun));
         assert!(build.is_evolved(WeaponId::Shotgun));
         assert_eq!(build.weapon_display_name(WeaponId::Shotgun), "Hellfire Flak Cannon");
+    }
+
+    #[test]
+    fn expanded_passives_anti_repeat_and_reroll_work() {
+        assert_eq!(RunPassiveKind::all().len(), RunPassiveKind::COUNT);
+        let mut rng = StdRng::seed_from_u64(42);
+        let mut build = RunBuildState::new_for_run();
+        build.add_xp(100);
+        assert_eq!(build.rerolls_left, 1);
+
+        let unlocked = [WeaponId::Pistol, WeaponId::Shotgun, WeaponId::AssaultRifle];
+        build.roll_choices_for_active(&unlocked, WeaponId::Pistol, &mut rng);
+        assert_eq!(build.active_choices.len(), 3);
+        let weapon_cards = build
+            .active_choices
+            .iter()
+            .filter(|c| matches!(c, RunUpgradeChoice::UpgradeWeapon(_)))
+            .count();
+        assert!(weapon_cards <= 1, "at most 1 weapon rank-up card should appear per level");
+
+        let first_roll = build.active_choices.clone();
+        assert!(build.reroll_choices(&unlocked, WeaponId::Pistol, &mut rng));
+        assert_eq!(build.rerolls_left, 0);
+        assert!(!build.reroll_choices(&unlocked, WeaponId::Pistol, &mut rng));
+        for c in &build.active_choices {
+            assert!(
+                !first_roll.contains(c),
+                "reroll must avoid repeating cards from previous roll: {:?}",
+                c
+            );
+        }
     }
 }

@@ -63,6 +63,19 @@ pub fn spawn_zombie_loot(
     rng: &mut impl Rng,
     out_loots: &mut Vec<LootEntity>,
 ) {
+    spawn_zombie_loot_with_luck(next_id, pos, gold_value, is_elite_or_giant, 1.0, rng, out_loots);
+}
+
+/// Spawns randomized loot drops on zombie death with Clover Luck multiplier.
+pub fn spawn_zombie_loot_with_luck(
+    next_id: &mut u32,
+    pos: Vec3,
+    gold_value: u32,
+    is_elite_or_giant: bool,
+    clover_luck_mult: f32,
+    rng: &mut impl Rng,
+    out_loots: &mut Vec<LootEntity>,
+) {
     let xp_id = *next_id;
     *next_id += 1;
     let xp_val = if is_elite_or_giant { 28 } else { 12 };
@@ -78,6 +91,7 @@ pub fn spawn_zombie_loot(
     out_loots.push(LootEntity::new(coin_id, LootKind::Coin, pos, gold_value));
 
     let roll: f32 = rng.gen();
+    let clover_cap = (0.16 + 0.06 * clover_luck_mult.max(1.0)).min(0.32);
     if is_elite_or_giant {
         let extra_id = *next_id;
         *next_id += 1;
@@ -106,7 +120,7 @@ pub fn spawn_zombie_loot(
         let id = *next_id;
         *next_id += 1;
         out_loots.push(LootEntity::new(id, LootKind::AmmoCrate, pos - Vec3::X * 0.4, 1));
-    } else if roll < 0.22 {
+    } else if roll < clover_cap {
         let id = *next_id;
         *next_id += 1;
         out_loots.push(LootEntity::new(id, LootKind::Clover, pos + Vec3::Z * 0.4, 1));

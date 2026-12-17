@@ -79,19 +79,21 @@ enum MusicTrack {
 struct MenuStormState {
     next_strike_in: f32,
     flash: f32,
+    silhouette_vis: f32,
     strike_elapsed: Option<f32>,
     strike_count: u32,
     forced_flash: Option<f32>,
 }
 
 impl MenuStormState {
-    const STRIKE_DURATION: f32 = 0.78;
-    const INTERVALS: [f32; 5] = [2.2, 4.3, 3.1, 5.0, 3.7];
+    const STRIKE_DURATION: f32 = 1.35;
+    const INTERVALS: [f32; 5] = [2.4, 4.4, 3.3, 5.2, 3.9];
 
     fn new() -> Self {
         Self {
             next_strike_in: 2.2,
             flash: 0.0,
+            silhouette_vis: 0.0,
             strike_elapsed: None,
             strike_count: 0,
             forced_flash: None,
@@ -104,8 +106,14 @@ impl MenuStormState {
     }
 
     #[inline]
+    fn silhouette_visibility(&self) -> f32 {
+        self.forced_flash.unwrap_or(self.silhouette_vis).clamp(0.0, 1.0)
+    }
+
+    #[cfg(test)]
+    #[inline]
     fn shows_silhouettes(&self) -> bool {
-        self.intensity() > 0.04
+        self.silhouette_visibility() > 0.01
     }
 
     /// Advances the storm lightning clock; returns `true` on the frame a new strike begins.
@@ -119,15 +127,19 @@ impl MenuStormState {
                 self.flash = 0.0;
             } else {
                 let x = *t;
-                // Double-flicker lightning envelope: sharp crack -> brief dip -> re-strike -> decay.
-                self.flash = if x < 0.05 {
-                    (x / 0.05).clamp(0.0, 1.0)
-                } else if x < 0.14 {
-                    1.0 - ((x - 0.05) / 0.09) * 0.76
-                } else if x < 0.21 {
-                    0.24 + ((x - 0.14) / 0.07) * 0.70
+                // Smooth double-flicker lightning envelope: eased rise -> dip -> re-strike -> long tail.
+                self.flash = if x < 0.09 {
+                    let u = (x / 0.09).clamp(0.0, 1.0);
+                    u * u * (3.0 - 2.0 * u)
+                } else if x < 0.19 {
+                    let u = ((x - 0.09) / 0.10).clamp(0.0, 1.0);
+                    1.0 - (u * u * (3.0 - 2.0 * u)) * 0.72
+                } else if x < 0.28 {
+                    let u = ((x - 0.19) / 0.09).clamp(0.0, 1.0);
+                    0.28 + (u * u * (3.0 - 2.0 * u)) * 0.66
                 } else {
-                    0.94 * (1.0 - ((x - 0.21) / (Self::STRIKE_DURATION - 0.21))).powi(2)
+                    let u = ((x - 0.28) / (Self::STRIKE_DURATION - 0.28)).clamp(0.0, 1.0);
+                    0.94 * (1.0 - u).powi(2)
                 };
             }
         } else {
@@ -135,12 +147,19 @@ impl MenuStormState {
             self.next_strike_in -= dt;
             if self.next_strike_in <= 0.0 {
                 self.strike_elapsed = Some(0.0);
-                self.flash = 0.85;
+                self.flash = 0.0;
                 self.strike_count = self.strike_count.wrapping_add(1);
                 let idx = (self.strike_count as usize) % Self::INTERVALS.len();
                 self.next_strike_in = Self::INTERVALS[idx];
                 started = true;
             }
+        }
+
+        let target_vis = self.flash.powf(0.60);
+        let rate = if target_vis >= self.silhouette_vis { 7.5 } else { 1.35 };
+        self.silhouette_vis += (target_vis - self.silhouette_vis) * (1.0 - (-dt * rate).exp());
+        if self.silhouette_vis < 0.004 && self.flash <= 0.004 {
+            self.silhouette_vis = 0.0;
         }
         started
     }
@@ -468,12 +487,26 @@ impl MinigoreApp {
             | GameScreen::Paused
             | GameScreen::LevelUp
             | GameScreen::Cutscene => match self.sim.active_scene().biome.id {
-                BiomeId::SnowyWilderness => MusicTrack::FrozenPlains,
-                BiomeId::Graveyard | BiomeId::BossArena => MusicTrack::Graveyard,
-                BiomeId::DarkForest => MusicTrack::NightForest,
-                BiomeId::Forest | BiomeId::Desert | BiomeId::AbandonedVillage => {
-                    MusicTrack::SunnyLake
+                BiomeId::SnowyWilderness
+                | BiomeId::FrostbiteSummit
+                | BiomeId::FrozenCatacombs
+                | BiomeId::GlacialBastion => MusicTrack::FrozenPlains,
+                BiomeId::Graveyard
+                | BiomeId::BossArena
+                | BiomeId::BloodMoonCrypt
+                | BiomeId::ObsidianWastes
+                | BiomeId::HellfireSanctum => MusicTrack::Graveyard,
+                BiomeId::DarkForest | BiomeId::PlagueMire | BiomeId::MidnightBriar => {
+                    MusicTrack::NightForest
                 }
+                BiomeId::Forest
+                | BiomeId::Desert
+                | BiomeId::AbandonedVillage
+                | BiomeId::AutumnTimberland
+                | BiomeId::RedCanyonOutpost
+                | BiomeId::BurningHamlet
+                | BiomeId::EmeraldGlade
+                | BiomeId::FoggyLoggingCamp => MusicTrack::SunnyLake,
             },
             _ => MusicTrack::Menu,
         };
@@ -892,6 +925,11 @@ impl MinigoreApp {
             }
             UiCommand::PickLevelUp(idx) => {
                 if self.sim.choose_level_up(idx) {
+                    self.audio.play_sfx("ui_click", 0.75);
+                }
+            }
+            UiCommand::RerollLevelUp => {
+                if self.sim.reroll_level_up() {
                     self.audio.play_sfx("ui_click", 0.75);
                 }
             }
@@ -1397,6 +1435,8 @@ impl GameApp for MinigoreApp {
                 if self.sim.choose_level_up(idx) {
                     self.audio.play_sfx("ui_click", 0.75);
                 }
+            } else if ctx.input.is_key_just_pressed(KeyCode::KeyR) && self.sim.reroll_level_up() {
+                self.audio.play_sfx("ui_click", 0.75);
             }
         }
 
@@ -1584,16 +1624,16 @@ impl GameApp for MinigoreApp {
             let flash = self.menu_storm.intensity();
             let moon_dir = Vec3::new(0.28, -0.78, -0.46).normalize();
             let bolt_dir = Vec3::new(0.18, -0.52, 0.84).normalize();
-            biome_cfg.sky_color = lerp3([0.045, 0.082, 0.175], [0.68, 0.82, 1.0], flash);
-            biome_cfg.fog_color = lerp3([0.035, 0.065, 0.145], [0.46, 0.62, 0.90], flash);
-            biome_cfg.fog_density = 0.016 + (0.019 - 0.016) * flash;
+            biome_cfg.sky_color = lerp3([0.014, 0.024, 0.052], [0.42, 0.56, 0.78], flash);
+            biome_cfg.fog_color = lerp3([0.012, 0.020, 0.044], [0.28, 0.40, 0.62], flash);
+            biome_cfg.fog_density = 0.024 + (0.014 - 0.024) * flash;
             biome_cfg.sun_direction = moon_dir.lerp(bolt_dir, flash).normalize();
-            biome_cfg.sun_color = lerp3([0.52, 0.68, 0.96], [0.85, 0.93, 1.0], flash);
-            biome_cfg.sun_intensity = 0.68 + 2.05 * flash;
-            biome_cfg.ambient_color = lerp3([0.068, 0.098, 0.175], [0.22, 0.28, 0.40], flash);
-            biome_cfg.color_grading.tint = [0.90, 0.96, 1.10];
-            biome_cfg.color_grading.contrast = 1.16;
-            biome_cfg.color_grading.saturation = 0.88 + 0.16 * flash;
+            biome_cfg.sun_color = lerp3([0.36, 0.50, 0.78], [0.78, 0.88, 1.0], flash);
+            biome_cfg.sun_intensity = 0.28 + 1.35 * flash;
+            biome_cfg.ambient_color = lerp3([0.024, 0.036, 0.066], [0.12, 0.16, 0.26], flash);
+            biome_cfg.color_grading.tint = [0.97, 0.99, 1.03];
+            biome_cfg.color_grading.contrast = 1.02;
+            biome_cfg.color_grading.saturation = 0.96 + 0.08 * flash;
         }
         let mut static_instances: Vec<(&'static str, InstanceRaw)> = Vec::with_capacity(512);
         let mut skinned_entries: Vec<(&'static str, InstanceRaw, [[f32; 16]; MAX_JOINTS])> =
@@ -1884,6 +1924,8 @@ impl GameApp for MinigoreApp {
                 [1.35, 0.35, 0.25, 1.0]
             } else if is_beast {
                 [1.22, 0.88, 0.82, 1.0]
+            } else if in_menu_showcase {
+                [1.04, 1.03, 1.01, 1.0]
             } else {
                 [1.0, 1.0, 1.0, 1.0]
             };
@@ -1944,7 +1986,9 @@ impl GameApp for MinigoreApp {
             } else {
                 self.sim.weapons().active_weapon()
             };
-            if (in_menu_showcase && !(in_hero_turntable && is_beast)) || (!in_menu_showcase && player.is_standing()) {
+            if (in_menu_showcase && !(in_hero_turntable && is_beast))
+                || (!in_menu_showcase && player.is_standing() && !is_beast)
+            {
                 let (fwd_off, right_off, w_scale) = if weapon_id == WeaponId::Chainsaw {
                     (0.54 * p_scale, 0.24 * p_scale, p_scale * 1.18)
                 } else {
@@ -2071,7 +2115,7 @@ impl GameApp for MinigoreApp {
                             MESH_VFX_GLOW,
                             InstanceRaw::new(beacon_mat, [1.0, 0.25, 0.12, 0.92], 0.9),
                         ));
-                    } else if pp.is_standing() {
+                    } else if pp.is_standing() && !c_beast {
                         let pfwd = pp.aim_direction();
                         let pright = Vec3::new(pfwd.z, 0.0, -pfwd.x);
                         let wid = peer.weapons.active_weapon();
@@ -2211,8 +2255,9 @@ impl GameApp for MinigoreApp {
             }
         }
 
-        // 10. Main Menu Storm: lurking monster silhouettes in the dark treeline behind the hero (lightning-gated)
-        if self.sim.screen == GameScreen::MainMenu && self.menu_storm.shows_silhouettes() {
+        // 10. Main Menu Storm: lurking monster silhouettes emerging smoothly from night mist
+        let sil_vis = self.menu_storm.silhouette_visibility();
+        if self.sim.screen == GameScreen::MainMenu && sil_vis > 0.01 {
             let lurkers: [(&'static str, Vec3, f32, f32); 7] = [
                 (BossKind::FrankensteinMonstrosity.mesh_id(), Vec3::new(-2.4, 0.0, -9.4), 0.25, 1.02),
                 (BossKind::LumberjackTitan.mesh_id(), Vec3::new(3.6, 0.0, -10.2), -0.28, 1.02),
@@ -2223,12 +2268,14 @@ impl GameApp for MinigoreApp {
                 (ZombieKind::BunnyBeast.mesh_id(), Vec3::new(1.1, 0.0, -11.2), -0.10, 1.08),
             ];
             let t = ctx.time.elapsed as f32;
+            let flash = self.menu_storm.intensity();
+            let z_shift = (1.0 - sil_vis) * 2.2;
             for (idx, (mesh_id, pos, yaw, scale)) in lurkers.into_iter().enumerate() {
                 let sway_yaw = yaw + (t * 0.7 + idx as f32).sin() * 0.08;
-                let mat = Mat4::from_translation(pos)
+                let mat = Mat4::from_translation(pos + Vec3::new(0.0, 0.0, -z_shift))
                     * Mat4::from_rotation_y(sway_yaw)
                     * Mat4::from_scale(Vec3::splat(scale));
-                let inst = InstanceRaw::new(mat, [0.035, 0.042, 0.062, 1.0], 0.0);
+                let inst = InstanceRaw::new(mat, [0.032, 0.042, 0.068, sil_vis], 0.10 * flash * sil_vis);
                 let pal = self.evaluate_skin_palette(mesh_id, &self.menu_monster_anim);
                 skinned_entries.push((mesh_id, inst, pal));
             }
@@ -2242,29 +2289,34 @@ impl GameApp for MinigoreApp {
 
         let mut point_lights = if self.sim.screen == GameScreen::MainMenu {
             let flash = self.menu_storm.intensity();
-            let mut lights = Vec::with_capacity(3);
-            // Warm campfire/lantern foreground key so hero, weapon, and wet grass stay crisp in night rain.
+            let mut lights = Vec::with_capacity(4);
+            // Tightly scoped 3-point RTX hero studio rig so hero face/body pop without washing out dark field.
             lights.push(engine_renderer::PointLightGpu::new(
-                Vec3::new(1.3, 1.8, 2.3),
-                6.8,
-                [1.0, 0.68, 0.34],
-                2.7 + 0.6 * flash,
+                Vec3::new(0.85, 1.55, 1.65),
+                4.0,
+                [1.0, 0.95, 0.90],
+                3.8 + 0.3 * flash,
             ));
-            // Cool moonlit side fill across diorama props and hero rim.
             lights.push(engine_renderer::PointLightGpu::new(
-                Vec3::new(-2.2, 2.6, 1.8),
-                8.5,
-                [0.48, 0.72, 1.0],
-                1.65,
+                Vec3::new(-1.05, 1.30, 1.55),
+                3.6,
+                [0.86, 0.93, 1.0],
+                2.1,
             ));
-            if self.menu_storm.shows_silhouettes() {
+            lights.push(engine_renderer::PointLightGpu::new(
+                Vec3::new(-0.35, 2.10, -1.25),
+                3.8,
+                [0.68, 0.86, 1.0],
+                3.4 + 1.6 * flash,
+            ));
+            if flash > 0.01 {
                 let bolt_xs = [-2.0_f32, 2.2, 0.4, 3.6];
                 let bolt_x = bolt_xs[(self.menu_storm.strike_count as usize) % bolt_xs.len()];
                 lights.push(engine_renderer::PointLightGpu::new(
                     Vec3::new(bolt_x, 6.0, -14.0),
-                    36.0,
-                    [0.72, 0.86, 1.0],
-                    22.0 * flash,
+                    32.0,
+                    [0.68, 0.84, 1.0],
+                    18.0 * flash,
                 ));
             }
             lights
@@ -2620,10 +2672,15 @@ mod tests {
         let mut saw_trigger = false;
         let mut saw_silhouettes = false;
         let mut peak = 0.0_f32;
+        let mut prev_vis = 0.0_f32;
+        let mut max_vis_jump = 0.0_f32;
         for _ in 0..50 {
             if storm.update(0.05) {
                 saw_trigger = true;
             }
+            let vis = storm.silhouette_visibility();
+            max_vis_jump = max_vis_jump.max((vis - prev_vis).abs());
+            prev_vis = vis;
             if storm.shows_silhouettes() {
                 saw_silhouettes = true;
             }
@@ -2632,8 +2689,10 @@ mod tests {
         assert!(saw_trigger, "storm must trigger initial lightning strike within 2.5s");
         assert!(saw_silhouettes, "lightning strike must reveal monster silhouettes");
         assert!(peak > 0.80, "lightning strike must reach bright peak, got {peak}");
+        assert!(max_vis_jump < 0.40, "silhouette emergence must be smooth, max jump was {max_vis_jump}");
 
-        for _ in 0..25 {
+        // Silhouettes linger smoothly past the initial flash decay before fading to 0.
+        for _ in 0..35 {
             let _ = storm.update(0.05);
         }
         assert!(
@@ -2641,9 +2700,13 @@ mod tests {
             "lightning flash must decay cleanly back to dark night, got {}",
             storm.intensity()
         );
+        for _ in 0..45 {
+            let _ = storm.update(0.05);
+        }
         assert!(
             !storm.shows_silhouettes(),
-            "monster silhouettes must vanish once lightning fades"
+            "monster silhouettes must fade smoothly to zero after lightning, got {}",
+            storm.silhouette_visibility()
         );
     }
 }

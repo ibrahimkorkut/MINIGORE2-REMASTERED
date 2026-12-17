@@ -51,6 +51,8 @@ pub struct PlayerState {
     pub ability_cooldown: f32,
     pub ability_active_timer: f32,
     pub dual_wield_timer: f32,
+    pub beast_claw_cooldown: f32,
+    pub beast_claw_combo_side: u8,
     pub downed: bool,
     pub downed_timer: f32,
     pub revive_progress: f32,
@@ -90,6 +92,8 @@ impl PlayerState {
             ability_cooldown: 0.0,
             ability_active_timer: 0.0,
             dual_wield_timer: 0.0,
+            beast_claw_cooldown: 0.0,
+            beast_claw_combo_side: 0,
             downed: false,
             downed_timer: 0.0,
             revive_progress: 0.0,
@@ -253,10 +257,18 @@ impl PlayerState {
     fn activate_rage(&mut self) -> bool {
         self.clovers = 0;
         self.rage_active_timer = RAGE_DURATION_SECS;
+        self.beast_claw_cooldown = 0.0;
+        self.beast_claw_combo_side = 0;
         self.invuln_timer = self.invuln_timer.max(0.75);
         self.anim_clip = "Special";
         self.anim_time = 0.0;
         true
+    }
+
+    pub fn extend_rage_duration(&mut self, extra_secs: f32) {
+        if self.is_raging() && extra_secs > 0.0 {
+            self.rage_active_timer += extra_secs;
+        }
     }
 
     /// Applies incoming damage (armor absorbs first). Returns actual HP lost.
@@ -406,6 +418,7 @@ impl PlayerState {
         self.ability_cooldown = (self.ability_cooldown - dt).max(0.0);
         self.ability_active_timer = (self.ability_active_timer - dt).max(0.0);
         self.dual_wield_timer = (self.dual_wield_timer - dt).max(0.0);
+        self.beast_claw_cooldown = (self.beast_claw_cooldown - dt).max(0.0);
 
         let armor_regen = self.character.armor_regen_per_sec();
         if armor_regen > 0.0 && self.max_armor > 0.0 && self.armor < self.max_armor {

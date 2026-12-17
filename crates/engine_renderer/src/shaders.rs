@@ -133,6 +133,7 @@ struct VertexOutput {
     @location(2) uv: vec2<f32>,
     @location(3) tint: vec4<f32>,
     @location(4) hit_flash: f32,
+    @location(5) is_skinned: f32,
 };
 
 struct PbrOutput {
@@ -177,6 +178,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     out.uv = input.uv;
     out.tint = input.tint;
     out.hit_flash = input.hit_flash;
+    out.is_skinned = select(0.0, 1.0, skin.is_skinned != 0u);
     return out;
 }
 
@@ -217,6 +219,7 @@ fn vs_planar_refl(input: VertexInput) -> VertexOutput {
     out.uv = input.uv;
     out.tint = input.tint;
     out.hit_flash = input.hit_flash;
+    out.is_skinned = select(0.0, 1.0, skin.is_skinned != 0u);
     return out;
 }
 
@@ -377,7 +380,17 @@ fn shade_surface(in: VertexOutput, allow_planar_refl: bool) -> PbrOutput {
     let orm_sample = textureSample(orm_tex, material_sampler, in.uv).rgb;
 
     let base = tex_sample * material.base_color * in.tint;
-    if (base.a < 0.14) {
+    let is_skinned = in.is_skinned > 0.5;
+    let fade = clamp(in.tint.a, 0.0, 1.0);
+    if (!is_skinned && base.a < 0.14) {
+        discard;
+    }
+    if (is_skinned && fade < 0.35) {
+        if (interleaved_gradient_noise(in.clip_pos.xy) * 0.35 > fade) {
+            discard;
+        }
+    }
+    if (is_skinned && fade >= 0.35 && base.a < 0.14) {
         discard;
     }
 
@@ -495,10 +508,14 @@ fn shade_surface(in: VertexOutput, allow_planar_refl: bool) -> PbrOutput {
     // Exponential-squared atmospheric distance fog
     let fog_param = cam_dist * global.camera_pos_fog_density.w;
     let fog_factor = clamp(1.0 - exp(-(fog_param * fog_param)), 0.0, 0.92);
-    let fogged = mix(color, global.fog_color_far_cascade.rgb, fog_factor);
+    var fogged = mix(color, global.fog_color_far_cascade.rgb, fog_factor);
+    if (is_skinned && fade < 0.995) {
+        let mist_fade = smoothstep(0.0, 1.0, fade);
+        fogged = mix(global.fog_color_far_cascade.rgb, fogged, mist_fade);
+    }
 
     var out: PbrOutput;
-    out.color = vec4<f32>(fogged, base.a);
+    out.color = vec4<f32>(fogged, select(base.a, 1.0, is_skinned && fade < 0.995));
     out.normal_rough = vec4<f32>(n * 0.5 + 0.5, roughness);
     return out;
 }
@@ -612,7 +629,7 @@ fn fs_rtx_fx(in: VsOut) -> @location(0) vec4<f32> {
                 }
             }
         }
-        let ao_factor = clamp(1.0 - (occ / 10.0) * 1.30, 0.50, 1.0);
+        let ao_factor = clamp(1.0 - (occ / 10.0) * 0.95, 0.64, 1.0);
         color *= ao_factor;
     }
 

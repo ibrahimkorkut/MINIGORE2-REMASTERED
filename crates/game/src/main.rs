@@ -134,16 +134,9 @@ fn main() -> anyhow::Result<()> {
                         }
                         "--biome" => {
                             if let Some(b) = args.get(i + 1) {
-                                smoke_biome = Some(match b.as_str() {
-                                    "forest" => BiomeId::Forest,
-                                    "graveyard" => BiomeId::Graveyard,
-                                    "snow" => BiomeId::SnowyWilderness,
-                                    "desert" => BiomeId::Desert,
-                                    "village" => BiomeId::AbandonedVillage,
-                                    "dark_forest" => BiomeId::DarkForest,
-                                    "boss" => BiomeId::BossArena,
-                                    other => bail!("Unknown --biome value: {other}"),
-                                });
+                                let parsed = BiomeId::from_id_str(b.as_str())
+                                    .ok_or_else(|| anyhow::anyhow!("Unknown --biome value: {b}"))?;
+                                smoke_biome = Some(parsed);
                             }
                             i += 2;
                         }

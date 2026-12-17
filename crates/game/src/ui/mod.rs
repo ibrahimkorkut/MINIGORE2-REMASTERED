@@ -4,7 +4,7 @@
 
 use crate::challenges::ChallengeId;
 use crate::progression::UpgradeKind;
-use crate::roguelike::{evolution_spec, RunPassiveKind, RunUpgradeChoice};
+use crate::roguelike::{evolution_spec, RunPassiveKind, RunTacticalKind, RunUpgradeChoice};
 use crate::simulation::{biome_from_idx, character_from_idx, weapon_from_idx, GameSimulation};
 use crate::story::STORY_CHAPTERS;
 use crate::types::{CharacterId, GameMode, GameScreen, LootKind, WeaponId};
@@ -27,13 +27,8 @@ struct UiThumbnails {
     passive_move_speed: egui::TextureHandle,
     passive_armor: egui::TextureHandle,
     passive_magnet: egui::TextureHandle,
-    stage_forest: egui::TextureHandle,
-    stage_graveyard: egui::TextureHandle,
-    stage_snow: egui::TextureHandle,
-    stage_desert: egui::TextureHandle,
-    stage_village: egui::TextureHandle,
-    stage_dark_forest: egui::TextureHandle,
-    stage_boss_arena: egui::TextureHandle,
+    stages: std::collections::HashMap<BiomeId, egui::TextureHandle>,
+    stage_fallback: egui::TextureHandle,
 }
 
 fn load_thumb(ctx: &egui::Context, name: &str, bytes: &[u8]) -> egui::TextureHandle {
@@ -120,6 +115,46 @@ impl UiThumbnails {
             );
             portraits.insert(pfile, tex);
         }
+        let fb_forest: &[u8] = include_bytes!("../../../../assets/ui/thumbs/stage_forest.png");
+        let fb_graveyard: &[u8] = include_bytes!("../../../../assets/ui/thumbs/stage_graveyard.png");
+        let fb_snow: &[u8] = include_bytes!("../../../../assets/ui/thumbs/stage_snow.png");
+        let fb_desert: &[u8] = include_bytes!("../../../../assets/ui/thumbs/stage_desert.png");
+        let fb_village: &[u8] = include_bytes!("../../../../assets/ui/thumbs/stage_village.png");
+        let fb_dark_forest: &[u8] = include_bytes!("../../../../assets/ui/thumbs/stage_dark_forest.png");
+        let fb_boss_arena: &[u8] = include_bytes!("../../../../assets/ui/thumbs/stage_boss_arena.png");
+        let stage_fallback = load_thumb(ctx, "thumb_stg_fallback", fb_forest);
+        let mut stages = std::collections::HashMap::new();
+        for b in BiomeId::all() {
+            let (rel_file, fallback_bytes) = match b {
+                BiomeId::Forest => ("stage_forest.png", fb_forest),
+                BiomeId::Graveyard => ("stage_graveyard.png", fb_graveyard),
+                BiomeId::SnowyWilderness => ("stage_snow.png", fb_snow),
+                BiomeId::Desert => ("stage_desert.png", fb_desert),
+                BiomeId::AbandonedVillage => ("stage_village.png", fb_village),
+                BiomeId::DarkForest => ("stage_dark_forest.png", fb_dark_forest),
+                BiomeId::BossArena => ("stage_boss_arena.png", fb_boss_arena),
+                BiomeId::AutumnTimberland | BiomeId::EmeraldGlade => ("", fb_forest),
+                BiomeId::PlagueMire | BiomeId::MidnightBriar => ("", fb_dark_forest),
+                BiomeId::FrostbiteSummit | BiomeId::GlacialBastion => ("", fb_snow),
+                BiomeId::BloodMoonCrypt | BiomeId::FrozenCatacombs => ("", fb_graveyard),
+                BiomeId::RedCanyonOutpost | BiomeId::ObsidianWastes => ("", fb_desert),
+                BiomeId::BurningHamlet | BiomeId::FoggyLoggingCamp => ("", fb_village),
+                BiomeId::HellfireSanctum => ("", fb_boss_arena),
+            };
+            let fname = if rel_file.is_empty() {
+                format!("stage_{}.png", b.id_str())
+            } else {
+                rel_file.to_string()
+            };
+            let tex = load_thumb_from_disk_or_fallback(
+                ctx,
+                &format!("thumb_stg_{:?}", b),
+                &fname,
+                fallback_bytes,
+            );
+            stages.insert(b, tex);
+        }
+
         let thumbs = Arc::new(Self {
             heroes,
             hero_fallback,
@@ -130,13 +165,8 @@ impl UiThumbnails {
             passive_move_speed: load_thumb(ctx, "thumb_pass_spd", include_bytes!("../../../../assets/ui/thumbs/passive_move_speed.png")),
             passive_armor: load_thumb(ctx, "thumb_pass_arm", include_bytes!("../../../../assets/ui/thumbs/passive_armor.png")),
             passive_magnet: load_thumb(ctx, "thumb_pass_mag", include_bytes!("../../../../assets/ui/thumbs/passive_magnet.png")),
-            stage_forest: load_thumb(ctx, "thumb_stg_forest", include_bytes!("../../../../assets/ui/thumbs/stage_forest.png")),
-            stage_graveyard: load_thumb(ctx, "thumb_stg_graveyard", include_bytes!("../../../../assets/ui/thumbs/stage_graveyard.png")),
-            stage_snow: load_thumb(ctx, "thumb_stg_snow", include_bytes!("../../../../assets/ui/thumbs/stage_snow.png")),
-            stage_desert: load_thumb(ctx, "thumb_stg_desert", include_bytes!("../../../../assets/ui/thumbs/stage_desert.png")),
-            stage_village: load_thumb(ctx, "thumb_stg_village", include_bytes!("../../../../assets/ui/thumbs/stage_village.png")),
-            stage_dark_forest: load_thumb(ctx, "thumb_stg_dark", include_bytes!("../../../../assets/ui/thumbs/stage_dark_forest.png")),
-            stage_boss_arena: load_thumb(ctx, "thumb_stg_boss", include_bytes!("../../../../assets/ui/thumbs/stage_boss_arena.png")),
+            stages,
+            stage_fallback,
         });
         ctx.data_mut(|d| d.insert_temp(id, Arc::clone(&thumbs)));
         thumbs
@@ -165,28 +195,41 @@ impl UiThumbnails {
 
     fn run_passive(&self, p: RunPassiveKind) -> &egui::TextureHandle {
         match p {
-            RunPassiveKind::MaxHealth => &self.passive_max_hp,
+            RunPassiveKind::MaxHealth | RunPassiveKind::VampiricFangs => &self.passive_max_hp,
             RunPassiveKind::MovementSpeed
             | RunPassiveKind::AttackSpeed
-            | RunPassiveKind::ReloadSpeed => &self.passive_move_speed,
+            | RunPassiveKind::ReloadSpeed
+            | RunPassiveKind::DashCooldown
+            | RunPassiveKind::CloverLuck => &self.passive_move_speed,
             RunPassiveKind::Armor
             | RunPassiveKind::Damage
             | RunPassiveKind::CriticalChance
-            | RunPassiveKind::ProjectileSpeed => &self.passive_armor,
-            RunPassiveKind::PickupRadius | RunPassiveKind::ProjectileCount => &self.passive_magnet,
+            | RunPassiveKind::CritDamage
+            | RunPassiveKind::ProjectileSpeed
+            | RunPassiveKind::ThornsAura
+            | RunPassiveKind::BerserkFury => &self.passive_armor,
+            RunPassiveKind::PickupRadius
+            | RunPassiveKind::ProjectileCount
+            | RunPassiveKind::PiercingRounds
+            | RunPassiveKind::FrostbiteRounds
+            | RunPassiveKind::BlastRadius
+            | RunPassiveKind::ChainLightning
+            | RunPassiveKind::CorpseExplosion
+            | RunPassiveKind::XpAmplifier => &self.passive_magnet,
+        }
+    }
+
+    fn tactical(&self, t: RunTacticalKind) -> &egui::TextureHandle {
+        match t {
+            RunTacticalKind::SummonDrone => &self.hero_fallback,
+            RunTacticalKind::DualWieldSurge => &self.weapon_fallback,
+            RunTacticalKind::BeastElixir => &self.passive_max_hp,
+            RunTacticalKind::SupplyDrop => &self.passive_armor,
         }
     }
 
     fn stage(&self, b: BiomeId) -> &egui::TextureHandle {
-        match b {
-            BiomeId::Forest => &self.stage_forest,
-            BiomeId::Graveyard => &self.stage_graveyard,
-            BiomeId::SnowyWilderness => &self.stage_snow,
-            BiomeId::Desert => &self.stage_desert,
-            BiomeId::AbandonedVillage => &self.stage_village,
-            BiomeId::DarkForest => &self.stage_dark_forest,
-            BiomeId::BossArena => &self.stage_boss_arena,
-        }
+        self.stages.get(&b).unwrap_or(&self.stage_fallback)
     }
 }
 
@@ -202,9 +245,9 @@ fn draw_thumb_box(
     let rounding = Rounding::same(6.0);
     painter.rect_filled(rect, rounding, Color32::from_rgb(20, 15, 13));
 
-    let img_rect = rect.shrink(2.0);
+    let img_rect = rect.shrink(3.0);
     let tint = if locked {
-        Color32::from_rgba_unmultiplied(125, 120, 120, 210)
+        Color32::from_rgba_unmultiplied(120, 114, 116, 185)
     } else {
         Color32::WHITE
     };
@@ -216,17 +259,20 @@ fn draw_thumb_box(
     );
 
     if locked {
-        let band_h = (size.y * 0.30).clamp(14.0, 22.0);
-        let band = Rect::from_min_max(
-            Pos2::new(rect.left() + 2.0, rect.bottom() - band_h - 2.0),
-            Pos2::new(rect.right() - 2.0, rect.bottom() - 2.0),
+        let band_h = (size.y * 0.25).clamp(18.0, 24.0);
+        let band = Rect::from_center_size(
+            rect.center(),
+            EguiVec2::new(rect.width() - 4.0, band_h),
         );
         painter.rect_filled(
             band,
-            Rounding::same(3.0),
-            Color32::from_rgba_unmultiplied(12, 9, 9, 215),
+            Rounding::same(2.0),
+            Color32::from_rgba_unmultiplied(12, 9, 10, 206),
         );
-        let fs = (band_h * 0.62).clamp(9.0, 12.0);
+        let trim = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(200, 30, 40, 195));
+        painter.line_segment([band.left_top(), band.right_top()], trim);
+        painter.line_segment([band.left_bottom(), band.right_bottom()], trim);
+        let fs = (band_h * 0.58).clamp(10.0, 13.0);
         draw_outlined_text(
             painter,
             band.center(),
@@ -364,6 +410,7 @@ pub enum UiCommand {
     UpdateOnlineLobbyConfig,
     ReturnToOnlineLobby,
     PickLevelUp(usize),
+    RerollLevelUp,
     StartStoryChapter(usize),
     CutsceneNext,
     CutsceneSkip,
@@ -872,11 +919,12 @@ fn draw_main_menu(
     let (lightning_flash, strike_count) = menu_lightning;
     let t_ui = ctx.input(|i| i.time as f32);
 
-    if lightning_flash > 0.05 {
+    if lightning_flash > 0.01 {
+        let bolt_alpha = lightning_flash.powf(0.85);
         bg_painter.rect_filled(
             screen_rect,
             Rounding::ZERO,
-            Color32::from_rgba_unmultiplied(175, 210, 255, (38.0 * lightning_flash) as u8),
+            Color32::from_rgba_unmultiplied(175, 210, 255, (36.0 * bolt_alpha) as u8),
         );
 
         let anchor_frac = 0.68 + ((strike_count.wrapping_mul(37) % 20) as f32) * 0.01;
@@ -898,11 +946,11 @@ fn draw_main_menu(
             .map(|&(dx, fy)| Pos2::new(bx0 + dx * dir_flip, by0 + fy * top_h))
             .collect();
         let glow_col =
-            Color32::from_rgba_unmultiplied(135, 185, 255, (110.0 * lightning_flash) as u8);
+            Color32::from_rgba_unmultiplied(135, 185, 255, (110.0 * bolt_alpha) as u8);
         let halo_col =
-            Color32::from_rgba_unmultiplied(205, 232, 255, (185.0 * lightning_flash) as u8);
+            Color32::from_rgba_unmultiplied(205, 232, 255, (185.0 * bolt_alpha) as u8);
         let core_col =
-            Color32::from_rgba_unmultiplied(255, 255, 255, (245.0 * lightning_flash) as u8);
+            Color32::from_rgba_unmultiplied(255, 255, 255, (245.0 * bolt_alpha) as u8);
 
         for win in pts.windows(2) {
             bg_painter.line_segment([win[0], win[1]], Stroke::new(11.0_f32, glow_col));
@@ -1017,7 +1065,7 @@ fn draw_main_menu(
                 if survival_menu_button(
                     ui,
                     "CONTINUE",
-                    "Resume Next Quarantine Zone",
+                    "Resume Campaign",
                     ArcadeBtnStyle::PlayGreen,
                     332.0,
                     50.0,
@@ -1031,7 +1079,7 @@ fn draw_main_menu(
             if survival_menu_button(
                 ui,
                 "STORY MODE",
-                "7 Voiced Cinematic Chapters",
+                "7 Chapters",
                 ArcadeBtnStyle::AmberGold,
                 332.0,
                 50.0,
@@ -1044,7 +1092,7 @@ fn draw_main_menu(
             if survival_menu_button(
                 ui,
                 "ENDLESS",
-                "Infinite Horde Survival",
+                "Endless Waves",
                 ArcadeBtnStyle::Plaque,
                 332.0,
                 48.0,
@@ -1057,7 +1105,7 @@ fn draw_main_menu(
             if survival_menu_button(
                 ui,
                 "ONLINE CO-OP",
-                "2-4 Player P2P Squad",
+                "2-4 Players",
                 ArcadeBtnStyle::Plaque,
                 332.0,
                 48.0,
@@ -1102,7 +1150,7 @@ fn draw_main_menu(
             });
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if survival_compact_tile(ui, "STAGES", Some("7"), COLOR_XP_CYAN, tile_w, tile_h) {
+                if survival_compact_tile(ui, "STAGES", Some("20"), COLOR_XP_CYAN, tile_w, tile_h) {
                     sim.screen = GameScreen::BiomeSelect;
                     action.play_click = true;
                 }
@@ -1560,7 +1608,7 @@ fn draw_online_lobby(
 
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new("SQUAD SLOTS (2-4 PLAYERS · STAND NEAR DOWNED ALLY + HOLD [E] TO REVIVE)")
+                        RichText::new("SQUAD (2-4 PLAYERS)")
                             .font(hud_font(13.0))
                             .color(COLOR_TEXT_MUTED),
                     );
@@ -1701,30 +1749,6 @@ fn draw_screen_header(ui: &mut Ui, title: &str, gold: u32) {
     ui.separator();
 }
 
-fn draw_hero_stat_bar(ui: &mut Ui, label: &str, value_str: &str, frac: f32, fill: Color32, width: f32) {
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(label)
-                .font(hud_font(12.0))
-                .color(COLOR_TEXT_MUTED),
-        );
-        let (bar_rect, _) = ui.allocate_exact_size(EguiVec2::new(width, 8.0), Sense::hover());
-        let p = ui.painter();
-        p.rect_filled(bar_rect, Rounding::same(2.0), Color32::from_rgb(28, 32, 38));
-        let fill_w = (bar_rect.width() * frac.clamp(0.05, 1.0)).max(4.0);
-        p.rect_filled(
-            Rect::from_min_size(bar_rect.min, EguiVec2::new(fill_w, bar_rect.height())),
-            Rounding::same(2.0),
-            fill,
-        );
-        ui.label(
-            RichText::new(value_str)
-                .font(hud_font(12.0))
-                .color(COLOR_IVORY),
-        );
-    });
-}
-
 fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAction) {
     let thumbs = UiThumbnails::get(ctx);
     let screen_rect = ctx.screen_rect();
@@ -1754,28 +1778,11 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
             }
         });
 
-    // 2. Top-Left 360 Turntable Controls (Auto-Spin + Beast Form Toggle)
+    // 2. Top-Left Turntable Controls (Auto-Spin + Beast Form Toggle)
     egui::Area::new(egui::Id::new("hero_turntable_controls"))
         .anchor(Align2::LEFT_TOP, EguiVec2::new(22.0, 18.0))
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                let (badge_rect, _) = ui.allocate_exact_size(EguiVec2::new(226.0, 34.0), Sense::hover());
-                paint_chamfered_box(
-                    ui.painter(),
-                    badge_rect,
-                    6.0,
-                    COLOR_OBSIDIAN,
-                    Stroke::new(1.2_f32, COLOR_GUNMETAL),
-                );
-                ui.painter().text(
-                    badge_rect.center(),
-                    Align2::CENTER_CENTER,
-                    "360° 3D STAGE  ·  DRAG TO SPIN",
-                    hud_font(12.5),
-                    COLOR_TEXT_MUTED,
-                );
-
-                ui.add_space(6.0);
                 let spin_label = if sim.hero_turntable_auto_spin {
                     "SPIN: AUTO"
                 } else {
@@ -1789,7 +1796,7 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
                     } else {
                         ArcadeBtnStyle::Plaque
                     },
-                    124.0,
+                    128.0,
                     34.0,
                 ) {
                     sim.hero_turntable_auto_spin = !sim.hero_turntable_auto_spin;
@@ -1810,7 +1817,7 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
                     } else {
                         ArcadeBtnStyle::AmberGold
                     },
-                    124.0,
+                    128.0,
                     34.0,
                 ) {
                     sim.preview_beast_form = !sim.preview_beast_form;
@@ -1819,37 +1826,51 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
             });
         });
 
-    // 3. Bottom-Left Survivor Dossier Card (over open 3D stage bottom)
+    // 3. Bottom-Left Tactical Survivor Dossier Card
     egui::Area::new(egui::Id::new("hero_dossier_bottom_left"))
         .anchor(Align2::LEFT_BOTTOM, EguiVec2::new(22.0, -20.0))
         .show(ctx, |ui| {
-            let card_w = left_stage_w.clamp(360.0, 560.0);
+            let card_w = left_stage_w.clamp(380.0, 560.0);
+            let outer_stroke_col = if equipped {
+                COLOR_CLOVER_GREEN
+            } else if unlocked {
+                COLOR_BRASS
+            } else {
+                COLOR_GUNMETAL
+            };
             Frame::none()
-                .fill(COLOR_OBSIDIAN)
-                .stroke(Stroke::new(1.5_f32, if equipped { COLOR_CLOVER_GREEN } else { ab_color }))
-                .rounding(Rounding::same(6.0))
-                .inner_margin(Margin::same(14.0))
+                .fill(Color32::from_rgba_unmultiplied(12, 14, 19, 240))
+                .stroke(Stroke::new(1.5_f32, outer_stroke_col))
+                .rounding(Rounding::same(8.0))
+                .inner_margin(Margin::symmetric(16.0, 14.0))
                 .show(ui, |ui| {
-                    ui.set_width(card_w - 28.0);
+                    ui.set_width(card_w - 32.0);
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(focused.display_name().to_uppercase())
-                                .font(display_font(24.0))
+                                .font(display_font(25.0))
                                 .color(COLOR_IVORY),
                         );
                         ui.add_space(8.0);
-                        let (status_txt, status_col) = if equipped {
-                            ("EQUIPPED", COLOR_CLOVER_GREEN)
+                        let (status_txt, status_col, pill_bg) = if equipped {
+                            ("EQUIPPED", COLOR_CLOVER_GREEN, Color32::from_rgb(20, 44, 28))
                         } else if unlocked {
-                            ("UNLOCKED", COLOR_GOLD)
+                            ("OWNED", COLOR_GOLD, Color32::from_rgb(44, 34, 18))
                         } else {
-                            ("LOCKED", COLOR_CRIMSON)
+                            ("LOCKED", COLOR_CRIMSON, Color32::from_rgb(42, 18, 22))
                         };
-                        ui.label(
-                            RichText::new(status_txt)
-                                .font(hud_font(12.5))
-                                .color(status_col),
-                        );
+                        Frame::none()
+                            .fill(pill_bg)
+                            .stroke(Stroke::new(1.0_f32, status_col))
+                            .rounding(Rounding::same(4.0))
+                            .inner_margin(Margin::symmetric(7.0, 2.0))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(status_txt)
+                                        .font(hud_font(11.5))
+                                        .color(status_col),
+                                );
+                            });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if unlocked {
                                 let label = if equipped { "EQUIPPED" } else { "SELECT HERO" };
@@ -1858,7 +1879,7 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
                                 } else {
                                     ArcadeBtnStyle::Crimson
                                 };
-                                if arcade_button(ui, label, st, 146.0, 38.0) {
+                                if arcade_button(ui, label, st, 144.0, 36.0) {
                                     sim.selected_character = focused;
                                     action.play_click = true;
                                 }
@@ -1870,8 +1891,8 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
                                         ui,
                                         &format!("UNLOCK {cost}G"),
                                         ArcadeBtnStyle::AmberGold,
-                                        146.0,
-                                        38.0,
+                                        144.0,
+                                        36.0,
                                     ) && sim.progression_mut().unlock_character(focused)
                                     {
                                         sim.selected_character = focused;
@@ -1883,61 +1904,125 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
                         });
                     });
 
+                    ui.add_space(2.0);
                     ui.label(
                         RichText::new(focused.description())
                             .size(12.5)
-                            .color(COLOR_TEXT_MUTED),
+                            .color(Color32::from_rgb(188, 184, 176)),
                     );
-                    ui.add_space(6.0);
+                    ui.add_space(8.0);
 
-                    ui.horizontal(|ui| {
-                        draw_hero_stat_bar(
-                            ui,
-                            "HP",
-                            &format!("{:.0}", focused.base_hp()),
-                            focused.base_hp() / 160.0,
-                            COLOR_CLOVER_GREEN,
-                            68.0,
-                        );
-                        ui.add_space(8.0);
-                        draw_hero_stat_bar(
-                            ui,
-                            "SPD",
-                            &format!("{:.1}", focused.base_speed()),
-                            focused.base_speed() / 9.0,
-                            COLOR_XP_CYAN,
-                            68.0,
-                        );
-                        ui.add_space(8.0);
-                        draw_hero_stat_bar(
-                            ui,
-                            "DMG",
-                            &format!("{:.0}%", focused.damage_mult() * 100.0),
-                            focused.damage_mult() / 1.4,
-                            COLOR_CRIMSON,
-                            68.0,
-                        );
+                    // 3-Column Equal Stat Gauges
+                    let col_w = ((card_w - 48.0) / 3.0).max(96.0);
+                    ui.columns(3, |cols| {
+                        let stats_spec = [
+                            (
+                                "HP",
+                                format!("{:.0}", focused.base_hp()),
+                                focused.base_hp() / 160.0,
+                                COLOR_CLOVER_GREEN,
+                            ),
+                            (
+                                "SPEED",
+                                format!("{:.1}", focused.base_speed()),
+                                focused.base_speed() / 9.0,
+                                Color32::from_rgb(88, 172, 232),
+                            ),
+                            (
+                                "DAMAGE",
+                                format!("{:.0}%", focused.damage_mult() * 100.0),
+                                focused.damage_mult() / 1.4,
+                                COLOR_CRIMSON,
+                            ),
+                        ];
+                        for (ci, (lbl, val, frac, fill)) in stats_spec.into_iter().enumerate() {
+                            let cui = &mut cols[ci];
+                            cui.horizontal(|ui| {
+                                ui.label(RichText::new(lbl).font(hud_font(11.5)).color(COLOR_TEXT_MUTED));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    ui.label(RichText::new(val).font(hud_font(13.0)).color(COLOR_IVORY));
+                                });
+                            });
+                            let (bar_r, _) = cui.allocate_exact_size(EguiVec2::new(col_w - 8.0, 6.0), Sense::hover());
+                            cui.painter().rect_filled(bar_r, Rounding::same(2.0), Color32::from_rgb(26, 30, 37));
+                            let fw = (bar_r.width() * frac.clamp(0.06, 1.0)).max(5.0);
+                            cui.painter().rect_filled(
+                                Rect::from_min_size(bar_r.min, EguiVec2::new(fw, bar_r.height())),
+                                Rounding::same(2.0),
+                                fill,
+                            );
+                        }
                     });
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(format!(
-                            "PASSIVE · {}: {}",
-                            focused.passive_title().to_uppercase(),
-                            focused.passive_desc()
-                        ))
-                        .size(12.0)
-                        .color(COLOR_GOLD),
-                    );
-                    ui.label(
-                        RichText::new(format!(
-                            "[F] ACTIVE · {} ({:.0}s CD): {}",
-                            focused.ability_name().to_uppercase(),
-                            focused.ability_cooldown(),
-                            focused.ability_desc()
-                        ))
-                        .size(12.0)
-                        .color(ab_color),
-                    );
+
+                    ui.add_space(8.0);
+                    // Stacked Ability Plates
+                    Frame::none()
+                        .fill(COLOR_PLAQUE_ALT)
+                        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(46, 52, 62)))
+                        .rounding(Rounding::same(5.0))
+                        .inner_margin(Margin::symmetric(10.0, 6.0))
+                        .show(ui, |ui| {
+                            ui.set_width(card_w - 54.0);
+                            ui.horizontal(|ui| {
+                                Frame::none()
+                                    .fill(Color32::from_rgb(52, 38, 16))
+                                    .stroke(Stroke::new(1.0_f32, COLOR_BRASS))
+                                    .rounding(Rounding::same(3.0))
+                                    .inner_margin(Margin::symmetric(5.0, 1.0))
+                                    .show(ui, |ui| {
+                                        ui.label(RichText::new("PASSIVE").font(hud_font(10.5)).color(COLOR_GOLD));
+                                    });
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(focused.passive_title().to_uppercase())
+                                        .font(hud_font(13.0))
+                                        .color(COLOR_IVORY),
+                                );
+                            });
+                            ui.label(
+                                RichText::new(focused.passive_desc())
+                                    .size(12.0)
+                                    .color(COLOR_TEXT_MUTED),
+                            );
+                        });
+
+                    ui.add_space(5.0);
+                    Frame::none()
+                        .fill(COLOR_PLAQUE_ALT)
+                        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(46, 52, 62)))
+                        .rounding(Rounding::same(5.0))
+                        .inner_margin(Margin::symmetric(10.0, 6.0))
+                        .show(ui, |ui| {
+                            ui.set_width(card_w - 54.0);
+                            ui.horizontal(|ui| {
+                                Frame::none()
+                                    .fill(Color32::from_rgb(28, 34, 44))
+                                    .stroke(Stroke::new(1.0_f32, ab_color))
+                                    .rounding(Rounding::same(3.0))
+                                    .inner_margin(Margin::symmetric(6.0, 1.0))
+                                    .show(ui, |ui| {
+                                        ui.label(RichText::new("F").font(hud_font(11.0)).color(ab_color));
+                                    });
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(focused.ability_name().to_uppercase())
+                                        .font(hud_font(13.0))
+                                        .color(COLOR_IVORY),
+                                );
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    ui.label(
+                                        RichText::new(format!("{:.0}s CD", focused.ability_cooldown()))
+                                            .font(hud_font(11.5))
+                                            .color(COLOR_GOLD),
+                                    );
+                                });
+                            });
+                            ui.label(
+                                RichText::new(focused.ability_desc())
+                                    .size(12.0)
+                                    .color(COLOR_TEXT_MUTED),
+                            );
+                        });
                 });
         });
 
@@ -2212,7 +2297,7 @@ fn draw_biome_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
             plaque_frame().show(ui, |ui| {
                 ui.set_min_width(740.0);
                 ui.set_max_width(780.0);
-                draw_screen_header(ui, "SELECT STAGE", sim.progression().gold);
+                draw_screen_header(ui, "SELECT STAGE (20)", sim.progression().gold);
 
                 egui::ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
                     for (stage_idx, &b) in all_biomes.iter().enumerate() {
@@ -2810,7 +2895,6 @@ fn draw_credits(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAc
                         .font(display_font(18.0))
                         .color(COLOR_IVORY),
                 );
-                ui.label("Custom Rust Engine: wgpu 22 PBR, 2-Cascade PCF Shadows, Bloom/ACES, Kira 0.9, Rapier3D, egui 0.29");
                 ui.add_space(8.0);
                 ui.label(
                     RichText::new("CONTROLS")
@@ -2834,8 +2918,16 @@ fn draw_credits(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAc
 
 fn draw_atmosphere_overlay(ctx: &egui::Context, sim: &GameSimulation) {
     let biome = sim.active_scene().biome.id;
-    let is_night = matches!(biome, BiomeId::DarkForest | BiomeId::Graveyard);
-    let has_rain = is_night || biome == BiomeId::Forest;
+    let is_night = matches!(
+        biome,
+        BiomeId::DarkForest
+            | BiomeId::Graveyard
+            | BiomeId::PlagueMire
+            | BiomeId::BloodMoonCrypt
+            | BiomeId::FrozenCatacombs
+            | BiomeId::MidnightBriar
+    );
+    let has_rain = is_night || matches!(biome, BiomeId::Forest | BiomeId::FoggyLoggingCamp);
     if !has_rain {
         return;
     }
@@ -3238,6 +3330,9 @@ fn draw_playing_hud(
                                 RunUpgradeChoice::Passive(p) => {
                                     format!("[{}] {}", idx + 1, p.short_code())
                                 }
+                                RunUpgradeChoice::Tactical(t) => {
+                                    format!("[{}] {}", idx + 1, t.short_code())
+                                }
                             };
                             let st = if matches!(ch, RunUpgradeChoice::EvolveWeapon(_)) {
                                 ArcadeBtnStyle::AmberGold
@@ -3465,91 +3560,115 @@ fn draw_playing_hud(
                     );
                 }
 
-                let active = sim.weapons().active_slot().clone();
-                let stats = active.effective_stats();
+                if sim.player().is_raging() {
+                    let (a_rect, _) =
+                        ui.allocate_exact_size(EguiVec2::new(460.0, 26.0), Sense::hover());
+                    draw_outlined_text(
+                        ui.painter(),
+                        a_rect.center(),
+                        Align2::CENTER_CENTER,
+                        "BEAST CLAWS  ·  MELEE",
+                        display_font(20.0),
+                        COLOR_CRIMSON,
+                        COLOR_INK,
+                        1.8,
+                    );
+                    ui.add_space(4.0);
+                    ui.allocate_ui(EguiVec2::new(320.0, 22.0), |ui| {
+                        draw_hud_bar(
+                            ui,
+                            (sim.player().rage_active_timer / 10.0).clamp(0.0, 1.0),
+                            COLOR_CRIMSON,
+                            &format!("SAVAGE CLAWS ACTIVE  ·  {:.1}s", sim.player().rage_active_timer),
+                        );
+                    });
+                } else {
+                    let active = sim.weapons().active_slot().clone();
+                    let stats = active.effective_stats();
 
-                let ammo_text = if stats.is_melee {
-                    "MELEE".to_string()
-                } else if stats.infinite_reserve {
-                    format!("{} / ∞", active.mag_ammo)
-                } else {
-                    format!("{} / {}", active.mag_ammo, active.reserve_ammo)
-                };
-                let (a_rect, _) =
-                    ui.allocate_exact_size(EguiVec2::new(460.0, 26.0), Sense::hover());
-                let is_evolved = sim.run_build.is_evolved(active.id);
-                let run_lvl = sim.run_build.weapon_run_level(active.id);
-                let wpn_label = if is_evolved {
-                    format!(
-                        "★ {}  EVOLVED   ·   {}",
-                        sim.run_build.weapon_display_name(active.id).to_uppercase(),
-                        ammo_text
-                    )
-                } else {
-                    format!(
-                        "{}  LV.{}+{}   ·   {}",
-                        sim.run_build.weapon_display_name(active.id).to_uppercase(),
-                        active.level,
-                        run_lvl,
-                        ammo_text
-                    )
-                };
-                draw_outlined_text(
-                    ui.painter(),
-                    a_rect.center(),
-                    Align2::CENTER_CENTER,
-                    &wpn_label,
-                    display_font(19.0),
-                    if active.mag_ammo == 0 && !stats.is_melee {
-                        COLOR_CRIMSON
-                    } else if is_evolved {
-                        COLOR_XP_CYAN
+                    let ammo_text = if stats.is_melee {
+                        "MELEE".to_string()
+                    } else if stats.infinite_reserve {
+                        format!("{} / ∞", active.mag_ammo)
                     } else {
-                        COLOR_GOLD
-                    },
-                    COLOR_INK,
-                    1.8,
-                );
+                        format!("{} / {}", active.mag_ammo, active.reserve_ammo)
+                    };
+                    let (a_rect, _) =
+                        ui.allocate_exact_size(EguiVec2::new(460.0, 26.0), Sense::hover());
+                    let is_evolved = sim.run_build.is_evolved(active.id);
+                    let run_lvl = sim.run_build.weapon_run_level(active.id);
+                    let wpn_label = if is_evolved {
+                        format!(
+                            "★ {}  EVOLVED   ·   {}",
+                            sim.run_build.weapon_display_name(active.id).to_uppercase(),
+                            ammo_text
+                        )
+                    } else {
+                        format!(
+                            "{}  LV.{}+{}   ·   {}",
+                            sim.run_build.weapon_display_name(active.id).to_uppercase(),
+                            active.level,
+                            run_lvl,
+                            ammo_text
+                        )
+                    };
+                    draw_outlined_text(
+                        ui.painter(),
+                        a_rect.center(),
+                        Align2::CENTER_CENTER,
+                        &wpn_label,
+                        display_font(19.0),
+                        if active.mag_ammo == 0 && !stats.is_melee {
+                            COLOR_CRIMSON
+                        } else if is_evolved {
+                            COLOR_XP_CYAN
+                        } else {
+                            COLOR_GOLD
+                        },
+                        COLOR_INK,
+                        1.8,
+                    );
 
-                if active.is_reloading() {
-                    let frac = (1.0 - (active.reload_timer / stats.reload_time.max(0.05)))
-                        .clamp(0.0, 1.0);
-                    ui.allocate_ui(EguiVec2::new(260.0, 18.0), |ui| {
-                        draw_hud_bar(ui, frac, COLOR_GOLD, "RELOADING...");
-                    });
-                }
+                    if active.is_reloading() {
+                        let frac = (1.0 - (active.reload_timer / stats.reload_time.max(0.05)))
+                            .clamp(0.0, 1.0);
+                        ui.allocate_ui(EguiVec2::new(260.0, 18.0), |ui| {
+                            draw_hud_bar(ui, frac, COLOR_GOLD, "RELOADING...");
+                        });
+                    }
 
-                ui.add_space(4.0);
-                let all_weapons = WeaponId::all();
-                for row in all_weapons.chunks(8) {
-                    ui.horizontal(|ui| {
-                        for &w in row {
-                            let idx = w.index();
-                            let slot = &sim.weapons().slots[idx];
-                            let is_active = sim.weapons().active_index == idx;
-                            let btn_label = if idx < 9 {
-                                format!("{} {}", idx + 1, w.short_label())
-                            } else if idx == 9 {
-                                format!("0 {}", w.short_label())
-                            } else {
-                                w.short_label().to_string()
-                            };
-                            let btn_style = if !slot.unlocked {
-                                ArcadeBtnStyle::MutedLocked
-                            } else if is_active {
-                                ArcadeBtnStyle::Crimson
-                            } else {
-                                ArcadeBtnStyle::Plaque
-                            };
-                            ui.add_enabled_ui(slot.unlocked, |ui| {
-                                if arcade_button(ui, &btn_label, btn_style, 72.0, 26.0)
-                                    && sim.weapons_mut().switch_to(idx)
-                                {
-                                    action.play_click = true;
-                                }
-                            });
-                        }
-                    });
+                    ui.add_space(4.0);
+                    let all_weapons = WeaponId::all();
+                    for row in all_weapons.chunks(8) {
+                        ui.horizontal(|ui| {
+                            for &w in row {
+                                let idx = w.index();
+                                let slot = &sim.weapons().slots[idx];
+                                let is_active = sim.weapons().active_index == idx;
+                                let btn_label = if idx < 9 {
+                                    format!("{} {}", idx + 1, w.short_label())
+                                } else if idx == 9 {
+                                    format!("0 {}", w.short_label())
+                                } else {
+                                    w.short_label().to_string()
+                                };
+                                let btn_style = if !slot.unlocked {
+                                    ArcadeBtnStyle::MutedLocked
+                                } else if is_active {
+                                    ArcadeBtnStyle::Crimson
+                                } else {
+                                    ArcadeBtnStyle::Plaque
+                                };
+                                ui.add_enabled_ui(slot.unlocked, |ui| {
+                                    if arcade_button(ui, &btn_label, btn_style, 72.0, 26.0)
+                                        && sim.weapons_mut().switch_to(idx)
+                                    {
+                                        action.play_click = true;
+                                    }
+                                });
+                            }
+                        });
+                    }
                 }
             });
         });
@@ -4104,11 +4223,9 @@ fn draw_level_up_modal(ctx: &egui::Context, sim: &mut GameSimulation, action: &m
                             .color(COLOR_GOLD),
                     );
                     ui.label(
-                        RichText::new(
-                            "Twin-stick build upgrade  ·  Press [1], [2], [3] or click a card",
-                        )
-                        .size(14.0)
-                        .color(COLOR_TEXT_MUTED),
+                        RichText::new("[1] [2] [3] or Click")
+                            .size(13.5)
+                            .color(COLOR_TEXT_MUTED),
                     );
                     ui.add_space(12.0);
 
@@ -4183,6 +4300,11 @@ fn draw_level_up_modal(ctx: &egui::Context, sim: &mut GameSimulation, action: &m
                                                         format!("Rank {} -> {} / {}", cur, cur + 1, p.max_level()),
                                                     )
                                                 }
+                                                RunUpgradeChoice::Tactical(t) => (
+                                                    thumbs.tactical(t),
+                                                    t.description().to_string(),
+                                                    "Instant Tactical Supply".to_string(),
+                                                ),
                                             };
 
                                             draw_thumb_box(
@@ -4230,6 +4352,19 @@ fn draw_level_up_modal(ctx: &egui::Context, sim: &mut GameSimulation, action: &m
                                     });
                             }
                         });
+                        if sim.run_build.rerolls_left > 0 {
+                            ui.add_space(10.0);
+                            if arcade_button(
+                                ui,
+                                &format!("[R] REROLL ({})", sim.run_build.rerolls_left),
+                                ArcadeBtnStyle::Plaque,
+                                180.0,
+                                34.0,
+                            ) {
+                                action.command = UiCommand::RerollLevelUp;
+                                action.play_click = true;
+                            }
+                        }
                     }
                 });
                 draw_plaque_inner_trim(ui, COLOR_GOLD);
@@ -4345,10 +4480,10 @@ fn draw_story_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
             plaque_frame().show(ui, |ui| {
                 ui.set_min_width(820.0);
                 ui.set_max_width(860.0);
-                draw_screen_header(ui, "STORY MODE  ·  7 CHAPTERS", sim.progression().gold);
+                draw_screen_header(ui, "STORY MODE", sim.progression().gold);
 
                 ui.label(
-                    RichText::new("Rescue Jenny from Metusalem across 7 voiced 3D chapters!")
+                    RichText::new("Rescue Jenny from Metusalem.")
                         .size(14.0)
                         .color(COLOR_IVORY),
                 );

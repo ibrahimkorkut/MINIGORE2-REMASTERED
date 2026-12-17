@@ -3,7 +3,7 @@
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 
-/// All 7 playable arena biomes in Minigore 2: Zombies Remastered.
+/// All 20 playable arena biomes in Minigore 2: Zombies Remastered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum BiomeId {
     Forest,
@@ -13,11 +13,24 @@ pub enum BiomeId {
     AbandonedVillage,
     DarkForest,
     BossArena,
+    AutumnTimberland,
+    PlagueMire,
+    FrostbiteSummit,
+    BloodMoonCrypt,
+    RedCanyonOutpost,
+    BurningHamlet,
+    EmeraldGlade,
+    FrozenCatacombs,
+    ObsidianWastes,
+    FoggyLoggingCamp,
+    MidnightBriar,
+    GlacialBastion,
+    HellfireSanctum,
 }
 
 impl BiomeId {
-    /// Returns all 7 biomes in campaign progression order.
-    pub const fn all() -> [BiomeId; 7] {
+    /// Returns all 20 biomes in campaign progression order.
+    pub const fn all() -> [BiomeId; 20] {
         [
             BiomeId::Forest,
             BiomeId::Graveyard,
@@ -26,6 +39,19 @@ impl BiomeId {
             BiomeId::AbandonedVillage,
             BiomeId::DarkForest,
             BiomeId::BossArena,
+            BiomeId::AutumnTimberland,
+            BiomeId::PlagueMire,
+            BiomeId::FrostbiteSummit,
+            BiomeId::BloodMoonCrypt,
+            BiomeId::RedCanyonOutpost,
+            BiomeId::BurningHamlet,
+            BiomeId::EmeraldGlade,
+            BiomeId::FrozenCatacombs,
+            BiomeId::ObsidianWastes,
+            BiomeId::FoggyLoggingCamp,
+            BiomeId::MidnightBriar,
+            BiomeId::GlacialBastion,
+            BiomeId::HellfireSanctum,
         ]
     }
 
@@ -38,6 +64,19 @@ impl BiomeId {
             BiomeId::AbandonedVillage => "abandoned_village",
             BiomeId::DarkForest => "dark_forest",
             BiomeId::BossArena => "boss_arena",
+            BiomeId::AutumnTimberland => "autumn_timberland",
+            BiomeId::PlagueMire => "plague_mire",
+            BiomeId::FrostbiteSummit => "frostbite_summit",
+            BiomeId::BloodMoonCrypt => "blood_moon_crypt",
+            BiomeId::RedCanyonOutpost => "red_canyon_outpost",
+            BiomeId::BurningHamlet => "burning_hamlet",
+            BiomeId::EmeraldGlade => "emerald_glade",
+            BiomeId::FrozenCatacombs => "frozen_catacombs",
+            BiomeId::ObsidianWastes => "obsidian_wastes",
+            BiomeId::FoggyLoggingCamp => "foggy_logging_camp",
+            BiomeId::MidnightBriar => "midnight_briar",
+            BiomeId::GlacialBastion => "glacial_bastion",
+            BiomeId::HellfireSanctum => "hellfire_sanctum",
         }
     }
 
@@ -50,6 +89,28 @@ impl BiomeId {
             BiomeId::AbandonedVillage => "Abandoned Village",
             BiomeId::DarkForest => "Dark Forest",
             BiomeId::BossArena => "Cossack Boss Arena",
+            BiomeId::AutumnTimberland => "Autumn Timberland",
+            BiomeId::PlagueMire => "Plague Mire",
+            BiomeId::FrostbiteSummit => "Frostbite Summit",
+            BiomeId::BloodMoonCrypt => "Blood Moon Crypt",
+            BiomeId::RedCanyonOutpost => "Red Canyon Outpost",
+            BiomeId::BurningHamlet => "Burning Hamlet",
+            BiomeId::EmeraldGlade => "Emerald Glade",
+            BiomeId::FrozenCatacombs => "Frozen Catacombs",
+            BiomeId::ObsidianWastes => "Obsidian Wastes",
+            BiomeId::FoggyLoggingCamp => "Foggy Logging Camp",
+            BiomeId::MidnightBriar => "Midnight Briar",
+            BiomeId::GlacialBastion => "Glacial Bastion",
+            BiomeId::HellfireSanctum => "Hellfire Sanctum",
+        }
+    }
+
+    pub fn from_id_str(s: &str) -> Option<BiomeId> {
+        match s {
+            "snow" => Some(BiomeId::SnowyWilderness),
+            "village" => Some(BiomeId::AbandonedVillage),
+            "boss" => Some(BiomeId::BossArena),
+            other => Self::all().into_iter().find(|b| b.id_str() == other),
         }
     }
 }

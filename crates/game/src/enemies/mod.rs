@@ -543,6 +543,19 @@ impl WaveDirector {
             BiomeId::AbandonedVillage => 10,
             BiomeId::DarkForest => 12,
             BiomeId::BossArena => 4,
+            BiomeId::AutumnTimberland => 12,
+            BiomeId::PlagueMire => 14,
+            BiomeId::FrostbiteSummit => 15,
+            BiomeId::BloodMoonCrypt => 16,
+            BiomeId::RedCanyonOutpost => 18,
+            BiomeId::BurningHamlet => 19,
+            BiomeId::EmeraldGlade => 20,
+            BiomeId::FrozenCatacombs => 22,
+            BiomeId::ObsidianWastes => 24,
+            BiomeId::FoggyLoggingCamp => 25,
+            BiomeId::MidnightBriar => 27,
+            BiomeId::GlacialBastion => 29,
+            BiomeId::HellfireSanctum => 32,
         };
 
         let base_count = if self.biome == BiomeId::BossArena && self.wave_number == 1 {
@@ -595,11 +608,54 @@ impl WaveDirector {
                     BossKind::PorkGiant
                 }
             }
-            BiomeId::Forest => {
+            BiomeId::Forest | BiomeId::AutumnTimberland | BiomeId::FoggyLoggingCamp => {
                 if wave_slot % 2 == 1 {
                     BossKind::LumberjackTitan
                 } else {
                     BossKind::FurryGiant
+                }
+            }
+            BiomeId::PlagueMire | BiomeId::EmeraldGlade => {
+                if wave_slot % 2 == 1 {
+                    BossKind::PorkGiant
+                } else {
+                    BossKind::LumberjackTitan
+                }
+            }
+            BiomeId::FrostbiteSummit | BiomeId::GlacialBastion => BossKind::WinterGeneral,
+            BiomeId::BloodMoonCrypt | BiomeId::MidnightBriar => {
+                if wave_slot % 2 == 1 {
+                    BossKind::Wormwolf
+                } else {
+                    BossKind::Metusalem
+                }
+            }
+            BiomeId::RedCanyonOutpost | BiomeId::ObsidianWastes => {
+                if wave_slot % 2 == 1 {
+                    BossKind::CossackGeneral
+                } else {
+                    BossKind::CossackGiant
+                }
+            }
+            BiomeId::BurningHamlet => {
+                if wave_slot % 2 == 1 {
+                    BossKind::FrankensteinMonstrosity
+                } else {
+                    BossKind::CossackGiant
+                }
+            }
+            BiomeId::FrozenCatacombs => {
+                if wave_slot % 2 == 1 {
+                    BossKind::WinterGeneral
+                } else {
+                    BossKind::NecromancerLord
+                }
+            }
+            BiomeId::HellfireSanctum => {
+                if wave_slot % 2 == 1 {
+                    BossKind::Metusalem
+                } else {
+                    BossKind::NecromancerLord
                 }
             }
         }
@@ -675,7 +731,10 @@ impl WaveDirector {
     fn pick_zombie_kind(&self, rng: &mut impl Rng) -> ZombieKind {
         let roll: u32 = rng.gen_range(0..100);
         match self.biome {
-            BiomeId::SnowyWilderness => match self.wave_number {
+            BiomeId::SnowyWilderness
+            | BiomeId::FrostbiteSummit
+            | BiomeId::FrozenCatacombs
+            | BiomeId::GlacialBastion => match self.wave_number {
                 1 => match roll {
                     0..=26 => ZombieKind::Penguin,
                     27..=50 => ZombieKind::ZombieElf,
@@ -702,7 +761,11 @@ impl WaveDirector {
                     _ => ZombieKind::Giant,
                 },
             },
-            BiomeId::Graveyard | BiomeId::DarkForest => match self.wave_number {
+            BiomeId::Graveyard
+            | BiomeId::DarkForest
+            | BiomeId::PlagueMire
+            | BiomeId::BloodMoonCrypt
+            | BiomeId::MidnightBriar => match self.wave_number {
                 1 => match roll {
                     0..=20 => ZombieKind::Basic,
                     21..=36 => ZombieKind::ZombieBlind,
@@ -732,7 +795,12 @@ impl WaveDirector {
                     _ => ZombieKind::BunnyBeast,
                 },
             },
-            BiomeId::Desert | BiomeId::AbandonedVillage => match self.wave_number {
+            BiomeId::Desert
+            | BiomeId::AbandonedVillage
+            | BiomeId::RedCanyonOutpost
+            | BiomeId::BurningHamlet
+            | BiomeId::ObsidianWastes
+            | BiomeId::HellfireSanctum => match self.wave_number {
                 1 => match roll {
                     0..=18 => ZombieKind::Basic,
                     19..=34 => ZombieKind::Alligator,

@@ -22,6 +22,19 @@ STAGES = [
     ("village", "stage_village.png"),
     ("dark_forest", "stage_dark_forest.png"),
     ("boss", "stage_boss_arena.png"),
+    ("autumn_timberland", "stage_autumn_timberland.png"),
+    ("plague_mire", "stage_plague_mire.png"),
+    ("frostbite_summit", "stage_frostbite_summit.png"),
+    ("blood_moon_crypt", "stage_blood_moon_crypt.png"),
+    ("red_canyon_outpost", "stage_red_canyon_outpost.png"),
+    ("burning_hamlet", "stage_burning_hamlet.png"),
+    ("emerald_glade", "stage_emerald_glade.png"),
+    ("frozen_catacombs", "stage_frozen_catacombs.png"),
+    ("obsidian_wastes", "stage_obsidian_wastes.png"),
+    ("foggy_logging_camp", "stage_foggy_logging_camp.png"),
+    ("midnight_briar", "stage_midnight_briar.png"),
+    ("glacial_bastion", "stage_glacial_bastion.png"),
+    ("hellfire_sanctum", "stage_hellfire_sanctum.png"),
 ]
 
 ALL_20 = [
