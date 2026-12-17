@@ -7,6 +7,7 @@ use crate::story::cinematic_player::{cinematic_clip_path, CutsceneVideoPlayer};
 use crate::story::StoryBeat;
 use crate::types::{
     AudioTrigger, BossKind, CharacterId, GameMode, GameScreen, VoiceEvent, VoicePack, WeaponId,
+    ZombieKind,
 };
 use crate::ui::{apply_theme, draw_ui, DebugHudStats, OnlineUiState, UiAction, UiCommand};
 use crate::vfx::{
@@ -74,6 +75,81 @@ enum MusicTrack {
     NightForest,
 }
 
+#[derive(Debug, Clone)]
+struct MenuStormState {
+    next_strike_in: f32,
+    flash: f32,
+    strike_elapsed: Option<f32>,
+    strike_count: u32,
+    forced_flash: Option<f32>,
+}
+
+impl MenuStormState {
+    const STRIKE_DURATION: f32 = 0.78;
+    const INTERVALS: [f32; 5] = [2.2, 4.3, 3.1, 5.0, 3.7];
+
+    fn new() -> Self {
+        Self {
+            next_strike_in: 2.2,
+            flash: 0.0,
+            strike_elapsed: None,
+            strike_count: 0,
+            forced_flash: None,
+        }
+    }
+
+    #[inline]
+    fn intensity(&self) -> f32 {
+        self.forced_flash.unwrap_or(self.flash).clamp(0.0, 1.0)
+    }
+
+    /// Advances the storm lightning clock; returns `true` on the frame a new strike begins.
+    fn update(&mut self, dt: f32) -> bool {
+        let dt = dt.max(0.0);
+        let mut started = false;
+        if let Some(t) = self.strike_elapsed.as_mut() {
+            *t += dt;
+            if *t >= Self::STRIKE_DURATION {
+                self.strike_elapsed = None;
+                self.flash = 0.0;
+            } else {
+                let x = *t;
+                // Double-flicker lightning envelope: sharp crack -> brief dip -> re-strike -> decay.
+                self.flash = if x < 0.05 {
+                    (x / 0.05).clamp(0.0, 1.0)
+                } else if x < 0.14 {
+                    1.0 - ((x - 0.05) / 0.09) * 0.76
+                } else if x < 0.21 {
+                    0.24 + ((x - 0.14) / 0.07) * 0.70
+                } else {
+                    0.94 * (1.0 - ((x - 0.21) / (Self::STRIKE_DURATION - 0.21))).powi(2)
+                };
+            }
+        } else {
+            self.flash = 0.0;
+            self.next_strike_in -= dt;
+            if self.next_strike_in <= 0.0 {
+                self.strike_elapsed = Some(0.0);
+                self.flash = 0.85;
+                self.strike_count = self.strike_count.wrapping_add(1);
+                let idx = (self.strike_count as usize) % Self::INTERVALS.len();
+                self.next_strike_in = Self::INTERVALS[idx];
+                started = true;
+            }
+        }
+        started
+    }
+}
+
+#[inline]
+fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
+}
+
 #[derive(Debug, Default, Clone, Copy)]
 struct PendingFixedInput {
     reload: bool,
@@ -94,8 +170,10 @@ pub struct MinigoreApp {
     vfx: VfxSystem,
 
     player_anim: AnimationPlayer,
+    menu_monster_anim: AnimationPlayer,
     zombie_anims: HashMap<u32, AnimationPlayer>,
     boss_anims: HashMap<u32, AnimationPlayer>,
+    menu_storm: MenuStormState,
 
     show_debug: bool,
     debug_stats: DebugHudStats,
@@ -119,6 +197,7 @@ pub struct MinigoreApp {
     smoke_story_beat: Option<StoryBeat>,
     smoke_story_finale: bool,
     smoke_story_zone: bool,
+    smoke_menu_lightning: bool,
     cutscene_video: Option<CutsceneVideoPlayer>,
     cutscene_video_key: Option<(usize, StoryBeat)>,
     smoke_test_frames: Option<u32>,
@@ -198,8 +277,10 @@ impl MinigoreApp {
             camera: TopDownCamera::new(Vec3::ZERO),
             vfx: VfxSystem::new(),
             player_anim: AnimationPlayer::new("Idle"),
+            menu_monster_anim: AnimationPlayer::new("Idle"),
             zombie_anims: HashMap::with_capacity(256),
             boss_anims: HashMap::with_capacity(4),
+            menu_storm: MenuStormState::new(),
             show_debug: false,
             debug_stats: DebugHudStats::default(),
             sysinfo_system,
@@ -220,6 +301,7 @@ impl MinigoreApp {
             smoke_story_beat: None,
             smoke_story_finale: false,
             smoke_story_zone: false,
+            smoke_menu_lightning: false,
             cutscene_video: None,
             cutscene_video_key: None,
             smoke_test_frames,
@@ -282,6 +364,11 @@ impl MinigoreApp {
 
     pub fn with_smoke_story_zone(mut self, enabled: bool) -> Self {
         self.smoke_story_zone = enabled;
+        self
+    }
+
+    pub fn with_smoke_menu_lightning(mut self, enabled: bool) -> Self {
+        self.smoke_menu_lightning = enabled;
         self
     }
 
@@ -1150,6 +1237,11 @@ impl GameApp for MinigoreApp {
             }
         }
 
+        if self.smoke_menu_lightning {
+            self.menu_storm.forced_flash = Some(0.95);
+            self.menu_storm.strike_count = 1;
+        }
+
         self.sync_music();
         self.prev_screen = self.sim.screen;
         Ok(())
@@ -1387,11 +1479,24 @@ impl GameApp for MinigoreApp {
             self.sim.preview_biome(self.sim.selected_biome);
             self.player_anim.play("Idle", 0.1);
             self.player_anim.update(ctx.time.dt);
-            self.vfx.update(
-                ctx.time.dt,
-                self.sim.active_scene().biome.id,
-                Vec3::ZERO,
-            );
+            if self.sim.screen == GameScreen::MainMenu {
+                if self.menu_storm.update(ctx.time.dt) {
+                    self.audio.play_sfx("sfx_thunder", 0.55);
+                }
+                self.menu_monster_anim.play("Idle", 0.1);
+                self.menu_monster_anim.update(ctx.time.dt * 0.65);
+                self.vfx.update_menu_storm(
+                    ctx.time.dt,
+                    Vec3::ZERO,
+                    self.menu_storm.intensity(),
+                );
+            } else {
+                self.vfx.update(
+                    ctx.time.dt,
+                    self.sim.active_scene().biome.id,
+                    Vec3::ZERO,
+                );
+            }
             if self.sim.screen == GameScreen::CharacterSelect {
                 if self.sim.hero_turntable_auto_spin {
                     self.sim.hero_turntable_yaw =
@@ -1449,6 +1554,11 @@ impl GameApp for MinigoreApp {
             self.prev_screen = self.sim.screen;
         }
 
+        if self.smoke_menu_lightning {
+            self.menu_storm.forced_flash = Some(0.95);
+            self.menu_storm.strike_count = 1;
+        }
+
         self.sync_music();
         self.update_debug_stats(ctx);
         self.fixed_consumed_this_frame = false;
@@ -1464,7 +1574,20 @@ impl GameApp for MinigoreApp {
         let frustum = self.camera.frustum_planes(aspect);
         let cam_pos = self.camera.position();
 
-        let biome_cfg = self.sim.active_scene().biome.clone();
+        let mut biome_cfg = self.sim.active_scene().biome.clone();
+        if self.sim.screen == GameScreen::MainMenu {
+            let flash = self.menu_storm.intensity();
+            biome_cfg.sky_color = lerp3([0.008, 0.014, 0.028], [0.72, 0.86, 1.0], flash);
+            biome_cfg.fog_color = lerp3([0.008, 0.014, 0.028], [0.54, 0.70, 0.98], flash);
+            biome_cfg.fog_density = 0.056 + (0.020 - 0.056) * flash;
+            biome_cfg.sun_direction = Vec3::new(0.18, -0.52, 0.84).normalize();
+            biome_cfg.sun_color = lerp3([0.28, 0.40, 0.68], [0.82, 0.92, 1.0], flash);
+            biome_cfg.sun_intensity = 0.14 + 2.36 * flash;
+            biome_cfg.ambient_color = lerp3([0.014, 0.020, 0.036], [0.15, 0.21, 0.34], flash);
+            biome_cfg.color_grading.tint = [0.88, 0.95, 1.12];
+            biome_cfg.color_grading.contrast = 1.18;
+            biome_cfg.color_grading.saturation = 0.86;
+        }
         let mut static_instances: Vec<(&'static str, InstanceRaw)> = Vec::with_capacity(512);
         let mut skinned_entries: Vec<(&'static str, InstanceRaw, [[f32; 16]; MAX_JOINTS])> =
             Vec::with_capacity(128);
@@ -2080,6 +2203,29 @@ impl GameApp for MinigoreApp {
                 static_instances.push((MESH_VFX_GLOW, InstanceRaw::new(ring_mat, ring_tint, 0.95)));
             }
         }
+
+        // 10. Main Menu Storm: lurking monster silhouettes in the dark treeline behind the hero
+        if self.sim.screen == GameScreen::MainMenu {
+            let lurkers: [(&'static str, Vec3, f32, f32); 7] = [
+                (BossKind::FrankensteinMonstrosity.mesh_id(), Vec3::new(-2.1, 0.0, -7.8), 0.25, 1.25),
+                (BossKind::LumberjackTitan.mesh_id(), Vec3::new(3.3, 0.0, -8.6), -0.28, 1.22),
+                (ZombieKind::GrimReaper.mesh_id(), Vec3::new(-0.2, 0.0, -6.2), 0.10, 1.15),
+                (ZombieKind::ZombieMoose.mesh_id(), Vec3::new(2.1, 0.0, -5.6), -0.35, 1.08),
+                (ZombieKind::Giant.mesh_id(), Vec3::new(-4.1, 0.0, -6.4), 0.42, 1.18),
+                (ZombieKind::PorkGuard.mesh_id(), Vec3::new(4.2, 0.0, -6.0), -0.52, 1.05),
+                (ZombieKind::BunnyBeast.mesh_id(), Vec3::new(1.1, 0.0, -9.6), -0.10, 1.18),
+            ];
+            let t = ctx.time.elapsed as f32;
+            for (idx, (mesh_id, pos, yaw, scale)) in lurkers.into_iter().enumerate() {
+                let sway_yaw = yaw + (t * 0.7 + idx as f32).sin() * 0.08;
+                let mat = Mat4::from_translation(pos)
+                    * Mat4::from_rotation_y(sway_yaw)
+                    * Mat4::from_scale(Vec3::splat(scale));
+                let inst = InstanceRaw::new(mat, [0.025, 0.030, 0.042, 1.0], 0.0);
+                let pal = self.evaluate_skin_palette(mesh_id, &self.menu_monster_anim);
+                skinned_entries.push((mesh_id, inst, pal));
+            }
+        }
         }
 
         let skinned_draws: Vec<(&str, InstanceRaw, &[[f32; 16]; MAX_JOINTS])> = skinned_entries
@@ -2087,11 +2233,34 @@ impl GameApp for MinigoreApp {
             .map(|(id, inst, pal)| (*id, *inst, pal))
             .collect();
 
-        let mut point_lights = self.vfx.collect_point_lights_with_loots(
-            self.sim.player(),
-            self.sim.active_scene(),
-            self.sim.loots(),
-        );
+        let mut point_lights = if self.sim.screen == GameScreen::MainMenu {
+            let flash = self.menu_storm.intensity();
+            let mut lights = Vec::with_capacity(2);
+            // Focused moonlight foreground rim on hero only (kept short so monsters stay in darkness).
+            lights.push(engine_renderer::PointLightGpu::new(
+                Vec3::new(0.6, 1.8, 2.2),
+                5.0,
+                [0.58, 0.72, 0.96],
+                2.25 + 1.2 * flash,
+            ));
+            if flash > 0.04 {
+                let bolt_xs = [-2.0_f32, 2.2, 0.4, 3.6];
+                let bolt_x = bolt_xs[(self.menu_storm.strike_count as usize) % bolt_xs.len()];
+                lights.push(engine_renderer::PointLightGpu::new(
+                    Vec3::new(bolt_x, 5.5, -13.5),
+                    34.0,
+                    [0.70, 0.85, 1.0],
+                    20.0 * flash,
+                ));
+            }
+            lights
+        } else {
+            self.vfx.collect_point_lights_with_loots(
+                self.sim.player(),
+                self.sim.active_scene(),
+                self.sim.loots(),
+            )
+        };
         if matches!(
             self.sim.screen,
             GameScreen::Playing | GameScreen::Paused | GameScreen::LevelUp
@@ -2117,6 +2286,11 @@ impl GameApp for MinigoreApp {
                 .and_then(|z| self.camera.world_to_screen(z.pos + Vec3::Y * 1.25, [w as f32, h as f32]))
         } else {
             None
+        };
+        let menu_lightning = if self.sim.screen == GameScreen::MainMenu {
+            (self.menu_storm.intensity(), self.menu_storm.strike_count)
+        } else {
+            (0.0, 0)
         };
 
         let submission = RenderSubmission {
@@ -2166,6 +2340,7 @@ impl GameApp for MinigoreApp {
                 cutscene_frame,
                 voice_playing_now,
                 zone_screen_pos,
+                menu_lightning,
             );
         });
 
@@ -2419,6 +2594,32 @@ mod tests {
             app.player_anim.current_time >= 0.8,
             "Death clip must advance during GameOver, got {}",
             app.player_anim.current_time
+        );
+    }
+
+    #[test]
+    fn menu_storm_lightning_triggers_double_flicker_and_decays_to_zero() {
+        let mut storm = MenuStormState::new();
+        assert_eq!(storm.intensity(), 0.0);
+
+        let mut saw_trigger = false;
+        let mut peak = 0.0_f32;
+        for _ in 0..50 {
+            if storm.update(0.05) {
+                saw_trigger = true;
+            }
+            peak = peak.max(storm.intensity());
+        }
+        assert!(saw_trigger, "storm must trigger initial lightning strike within 2.5s");
+        assert!(peak > 0.80, "lightning strike must reach bright peak, got {peak}");
+
+        for _ in 0..25 {
+            let _ = storm.update(0.05);
+        }
+        assert!(
+            storm.intensity() < 0.01,
+            "lightning flash must decay cleanly back to dark night, got {}",
+            storm.intensity()
         );
     }
 }

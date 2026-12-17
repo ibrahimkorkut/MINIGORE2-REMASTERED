@@ -50,6 +50,7 @@ fn main() -> anyhow::Result<()> {
                 let mut smoke_story_beat: Option<StoryBeat> = None;
                 let mut smoke_story_finale = false;
                 let mut smoke_story_zone = false;
+                let mut smoke_menu_lightning = false;
                 let mut i = 2;
                 while i < args.len() {
                     match args[i].as_str() {
@@ -236,6 +237,10 @@ fn main() -> anyhow::Result<()> {
                             smoke_story_finale = true;
                             i += 1;
                         }
+                        "--smoke-menu-lightning" => {
+                            smoke_menu_lightning = true;
+                            i += 1;
+                        }
                         _ => i += 1,
                     }
                 }
@@ -254,6 +259,7 @@ fn main() -> anyhow::Result<()> {
                     smoke_story_beat,
                     smoke_story_finale,
                     smoke_story_zone,
+                    smoke_menu_lightning,
                     screenshot_path,
                 );
             }
@@ -267,7 +273,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    run_windowed_game(None, false, None, None, None, None, false, false, false, false, None, None, false, false, None)
+    run_windowed_game(None, false, None, None, None, None, false, false, false, false, None, None, false, false, false, None)
 }
 
 fn print_usage() {
@@ -295,6 +301,7 @@ fn run_windowed_game(
     smoke_story_beat: Option<StoryBeat>,
     smoke_story_finale: bool,
     smoke_story_zone: bool,
+    smoke_menu_lightning: bool,
     screenshot_path: Option<std::path::PathBuf>,
 ) -> anyhow::Result<()> {
     let mut config = EngineConfig::load_or_default(CONFIG_PATH).sanitized();
@@ -320,7 +327,8 @@ fn run_windowed_game(
     .with_smoke_story_chapter(smoke_story_chapter)
     .with_smoke_story_beat(smoke_story_beat)
     .with_smoke_story_finale(smoke_story_finale)
-    .with_smoke_story_zone(smoke_story_zone);
+    .with_smoke_story_zone(smoke_story_zone)
+    .with_smoke_menu_lightning(smoke_menu_lightning);
     run_app(app, config, runner_cfg)
 }
 

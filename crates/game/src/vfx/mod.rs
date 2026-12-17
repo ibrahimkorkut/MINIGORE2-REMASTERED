@@ -626,6 +626,72 @@ impl VfxSystem {
         self.update_weather(dt, biome, player_pos);
     }
 
+    /// Drives pure diagonal thunderstorm rain around `center` for the Main Menu diorama (zero fireflies).
+    pub fn update_menu_storm(&mut self, dt: f32, center: Vec3, lightning_flash: f32) {
+        let dt = dt.clamp(0.0, 0.1);
+        self.active_biome = None;
+        while self.weather_motes.len() < MAX_WEATHER_MOTES {
+            self.weather_motes.push(Self::spawn_storm_rain_mote(
+                &mut self.rng,
+                center,
+                lightning_flash,
+            ));
+        }
+        for m in &mut self.weather_motes {
+            m.age += dt;
+            m.pos += m.vel * dt;
+            m.color = [
+                0.58 + 0.34 * lightning_flash,
+                0.72 + 0.24 * lightning_flash,
+                0.92 + 0.08 * lightning_flash,
+                0.78,
+            ];
+            m.hit_flash = 0.25 + 0.65 * lightning_flash;
+            if m.age >= m.ttl
+                || m.pos.y < 0.05
+                || m.pos.y > 12.0
+                || (m.pos.x - center.x).abs() > 16.0
+                || (m.pos.z - center.z).abs() > 16.0
+            {
+                *m = Self::spawn_storm_rain_mote(&mut self.rng, center, lightning_flash);
+            }
+        }
+        if self.weather_motes.len() > MAX_WEATHER_MOTES {
+            self.weather_motes.truncate(MAX_WEATHER_MOTES);
+        }
+    }
+
+    fn spawn_storm_rain_mote(rng: &mut StdRng, center: Vec3, lightning_flash: f32) -> Particle {
+        let offset_x = rng.gen_range(-14.0..14.0);
+        let offset_z = rng.gen_range(-14.0..8.0);
+        let scale_vec = Vec3::new(0.018, rng.gen_range(0.58..0.88), 0.018);
+        Particle {
+            kind: ParticleKind::WeatherMote,
+            mesh_id: MESH_VFX_CUBE,
+            pos: Vec3::new(center.x + offset_x, rng.gen_range(0.8..9.5), center.z + offset_z),
+            vel: Vec3::new(
+                rng.gen_range(2.2..3.4),
+                rng.gen_range(-18.5..-14.0),
+                rng.gen_range(0.5..1.2),
+            ),
+            gravity: 0.0,
+            drag: 0.0,
+            yaw: 0.0,
+            pitch: 0.19,
+            scale_start: scale_vec,
+            scale_end: scale_vec,
+            color: [
+                0.58 + 0.34 * lightning_flash,
+                0.72 + 0.24 * lightning_flash,
+                0.92 + 0.08 * lightning_flash,
+                0.78,
+            ],
+            hit_flash: 0.25 + 0.65 * lightning_flash,
+            age: 0.0,
+            ttl: rng.gen_range(0.55..1.1),
+        }
+    }
+
     fn update_weather(&mut self, dt: f32, biome: BiomeId, player_pos: Vec3) {
         let target_count = match biome {
             BiomeId::SnowyWilderness => MAX_WEATHER_MOTES,
@@ -1401,6 +1467,17 @@ mod tests {
             assert!(!model.primitives.is_empty());
             assert!(!model.primitives[0].vertices.is_empty());
             assert_eq!(model.primitives[0].indices.len() % 3, 0);
+        }
+    }
+
+    #[test]
+    fn menu_storm_populates_diagonal_rain_streaks() {
+        let mut vfx = VfxSystem::new();
+        vfx.update_menu_storm(0.016, Vec3::ZERO, 0.85);
+        assert_eq!(vfx.weather_motes.len(), MAX_WEATHER_MOTES);
+        for m in &vfx.weather_motes {
+            assert!(m.vel.y < -10.0, "storm rain must fall steeply, got {:?}", m.vel);
+            assert!(m.scale_start.y > m.scale_start.x * 10.0, "rain drop must be elongated streak");
         }
     }
 }

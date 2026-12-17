@@ -780,13 +780,14 @@ pub fn draw_ui(
     cutscene_frame: Option<(egui::TextureId, [f32; 2])>,
     voice_playing: bool,
     zone_screen_pos: Option<([f32; 2], bool)>,
+    menu_lightning: (f32, u32),
 ) -> UiAction {
     let mut action = UiAction::default();
     let return_screen_id = egui::Id::new("settings_return_screen");
 
     match sim.screen {
         GameScreen::MainMenu => {
-            draw_main_menu(ctx, sim, &mut action);
+            draw_main_menu(ctx, sim, menu_lightning, &mut action);
         }
         GameScreen::StorySelect => {
             draw_story_select(ctx, sim, &mut action);
@@ -853,7 +854,12 @@ pub fn draw_ui(
     action
 }
 
-fn draw_main_menu(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAction) {
+fn draw_main_menu(
+    ctx: &egui::Context,
+    sim: &mut GameSimulation,
+    menu_lightning: (f32, u32),
+    action: &mut UiAction,
+) {
     let settings_return_id = egui::Id::new("settings_return_screen");
     ctx.data_mut(|d| d.insert_temp(settings_return_id, GameScreen::MainMenu));
 
@@ -861,8 +867,83 @@ fn draw_main_menu(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut Ui
     let has_progress =
         sim.progression().total_kills > 0 || !sim.progression().completed_biomes.is_empty();
 
-    // 0. Atmospheric left-side smoked dark scrim so typography reads crisply over live 3D arena
+    // 0. Stormy rain streaks, lightning sky bolt/flash, and left-side smoked dark scrim
     let bg_painter = ctx.layer_painter(egui::LayerId::background());
+    let (lightning_flash, strike_count) = menu_lightning;
+    let t_ui = ctx.input(|i| i.time as f32);
+
+    if lightning_flash > 0.05 {
+        bg_painter.rect_filled(
+            screen_rect,
+            Rounding::ZERO,
+            Color32::from_rgba_unmultiplied(175, 210, 255, (48.0 * lightning_flash) as u8),
+        );
+
+        let anchor_frac = 0.68 + ((strike_count.wrapping_mul(37) % 20) as f32) * 0.01;
+        let bx0 = screen_rect.left() + screen_rect.width() * anchor_frac;
+        let by0 = screen_rect.top();
+        let top_h = screen_rect.height() * 0.34;
+        let segs: [(f32, f32); 7] = [
+            (0.0, 0.0),
+            (-18.0, 0.16),
+            (14.0, 0.33),
+            (-26.0, 0.51),
+            (10.0, 0.69),
+            (-14.0, 0.85),
+            (6.0, 1.0),
+        ];
+        let dir_flip = if strike_count % 2 == 0 { 1.0 } else { -1.0 };
+        let pts: Vec<Pos2> = segs
+            .iter()
+            .map(|&(dx, fy)| Pos2::new(bx0 + dx * dir_flip, by0 + fy * top_h))
+            .collect();
+        let glow_col =
+            Color32::from_rgba_unmultiplied(135, 185, 255, (110.0 * lightning_flash) as u8);
+        let halo_col =
+            Color32::from_rgba_unmultiplied(205, 232, 255, (185.0 * lightning_flash) as u8);
+        let core_col =
+            Color32::from_rgba_unmultiplied(255, 255, 255, (245.0 * lightning_flash) as u8);
+
+        for win in pts.windows(2) {
+            bg_painter.line_segment([win[0], win[1]], Stroke::new(11.0_f32, glow_col));
+            bg_painter.line_segment([win[0], win[1]], Stroke::new(4.5_f32, halo_col));
+            bg_painter.line_segment([win[0], win[1]], Stroke::new(1.8_f32, core_col));
+        }
+
+        // Two smaller side fork branches
+        let branch1 = [
+            pts[2],
+            pts[2] + EguiVec2::new(26.0 * dir_flip, 28.0),
+            pts[2] + EguiVec2::new(44.0 * dir_flip, 62.0),
+        ];
+        let branch2 = [
+            pts[4],
+            pts[4] + EguiVec2::new(-32.0 * dir_flip, 24.0),
+            pts[4] + EguiVec2::new(-48.0 * dir_flip, 52.0),
+        ];
+        for br in [branch1, branch2] {
+            for win in br.windows(2) {
+                bg_painter.line_segment([win[0], win[1]], Stroke::new(4.0_f32, glow_col));
+                bg_painter.line_segment([win[0], win[1]], Stroke::new(1.3_f32, core_col));
+            }
+        }
+    }
+
+    let rain_alpha = (68.0 + 57.0 * lightning_flash).clamp(0.0, 255.0) as u8;
+    let rain_col = Color32::from_rgba_unmultiplied(195, 222, 248, rain_alpha);
+    let y_cycle = screen_rect.height() + 160.0;
+    for idx in 0..115 {
+        let seed_x = ((idx as f32 * 0.618_034) % 1.0) * (screen_rect.width() + 200.0) - 100.0;
+        let speed = 580.0 + (idx % 6) as f32 * 75.0;
+        let y0 = (((idx as f32 * 91.7) + t_ui * speed) % y_cycle) - 80.0;
+        let x0 = seed_x + (y0 * 0.15);
+        let len = 48.0 + (idx % 4) as f32 * 14.0;
+        bg_painter.line_segment(
+            [Pos2::new(x0, y0), Pos2::new(x0 - len * 0.16, y0 + len)],
+            Stroke::new(if idx % 3 == 0 { 1.5_f32 } else { 1.0_f32 }, rain_col),
+        );
+    }
+
     let scrim_w = (screen_rect.width() * 0.46).clamp(380.0, 620.0);
     let slices = 32;
     for i in 0..slices {
