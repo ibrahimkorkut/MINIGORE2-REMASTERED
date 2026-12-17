@@ -1238,12 +1238,63 @@ impl GameSimulation {
 
         // Check team wipe: GameOver triggers only when zero connected players remain standing.
         if !any_standing_now && self.mission.status != MissionStatus::Failed {
+            let finalize_dead = |p: &mut PlayerState| {
+                if p.is_downed() || p.is_dead() {
+                    p.downed = false;
+                    p.hp = 0.0;
+                    p.downed_timer = 0.0;
+                    p.revive_progress = 0.0;
+                    p.rage_active_timer = 0.0;
+                    p.ability_active_timer = 0.0;
+                    p.dual_wield_timer = 0.0;
+                    p.death_elapsed = 0.0;
+                    p.anim_clip = "Death";
+                    p.anim_time = 0.0;
+                }
+            };
+            finalize_dead(&mut self.player);
+            for peer in &mut self.coop_peers {
+                if peer.connected {
+                    finalize_dead(&mut peer.player);
+                }
+            }
+
+            let death_pos = self.player.position;
+            self.pending_vfx.push(VfxEvent::BloodBurst {
+                pos: death_pos + Vec3::Y * 0.45,
+                count: 24,
+                scale: 1.15,
+            });
+            self.pending_vfx.push(VfxEvent::BloodDecal {
+                pos: death_pos,
+                scale: 1.25,
+            });
+            self.pending_vfx.push(VfxEvent::BloodDecal {
+                pos: death_pos + Vec3::new(0.32, 0.0, -0.35),
+                scale: 0.95,
+            });
+            self.pending_vfx.push(VfxEvent::BloodDecal {
+                pos: death_pos + Vec3::new(-0.28, 0.0, -0.55),
+                scale: 0.85,
+            });
+            self.projectiles.clear();
+
             self.mission.on_player_died();
             self.pending_audio.push(AudioTrigger::VoiceLine(
                 self.player.character.voice_pack(),
                 VoiceEvent::Death,
             ));
             self.screen = GameScreen::GameOver;
+        }
+    }
+
+    /// Advances dead player collapse timers while on the Game Over screen.
+    pub fn tick_game_over(&mut self, dt: f32) {
+        self.player.tick_dead(dt);
+        for peer in &mut self.coop_peers {
+            if peer.connected && peer.player.is_dead() {
+                peer.player.tick_dead(dt);
+            }
         }
     }
 
@@ -1840,6 +1891,70 @@ impl GameSimulation {
             RunUpgradeChoice::Passive(RunPassiveKind::AttackSpeed),
         ];
         self.screen = GameScreen::LevelUp;
+    }
+
+    /// Populates a realistic Game Over showcase with the hero lying dead in blood for `--screen gameover`.
+    pub fn setup_gameover_showcase(&mut self) {
+        self.mission.current_kills = 47;
+        self.mission.score = 3753;
+        self.mission.gold_earned = 266;
+        self.mission.elapsed_seconds = 34.0;
+        self.mission.current_wave = 2;
+        self.run_build.level = 4;
+
+        let p_pos = self.player.position;
+        for (idx, z) in self.zombies.iter_mut().enumerate() {
+            let offset = Vec2::new(z.pos.x - p_pos.x, z.pos.z - p_pos.z);
+            let dist = offset.length();
+            if dist < 2.2 {
+                let dir = if dist > 1e-3 {
+                    offset / dist
+                } else {
+                    let ang = (idx as f32) * 1.1;
+                    Vec2::new(ang.cos(), ang.sin())
+                };
+                z.pos.x = p_pos.x + dir.x * 2.4;
+                z.pos.z = p_pos.z + dir.y * 2.4;
+            }
+        }
+        for (idx, b) in self.bosses.iter_mut().enumerate() {
+            let offset = Vec2::new(b.pos.x - p_pos.x, b.pos.z - p_pos.z);
+            let dist = offset.length();
+            if dist < 3.0 {
+                let dir = if dist > 1e-3 {
+                    offset / dist
+                } else {
+                    let ang = (idx as f32) * 1.7 + 0.6;
+                    Vec2::new(ang.cos(), ang.sin())
+                };
+                b.pos.x = p_pos.x + dir.x * 3.2;
+                b.pos.z = p_pos.z + dir.y * 3.2;
+            }
+        }
+
+        self.player.armor = 0.0;
+        self.player.invuln_timer = 0.0;
+        self.player.take_damage(9999.0);
+        self.player.death_elapsed = 1.0;
+        self.player.anim_time = 1.4;
+        self.player.hit_flash = 0.0;
+        self.projectiles.clear();
+
+        self.pending_vfx.push(VfxEvent::BloodDecal {
+            pos: p_pos,
+            scale: 1.25,
+        });
+        self.pending_vfx.push(VfxEvent::BloodDecal {
+            pos: p_pos + Vec3::new(0.32, 0.0, -0.35),
+            scale: 0.95,
+        });
+        self.pending_vfx.push(VfxEvent::BloodDecal {
+            pos: p_pos + Vec3::new(-0.28, 0.0, -0.55),
+            scale: 0.85,
+        });
+
+        self.mission.on_player_died();
+        self.screen = GameScreen::GameOver;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2909,6 +3024,11 @@ fn apply_net_to_player(
     p.downed_timer = np.downed_timer;
     p.revive_progress = np.revive_progress;
     p.hit_flash = np.hit_flash;
+    if np.dead {
+        p.death_elapsed = p.death_elapsed.max(np.anim_time);
+    } else {
+        p.death_elapsed = 0.0;
+    }
     if !smooth_pos || np.downed || np.dead {
         p.anim_clip = id_to_anim(np.anim_id);
         p.anim_time = np.anim_time;
@@ -3342,5 +3462,36 @@ mod tests {
             audio.iter().any(|t| matches!(t, AudioTrigger::CutsceneVoice("dlg_ch01_boss_01"))),
             "Story boss cutscene must emit exclusive CutsceneVoice: {audio:?}"
         );
+    }
+
+    #[test]
+    fn solo_fatal_damage_enters_gameover_clears_projectiles_and_collapses_hero() {
+        let mut sim = GameSimulation::default();
+        sim.start_new_run(BiomeId::Forest, CharacterId::JohnHero, WeaponId::Shotgun);
+        sim.player.armor = 0.0;
+        sim.player.invuln_timer = 0.0;
+
+        // Fire a projectile so we verify GameOver clears mid-air projectiles.
+        sim.step(0.016, Vec2::ZERO, Vec3::new(0.0, 0.0, 8.0), true, false, false, false, None);
+        assert!(!sim.projectiles.is_empty());
+
+        sim.player.take_damage(9999.0);
+        sim.step(0.016, Vec2::ZERO, Vec3::Z, false, false, false, false, None);
+
+        assert_eq!(sim.screen, GameScreen::GameOver);
+        assert_eq!(sim.mission.status, MissionStatus::Failed);
+        assert!(sim.player.is_dead());
+        assert!(!sim.player.is_downed());
+        assert_eq!(sim.player.anim_clip, "Death");
+        assert!(sim.projectiles.is_empty(), "GameOver must clear frozen projectiles");
+
+        let vfx = sim.drain_vfx();
+        assert!(
+            vfx.iter().any(|ev| matches!(ev, VfxEvent::BloodDecal { .. })),
+            "GameOver must spawn blood pool decals under fallen hero"
+        );
+
+        sim.tick_game_over(0.8);
+        assert!((sim.player.death_fall_progress() - 1.0).abs() < 1e-4);
     }
 }

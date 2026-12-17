@@ -887,10 +887,15 @@ impl MinigoreApp {
 
     fn update_animations(&mut self, dt: f32) {
         let player = self.sim.player();
-        let player_loop = player.is_alive() && !player.is_downed() && player.anim_clip != "Hit";
-        self.player_anim
-            .play_with_loop(player.anim_clip, 0.12, player_loop);
-        self.player_anim.update(dt);
+        if player.is_dead() {
+            self.player_anim.play_with_loop("Death", 0.08, false);
+            self.player_anim.update(dt * 1.6);
+        } else {
+            let player_loop = player.is_alive() && !player.is_downed() && player.anim_clip != "Hit";
+            self.player_anim
+                .play_with_loop(player.anim_clip, 0.12, player_loop);
+            self.player_anim.update(dt);
+        }
 
         let mut active_peer_ids = HashSet::with_capacity(self.sim.coop_peers.len());
         for peer in &self.sim.coop_peers {
@@ -899,10 +904,15 @@ impl MinigoreApp {
                 .peer_anims
                 .entry(peer.peer_id)
                 .or_insert_with(|| AnimationPlayer::new(peer.player.anim_clip));
-            let looping =
-                peer.player.is_alive() && !peer.player.is_downed() && peer.player.anim_clip != "Hit";
-            anim.play_with_loop(peer.player.anim_clip, 0.12, looping);
-            anim.update(dt);
+            if peer.player.is_dead() {
+                anim.play_with_loop("Death", 0.08, false);
+                anim.update(dt * 1.6);
+            } else {
+                let looping =
+                    peer.player.is_alive() && !peer.player.is_downed() && peer.player.anim_clip != "Hit";
+                anim.play_with_loop(peer.player.anim_clip, 0.12, looping);
+                anim.update(dt);
+            }
         }
         self.peer_anims.retain(|id, _| active_peer_ids.contains(id));
 
@@ -1088,6 +1098,16 @@ impl GameApp for MinigoreApp {
             }
             if self.initial_screen == Some(GameScreen::LevelUp) {
                 self.sim.setup_levelup_showcase();
+            }
+            if self.initial_screen == Some(GameScreen::GameOver) {
+                self.sim.setup_gameover_showcase();
+                self.player_anim.play_with_loop("Death", 0.0, false);
+                self.player_anim.update(2.5);
+                let death_focus = self.sim.player().position + Vec3::new(3.05, 0.0, 0.15);
+                self.camera.target = death_focus;
+                self.camera.desired_target = death_focus;
+                self.camera.distance = 9.4;
+                self.camera.pitch_deg = 46.0;
             }
             let vfx_ev = self.sim.drain_vfx();
             self.vfx.consume_events(&vfx_ev);
@@ -1316,6 +1336,24 @@ impl GameApp for MinigoreApp {
                     Vec3::ZERO,
                 );
             }
+        } else if self.sim.screen == GameScreen::GameOver {
+            self.pending_fixed_input = PendingFixedInput::default();
+            self.sim.tick_game_over(ctx.time.dt);
+            self.update_animations(ctx.time.dt);
+            let vfx_events = self.sim.drain_vfx();
+            self.vfx.consume_events(&vfx_events);
+            self.vfx.update(
+                ctx.time.dt,
+                self.sim.active_scene().biome.id,
+                self.sim.player().position,
+            );
+            self.camera.update_shake(ctx.time.dt);
+            let death_focus = self.sim.player().position + Vec3::new(3.05, 0.0, 0.15);
+            let alpha = 1.0 - (-3.5 * ctx.time.dt.max(0.0)).exp();
+            self.camera.desired_target = death_focus;
+            self.camera.target = self.camera.target.lerp(death_focus, alpha);
+            self.camera.distance += (9.4 - self.camera.distance) * alpha;
+            self.camera.pitch_deg += (46.0 - self.camera.pitch_deg) * alpha;
         } else {
             self.pending_fixed_input = PendingFixedInput::default();
         }
@@ -1630,17 +1668,17 @@ impl GameApp for MinigoreApp {
                 player.model_scale()
             };
             let p_pos = if in_menu_showcase { Vec3::ZERO } else { player.position };
-            let p_mat = if !in_menu_showcase && player.is_downed() {
-                Mat4::from_translation(p_pos + Vec3::Y * 0.14)
-                    * Mat4::from_rotation_y(hero_yaw)
-                    * Mat4::from_rotation_x(1.25)
-                    * Mat4::from_scale(Vec3::splat(p_scale))
-            } else {
-                Mat4::from_translation(p_pos)
-                    * Mat4::from_rotation_y(hero_yaw)
-                    * Mat4::from_scale(Vec3::splat(p_scale))
-            };
-            let p_tint = if !in_menu_showcase && player.is_downed() {
+            let p_mat = compute_hero_render_transform(
+                p_pos,
+                hero_yaw,
+                p_scale,
+                !in_menu_showcase && player.is_downed(),
+                !in_menu_showcase && player.is_dead(),
+                player.death_fall_progress(),
+            );
+            let p_tint = if !in_menu_showcase && player.is_dead() {
+                [0.76, 0.66, 0.66, 1.0]
+            } else if !in_menu_showcase && player.is_downed() {
                 [1.35, 0.35, 0.25, 1.0]
             } else if is_beast {
                 [1.22, 0.88, 0.82, 1.0]
@@ -1649,6 +1687,8 @@ impl GameApp for MinigoreApp {
             };
             let p_flash = if in_menu_showcase {
                 0.0
+            } else if player.is_dead() {
+                (player.hit_flash * 2.5).min(0.6)
             } else if player.is_downed() {
                 0.35 + 0.35 * ((ctx.time.elapsed as f32) * 5.0).sin().abs()
             } else if is_beast {
@@ -1726,6 +1766,26 @@ impl GameApp for MinigoreApp {
                     weapon_id.mesh_id()
                 };
                 static_instances.push((weapon_mesh, InstanceRaw::from_matrix(w_mat)));
+            } else if !in_menu_showcase && player.is_dead() {
+                let fall = player.death_fall_progress();
+                let drop_pos = p_pos
+                    + Vec3::Y * (0.48 * p_scale * (1.0 - fall) + 0.08 * fall)
+                    + aim_fwd * (0.28 * p_scale)
+                    + right * ((0.38 + 0.42 * fall) * p_scale);
+                let w_mat = Mat4::from_translation(drop_pos)
+                    * Mat4::from_rotation_y(hero_yaw + 0.65 * fall)
+                    * Mat4::from_rotation_z(std::f32::consts::FRAC_PI_2 * fall)
+                    * Mat4::from_scale(Vec3::splat(p_scale * 1.05));
+                let active_slot = self.sim.weapons().active_slot();
+                let dw_active = self.sim.run_build.is_evolved(weapon_id)
+                    || active_slot.level >= 5
+                    || player.dual_wield_timer > 0.0;
+                let weapon_mesh = if dw_active {
+                    weapon_id.dw_mesh_id().unwrap_or_else(|| weapon_id.mesh_id())
+                } else {
+                    weapon_id.mesh_id()
+                };
+                static_instances.push((weapon_mesh, InstanceRaw::from_matrix(w_mat)));
             }
 
             // Active orbiting allied companions
@@ -1755,10 +1815,10 @@ impl GameApp for MinigoreApp {
                 ));
             }
 
-            // Remote co-op teammates (skinned character + weapon or downed beacon)
+            // Remote co-op teammates (skinned character + weapon, downed beacon, or dead on ground)
             if !in_menu_showcase {
                 for peer in &self.sim.coop_peers {
-                    if !peer.connected || !peer.player.is_alive() {
+                    if !peer.connected {
                         continue;
                     }
                     let pp = &peer.player;
@@ -1770,24 +1830,26 @@ impl GameApp for MinigoreApp {
                     };
                     let c_scale = if c_beast { 1.06 } else { pp.model_scale() };
                     let c_pos = pp.position;
-                    let c_mat = if pp.is_downed() {
-                        Mat4::from_translation(c_pos + Vec3::Y * 0.14)
-                            * Mat4::from_rotation_y(pp.yaw)
-                            * Mat4::from_rotation_x(1.25)
-                            * Mat4::from_scale(Vec3::splat(c_scale))
-                    } else {
-                        Mat4::from_translation(c_pos)
-                            * Mat4::from_rotation_y(pp.yaw)
-                            * Mat4::from_scale(Vec3::splat(c_scale))
-                    };
-                    let c_tint = if pp.is_downed() {
+                    let c_mat = compute_hero_render_transform(
+                        c_pos,
+                        pp.yaw,
+                        c_scale,
+                        pp.is_downed(),
+                        pp.is_dead(),
+                        pp.death_fall_progress(),
+                    );
+                    let c_tint = if pp.is_dead() {
+                        [0.74, 0.68, 0.72, 1.0]
+                    } else if pp.is_downed() {
                         [1.35, 0.35, 0.25, 1.0]
                     } else if pp.is_raging() {
                         [1.35, 0.72, 0.62, 1.0]
                     } else {
                         [0.92, 1.05, 1.15, 1.0]
                     };
-                    let c_flash = if pp.is_downed() {
+                    let c_flash = if pp.is_dead() {
+                        (pp.hit_flash * 2.5).min(0.6)
+                    } else if pp.is_downed() {
                         0.35 + 0.35 * ((ctx.time.elapsed as f32) * 5.0).sin().abs()
                     } else {
                         (pp.hit_flash * 4.0).min(1.8)
@@ -1807,7 +1869,7 @@ impl GameApp for MinigoreApp {
                             MESH_VFX_GLOW,
                             InstanceRaw::new(beacon_mat, [1.0, 0.25, 0.12, 0.92], 0.9),
                         ));
-                    } else {
+                    } else if pp.is_standing() {
                         let pfwd = pp.aim_direction();
                         let pright = Vec3::new(pfwd.z, 0.0, -pfwd.x);
                         let wid = peer.weapons.active_weapon();
@@ -2067,6 +2129,34 @@ impl GameApp for MinigoreApp {
     }
 }
 
+/// Computes the world-space model transform for a hero, tilting dead heroes flat onto the ground.
+pub(crate) fn compute_hero_render_transform(
+    pos: Vec3,
+    yaw: f32,
+    scale: f32,
+    is_downed: bool,
+    is_dead: bool,
+    death_fall_progress: f32,
+) -> Mat4 {
+    if is_dead {
+        let fall = death_fall_progress.clamp(0.0, 1.0);
+        Mat4::from_translation(pos + Vec3::Y * (0.18 * scale * fall))
+            * Mat4::from_rotation_y(yaw)
+            * Mat4::from_rotation_x(-0.68 * fall)
+            * Mat4::from_rotation_z(0.12 * fall)
+            * Mat4::from_scale(Vec3::splat(scale))
+    } else if is_downed {
+        Mat4::from_translation(pos + Vec3::Y * 0.14)
+            * Mat4::from_rotation_y(yaw)
+            * Mat4::from_rotation_x(1.25)
+            * Mat4::from_scale(Vec3::splat(scale))
+    } else {
+        Mat4::from_translation(pos)
+            * Mat4::from_rotation_y(yaw)
+            * Mat4::from_scale(Vec3::splat(scale))
+    }
+}
+
 fn static_mesh_id(id: &str) -> Option<&'static str> {
     match id {
         "prop_pine_tree" => Some("prop_pine_tree"),
@@ -2168,5 +2258,59 @@ mod tests {
         assert!((app.camera.pitch_deg - 42.0).abs() < 0.01);
         assert!((app.camera.distance - 11.2).abs() < 0.01);
         assert!(app.camera.yaw_deg.abs() < 0.01);
+    }
+
+    #[test]
+    fn dead_hero_render_transform_tilts_flat_onto_ground() {
+        let upright = compute_hero_render_transform(Vec3::ZERO, 0.0, 1.0, false, false, 0.0);
+        let dead = compute_hero_render_transform(Vec3::ZERO, 0.0, 1.0, false, true, 1.0);
+
+        let up_upright = upright.transform_vector3(Vec3::Y);
+        let up_dead = dead.transform_vector3(Vec3::Y);
+        assert!(up_upright.y > 0.99);
+        assert!(
+            up_dead.y < 0.80 && up_dead.z < -0.55,
+            "dead outer transform must tilt backward (-Z / ~39deg) to combine with Death clip (-50deg): {up_dead:?}"
+        );
+        assert!(
+            (dead.w_axis.y - 0.18).abs() < 1e-4,
+            "dead hero root should lift slightly above ground plane to prevent head clipping: {}",
+            dead.w_axis.y
+        );
+    }
+
+    #[test]
+    fn gameover_screen_ticks_death_collapse_and_death_animation() {
+        let mut app = MinigoreApp::new(true, None);
+        let mut ctx = EngineContext::new_headless(EngineConfig::default());
+        app.on_init(&mut ctx).expect("init");
+
+        app.sim.player_mut().armor = 0.0;
+        app.sim.player_mut().invuln_timer = 0.0;
+        app.sim.player_mut().take_damage(9999.0);
+        ctx.time.advance(1.0 / 60.0);
+        while ctx.time.consume_fixed_step() {
+            app.on_fixed_update(&mut ctx);
+        }
+        app.on_update(&mut ctx);
+        assert_eq!(app.sim.screen, GameScreen::GameOver);
+
+        for _ in 0..45 {
+            ctx.time.advance(1.0 / 60.0);
+            app.on_update(&mut ctx);
+        }
+
+        assert!(
+            (app.sim.player().death_fall_progress() - 1.0).abs() < 1e-3,
+            "GameOver updates must drive death collapse to 1.0, got {}",
+            app.sim.player().death_fall_progress()
+        );
+        assert_eq!(app.player_anim.current_clip, "Death");
+        assert!(!app.player_anim.looping);
+        assert!(
+            app.player_anim.current_time >= 0.8,
+            "Death clip must advance during GameOver, got {}",
+            app.player_anim.current_time
+        );
     }
 }

@@ -102,6 +102,10 @@ fn main() -> anyhow::Result<()> {
                                         start_playing = true;
                                         initial_screen = Some(GameScreen::LevelUp);
                                     }
+                                    "gameover" | "game_over" => {
+                                        start_playing = true;
+                                        initial_screen = Some(GameScreen::GameOver);
+                                    }
                                     "challenges" => {
                                         start_playing = false;
                                         initial_screen = Some(GameScreen::Challenges);

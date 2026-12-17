@@ -17,6 +17,7 @@ pub const DASH_SPEED: f32 = 21.0;
 pub const DOWNED_BLEEDOUT_SECS: f32 = 20.0;
 pub const REVIVE_DURATION_SECS: f32 = 2.5;
 pub const REVIVE_RADIUS: f32 = 2.4;
+pub const DEATH_FALL_DURATION_SECS: f32 = 0.75;
 
 /// Events emitted by `PlayerState::update` for the simulation to forward.
 #[derive(Debug, Default, Clone)]
@@ -53,6 +54,7 @@ pub struct PlayerState {
     pub downed: bool,
     pub downed_timer: f32,
     pub revive_progress: f32,
+    pub death_elapsed: f32,
     pub anim_clip: &'static str,
     pub anim_time: f32,
 }
@@ -91,6 +93,7 @@ impl PlayerState {
             downed: false,
             downed_timer: 0.0,
             revive_progress: 0.0,
+            death_elapsed: 0.0,
             anim_clip: "Idle",
             anim_time: 0.0,
         }
@@ -109,6 +112,34 @@ impl PlayerState {
     #[inline]
     pub fn is_alive(&self) -> bool {
         self.hp > 0.0
+    }
+
+    #[inline]
+    pub fn is_dead(&self) -> bool {
+        !self.is_alive()
+    }
+
+    /// Returns eased collapse progress in `[0.0, 1.0]` while dead on the ground.
+    #[inline]
+    pub fn death_fall_progress(&self) -> f32 {
+        if self.is_alive() {
+            return 0.0;
+        }
+        let t = (self.death_elapsed / DEATH_FALL_DURATION_SECS).clamp(0.0, 1.0);
+        1.0 - (1.0 - t).powi(3)
+    }
+
+    /// Advances corpse collapse and death animation timers after fatal damage.
+    pub fn tick_dead(&mut self, dt: f32) {
+        if self.is_alive() {
+            return;
+        }
+        let dt = dt.max(0.0);
+        self.death_elapsed += dt;
+        self.anim_time += dt;
+        self.hit_flash = (self.hit_flash - dt * 1.5).max(0.0);
+        self.velocity = Vec3::ZERO;
+        self.anim_clip = "Death";
     }
 
     #[inline]
@@ -265,6 +296,12 @@ impl PlayerState {
         self.hit_flash = 0.25;
         if !self.is_alive() {
             self.downed = false;
+            self.downed_timer = 0.0;
+            self.revive_progress = 0.0;
+            self.rage_active_timer = 0.0;
+            self.ability_active_timer = 0.0;
+            self.dual_wield_timer = 0.0;
+            self.death_elapsed = 0.0;
             self.anim_clip = "Death";
             self.anim_time = 0.0;
         } else {
@@ -288,6 +325,12 @@ impl PlayerState {
             self.downed = false;
             self.hp = 0.0;
             self.revive_progress = 0.0;
+            self.rage_active_timer = 0.0;
+            self.ability_active_timer = 0.0;
+            self.dual_wield_timer = 0.0;
+            self.death_elapsed = 0.0;
+            self.anim_clip = "Death";
+            self.anim_time = 0.0;
             true
         } else {
             false
@@ -299,6 +342,7 @@ impl PlayerState {
         self.downed = false;
         self.downed_timer = 0.0;
         self.revive_progress = 0.0;
+        self.death_elapsed = 0.0;
         self.hp = (self.max_hp * 0.5).max(1.0);
         self.invuln_timer = 1.5;
         self.anim_clip = "Idle";
@@ -340,13 +384,19 @@ impl PlayerState {
         physics: &PhysicsWorld,
     ) -> PlayerStepEvents {
         let mut events = PlayerStepEvents::default();
-        self.anim_time += dt;
 
         if !self.is_standing() {
-            self.velocity = Vec3::ZERO;
-            self.anim_clip = "Death";
+            if self.is_dead() {
+                self.tick_dead(dt);
+            } else {
+                self.anim_time += dt;
+                self.velocity = Vec3::ZERO;
+                self.anim_clip = "Death";
+            }
             return events;
         }
+
+        self.anim_time += dt;
 
         self.dash_cooldown = (self.dash_cooldown - dt).max(0.0);
         self.dash_timer = (self.dash_timer - dt).max(0.0);
@@ -523,5 +573,30 @@ mod tests {
         assert!(ev.triggered_rage);
         assert!(player.is_raging());
         assert!(ev.audio.contains(&AudioTrigger::RageActivate));
+    }
+
+    #[test]
+    fn fatal_damage_sets_dead_state_and_ticks_fall_progress() {
+        let mut player = PlayerState::new(CharacterId::JohnHero, 0.0, 0.0, 0.0);
+        player.clovers = 3;
+        assert!(player.try_activate_rage());
+        assert!(player.is_raging());
+        player.invuln_timer = 0.0;
+
+        player.take_damage(9999.0);
+        assert!(player.is_dead());
+        assert!(!player.is_alive());
+        assert!(!player.is_downed());
+        assert!(!player.is_raging());
+        assert_eq!(player.anim_clip, "Death");
+        assert_eq!(player.death_fall_progress(), 0.0);
+
+        player.tick_dead(DEATH_FALL_DURATION_SECS * 0.5);
+        let mid = player.death_fall_progress();
+        assert!(mid > 0.5 && mid < 1.0, "expected eased progress in (0.5, 1.0), got {mid}");
+
+        player.tick_dead(DEATH_FALL_DURATION_SECS);
+        assert!((player.death_fall_progress() - 1.0).abs() < 1e-5);
+        assert_eq!(player.velocity, Vec3::ZERO);
     }
 }
