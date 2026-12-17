@@ -9,7 +9,9 @@
 A complete modern 3D top-down twin-stick zombie survival shooter remastered from scratch on a **custom 10-crate Rust game engine** (`wgpu 22` PBR, `Bevy ECS`, `Rapier3D`, `Kira`, `egui-wgpu`, `iroh 1.7` P2P) and a **Blender 5.2** asset pipeline.
 
 <!-- PERMANENT HERO BANNER GIF: DO NOT REPLACE ON FUTURE COMMITS OR RELEASES -->
-![Minigore 2: Zombies Remastered](documentation/hero_banner.gif)
+<p align="center">
+  <img src="documentation/hero_banner.gif" alt="Minigore 2: Zombies Remastered" width="100%">
+</p>
 
 ---
 

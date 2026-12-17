@@ -15,7 +15,7 @@ Whenever this project receives an update (new feature, asset refresh, UI change,
    - Capture live Vulkan screenshots for every visual or gameplay change (`--smoke-test-frames 16 --screen ... --screenshot documentation\...`) and inspect them before publishing.
 4. **Update Release Notes & Commit**:
    - Update `README.md` / `documentation/PROGRESS.md` if user-facing features or metrics changed.
-   - **PERMANENT `README.md` HERO GIF RULE**: Keep `![Minigore 2: Zombies Remastered](documentation/hero_banner.gif)` (with its `<!-- PERMANENT HERO BANNER GIF -->` comment) permanently in place at the top of `README.md` across ALL future commits and releases. Never replace or remove `documentation/hero_banner.gif` from the top hero slot.
+   - **PERMANENT `README.md` HERO GIF RULE**: Keep `<img src="documentation/hero_banner.gif" alt="Minigore 2: Zombies Remastered" width="100%">` (inside `<p align="center">...</p>` with its `<!-- PERMANENT HERO BANNER GIF -->` comment) permanently in place at the top of `README.md` across ALL future commits and releases. Never replace or remove `documentation/hero_banner.gif` from the top hero slot.
    - Author `documentation/release_notes_v<X.Y>.md` describing every change clearly in Markdown and embedding the verified screenshots via `https://raw.githubusercontent.com/ibrahimkorkut/MINIGORE2-REMASTERED/v<X.Y>/documentation/<file>.png`.
    - Commit and push `main` (`git push origin main`).
 5. **Publish GitHub Release**:
