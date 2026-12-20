@@ -2,6 +2,7 @@
 
 use crate::challenges::ChallengeId;
 use crate::loot::DEFAULT_MAGNET_RADIUS;
+use crate::tr_mark;
 use crate::types::{CharacterId, WeaponId};
 use engine_scene::BiomeId;
 use serde::{Deserialize, Serialize};
@@ -27,10 +28,10 @@ impl UpgradeKind {
 
     pub const fn display_name(self) -> &'static str {
         match self {
-            UpgradeKind::MaxHp => "Vitality Boost",
-            UpgradeKind::MoveSpeed => "Agility Boots",
-            UpgradeKind::Armor => "Reinforced Armor",
-            UpgradeKind::MagnetRadius => "Loot Magnet",
+            UpgradeKind::MaxHp => tr_mark!("Vitality Boost"),
+            UpgradeKind::MoveSpeed => tr_mark!("Agility Boots"),
+            UpgradeKind::Armor => tr_mark!("Reinforced Armor"),
+            UpgradeKind::MagnetRadius => tr_mark!("Loot Magnet"),
         }
     }
 }

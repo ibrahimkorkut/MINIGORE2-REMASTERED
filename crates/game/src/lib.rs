@@ -5,6 +5,7 @@ pub mod bosses;
 pub mod challenges;
 pub mod combat;
 pub mod enemies;
+pub mod i18n;
 pub mod loot;
 pub mod missions;
 pub mod player;

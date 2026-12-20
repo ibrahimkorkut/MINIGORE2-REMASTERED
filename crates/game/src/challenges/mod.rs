@@ -1,5 +1,7 @@
 //! Challenge objectives encouraging varied builds, weapons, and boss encounters.
 
+use crate::i18n::{tr_fmt, tr_raw};
+use crate::tr_mark;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -26,23 +28,23 @@ impl ChallengeId {
 
     pub const fn title(self) -> &'static str {
         match self {
-            ChallengeId::HordeSlayer100 => "Horde Slayer",
-            ChallengeId::Untouchable45s => "Untouchable Footwork",
-            ChallengeId::WeaponEvolutionist => "Apex Engineer",
-            ChallengeId::ShotgunSurgeon40 => "Buckshot Virtuoso",
-            ChallengeId::BossVanquisher => "Giant Killer",
-            ChallengeId::LootHoarder60 => "Relic Scavenger",
+            ChallengeId::HordeSlayer100 => tr_mark!("Horde Slayer"),
+            ChallengeId::Untouchable45s => tr_mark!("Untouchable Footwork"),
+            ChallengeId::WeaponEvolutionist => tr_mark!("Apex Engineer"),
+            ChallengeId::ShotgunSurgeon40 => tr_mark!("Buckshot Virtuoso"),
+            ChallengeId::BossVanquisher => tr_mark!("Giant Killer"),
+            ChallengeId::LootHoarder60 => tr_mark!("Relic Scavenger"),
         }
     }
 
     pub const fn description(self) -> &'static str {
         match self {
-            ChallengeId::HordeSlayer100 => "Eliminate 100 enemies in a single run.",
-            ChallengeId::Untouchable45s => "Survive 45 consecutive seconds without taking damage.",
-            ChallengeId::WeaponEvolutionist => "Evolve any weapon during a run.",
-            ChallengeId::ShotgunSurgeon40 => "Score 40 kills with the Pump Shotgun / Hellfire Flak.",
-            ChallengeId::BossVanquisher => "Defeat a stage boss in Campaign or Endless.",
-            ChallengeId::LootHoarder60 => "Collect 60 coins, XP gems, or crates in one run.",
+            ChallengeId::HordeSlayer100 => tr_mark!("Eliminate 100 enemies in a single run."),
+            ChallengeId::Untouchable45s => tr_mark!("Survive 45 consecutive seconds without taking damage."),
+            ChallengeId::WeaponEvolutionist => tr_mark!("Evolve any weapon during a run."),
+            ChallengeId::ShotgunSurgeon40 => tr_mark!("Score 40 kills with the Pump Shotgun / Hellfire Flak."),
+            ChallengeId::BossVanquisher => tr_mark!("Defeat a stage boss in Campaign or Endless."),
+            ChallengeId::LootHoarder60 => tr_mark!("Collect 60 coins, XP gems, or crates in one run."),
         }
     }
 
@@ -107,8 +109,9 @@ impl RunChallengeTracker {
                 completed.push(ch);
                 let reward = ch.reward_gold();
                 gold += reward;
+                let localized_title = tr_raw(ch.title()).to_uppercase();
                 self.recent_toast = Some((
-                    format!("CHALLENGE COMPLETE: {} (+{}G)", ch.title().to_uppercase(), reward),
+                    tr_fmt("CHALLENGE COMPLETE: {} (+{}G)", &[&localized_title, &reward]),
                     4.0,
                 ));
             }

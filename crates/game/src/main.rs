@@ -3,12 +3,13 @@
 use anyhow::{bail, Context};
 use engine_assets::{load_manifest_assets, load_texture, AssetManifest};
 use engine_audio::AudioManager;
-use engine_core::{init_logging, run_app, AppRunnerConfig, EngineConfig, GraphicsPreset};
+use engine_core::{init_logging, run_app, AppRunnerConfig, EngineConfig, GraphicsPreset, Language};
 use engine_scene::BiomeId;
 use game::app::{AudioManifestEntry, ALL_AUDIO_IDS, AUDIO_MANIFEST_PATH, CONFIG_PATH, MANIFEST_PATH};
 use game::progression::ProgressionState;
 use game::story::cinematic_player::{cinematic_clip_path, validate_mgcv_file};
 use game::story::{lines_for_chapter_beat, StoryBeat};
+use game::ui::SettingsTab;
 use game::{CharacterId, GameScreen, GameSimulation, MinigoreApp, WeaponId};
 use glam::{Vec2, Vec3};
 use std::fs;
@@ -51,6 +52,8 @@ fn main() -> anyhow::Result<()> {
                 let mut smoke_story_finale = false;
                 let mut smoke_story_zone = false;
                 let mut smoke_menu_lightning = false;
+                let mut smoke_lang: Option<Language> = None;
+                let mut smoke_settings_tab: Option<SettingsTab> = None;
                 let mut i = 2;
                 while i < args.len() {
                     match args[i].as_str() {
@@ -234,6 +237,41 @@ fn main() -> anyhow::Result<()> {
                             smoke_menu_lightning = true;
                             i += 1;
                         }
+                        "--lang" => {
+                            if let Some(l) = args.get(i + 1) {
+                                let parsed = Language::from_code(l.as_str()).or_else(|| {
+                                    match l.to_ascii_lowercase().as_str() {
+                                        "chinese" | "zh-cn" => Some(Language::Chinese),
+                                        "spanish" => Some(Language::Spanish),
+                                        "english" => Some(Language::English),
+                                        "hindi" => Some(Language::Hindi),
+                                        "portuguese" => Some(Language::Portuguese),
+                                        "arabic" => Some(Language::Arabic),
+                                        "german" => Some(Language::German),
+                                        "italian" => Some(Language::Italian),
+                                        "russian" => Some(Language::Russian),
+                                        "turkish" => Some(Language::Turkish),
+                                        _ => None,
+                                    }
+                                });
+                                let lang = parsed.ok_or_else(|| {
+                                    anyhow::anyhow!("Unknown --lang value: {l} (expected zh, es, en, hi, pt, ar, de, it, ru, tr)")
+                                })?;
+                                smoke_lang = Some(lang);
+                            }
+                            i += 2;
+                        }
+                        "--settings-tab" => {
+                            if let Some(t) = args.get(i + 1) {
+                                smoke_settings_tab = Some(match t.to_ascii_lowercase().as_str() {
+                                    "graphics" | "gfx" => SettingsTab::Graphics,
+                                    "audio" | "game" => SettingsTab::AudioGame,
+                                    "language" | "lang" => SettingsTab::Language,
+                                    other => bail!("Unknown --settings-tab value: {other}"),
+                                });
+                            }
+                            i += 2;
+                        }
                         _ => i += 1,
                     }
                 }
@@ -253,6 +291,8 @@ fn main() -> anyhow::Result<()> {
                     smoke_story_finale,
                     smoke_story_zone,
                     smoke_menu_lightning,
+                    smoke_lang,
+                    smoke_settings_tab,
                     screenshot_path,
                 );
             }
@@ -266,7 +306,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    run_windowed_game(None, false, None, None, None, None, false, false, false, false, None, None, false, false, false, None)
+    run_windowed_game(None, false, None, None, None, None, false, false, false, false, None, None, false, false, false, None, None, None)
 }
 
 fn print_usage() {
@@ -275,7 +315,7 @@ fn print_usage() {
     println!("  minigore2_remastered                    Launch full playable game");
     println!("  minigore2_remastered --validate-assets  Validate all GLBs, LODs, clips, textures, WAVs, MGCVs");
     println!("  minigore2_remastered --benchmark-swarm N  Run 300-tick N-zombie simulation benchmark");
-    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--biome NAME] [--hero NAME] [--graphics-preset NAME] [--smoke-near-fence] [--smoke-trigger-ability] [--smoke-rage] [--smoke-showcase-v16] [--story-chapter N] [--smoke-story-beat intro|boss|victory] [--story-finale] [--screenshot PATH]  Render N live wgpu frames and exit");
+    println!("  minigore2_remastered --smoke-test-frames N [--menu] [--screen NAME] [--biome NAME] [--hero NAME] [--graphics-preset NAME] [--lang CODE] [--settings-tab graphics|audio|language] [--smoke-near-fence] [--smoke-trigger-ability] [--smoke-rage] [--smoke-showcase-v16] [--story-chapter N] [--smoke-story-beat intro|boss|victory] [--story-finale] [--screenshot PATH]  Render N live wgpu frames and exit");
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -295,12 +335,18 @@ fn run_windowed_game(
     smoke_story_finale: bool,
     smoke_story_zone: bool,
     smoke_menu_lightning: bool,
+    smoke_lang: Option<Language>,
+    smoke_settings_tab: Option<SettingsTab>,
     screenshot_path: Option<std::path::PathBuf>,
 ) -> anyhow::Result<()> {
     let mut config = EngineConfig::load_or_default(CONFIG_PATH).sanitized();
     if let Some(preset) = smoke_preset {
         config.apply_graphics_preset(preset);
     }
+    if let Some(lang) = smoke_lang {
+        config.language = lang;
+    }
+    game::i18n::set_language(config.language);
     let runner_cfg = AppRunnerConfig {
         title: "Minigore 2: Zombies Remastered".to_string(),
         smoke_test_frames,
@@ -321,7 +367,8 @@ fn run_windowed_game(
     .with_smoke_story_beat(smoke_story_beat)
     .with_smoke_story_finale(smoke_story_finale)
     .with_smoke_story_zone(smoke_story_zone)
-    .with_smoke_menu_lightning(smoke_menu_lightning);
+    .with_smoke_menu_lightning(smoke_menu_lightning)
+    .with_smoke_settings_tab(smoke_settings_tab);
     run_app(app, config, runner_cfg)
 }
 

@@ -1,8 +1,9 @@
 //! Non-blocking iroh 1.7 P2P Host/Client session manager for 2-4 player co-op.
 
 use crate::protocol::{
-    decode_packet, decode_room_code, encode_packet, encode_room_code, NetLobbyPlayer,
-    NetLobbyState, NetMessage, NetMode, NetPlayerInput, NetWorldSnapshot, ALPN, MAX_COOP_PLAYERS,
+    decode_packet, decode_room_code, derive_room_secret_key, encode_packet,
+    generate_short_room_code, normalize_short_room_code, NetLobbyPlayer, NetLobbyState, NetMessage,
+    NetMode, NetPlayerInput, NetWorldSnapshot, ALPN, MAX_COOP_PLAYERS,
 };
 use anyhow::{anyhow, bail};
 use iroh::{endpoint::presets, Endpoint};
@@ -179,10 +180,12 @@ impl NetSession {
                 .enable_all()
                 .build()?,
         );
+        let display_code =
+            normalize_short_room_code(room_code).unwrap_or_else(|| room_code.trim().to_string());
         let status = Arc::new(RwLock::new(NetStatus {
             role: NetRole::Client,
             connected: false,
-            room_code: room_code.trim().to_string(),
+            room_code: display_code,
             local_peer_id: 0,
             ping_ms: 0,
             lobby: NetLobbyState::default(),
@@ -356,20 +359,23 @@ async fn run_host_loop(
     mut cmd_rx: mpsc::UnboundedReceiver<OutCmd>,
     mut shutdown_rx: watch::Receiver<bool>,
 ) -> anyhow::Result<()> {
+    let room_code = generate_short_room_code();
+    let secret_key = derive_room_secret_key(&room_code)?;
     let ep = Endpoint::builder(presets::N0)
+        .secret_key(secret_key)
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await?;
 
-    // Wait briefly for relay / public addr discovery, then publish Room Code.
-    let _ = tokio::time::timeout(Duration::from_millis(2000), ep.online()).await;
-    let initial_code = encode_room_code(&ep.addr())?;
+    // Wait for relay/public addr discovery & Pkarr publish before advertising the 5-char code.
+    let _ = tokio::time::timeout(Duration::from_secs(4), ep.online()).await;
+    tokio::time::sleep(Duration::from_millis(350)).await;
     {
         if let Ok(mut st) = status.write() {
             st.connected = true;
-            st.room_code = initial_code.clone();
-            st.lobby.room_code = initial_code;
-            st.status_text = "Room live — Share Room Code".to_string();
+            st.room_code = room_code.clone();
+            st.lobby.room_code = room_code;
+            st.status_text = "Room live — Share 5-char Room Code".to_string();
         }
     }
 
@@ -420,15 +426,6 @@ async fn run_host_loop(
                 }
             }
             _ = ping_tick.tick() => {
-                // Keep room_code updated if addresses evolved.
-                if let Ok(fresh_code) = encode_room_code(&ep.addr()) {
-                    if let Ok(mut st) = status.write() {
-                        if st.room_code != fresh_code {
-                            st.room_code = fresh_code.clone();
-                            st.lobby.room_code = fresh_code;
-                        }
-                    }
-                }
                 ping_seq += 1;
                 ping_sent_at.insert(ping_seq, Instant::now());
                 if ping_sent_at.len() > 16 {
@@ -630,9 +627,45 @@ async fn run_client_loop(
     mut shutdown_rx: watch::Receiver<bool>,
 ) -> anyhow::Result<()> {
     let ep = Endpoint::bind(presets::N0).await?;
-    let conn = tokio::time::timeout(Duration::from_secs(12), ep.connect(addr, ALPN))
-        .await
-        .map_err(|_| anyhow!("Timed out reaching host via iroh P2P"))??;
+    let _ = tokio::time::timeout(Duration::from_secs(3), ep.online()).await;
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(18);
+    let mut last_err;
+    let conn = loop {
+        if *shutdown_rx.borrow() {
+            ep.close().await;
+            return Ok(());
+        }
+        let attempt = tokio::time::timeout(Duration::from_secs(6), ep.connect(addr.clone(), ALPN));
+        tokio::select! {
+            _ = shutdown_rx.changed() => {
+                if *shutdown_rx.borrow() {
+                    ep.close().await;
+                    return Ok(());
+                }
+                continue;
+            }
+            res = attempt => {
+                match res {
+                    Ok(Ok(c)) => break c,
+                    Ok(Err(e)) => last_err = e.to_string(),
+                    Err(_) => last_err = "Attempt timed out".to_string(),
+                }
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            bail!("Timed out reaching host via iroh P2P: {last_err}");
+        }
+        tokio::select! {
+            _ = shutdown_rx.changed() => {
+                if *shutdown_rx.borrow() {
+                    ep.close().await;
+                    return Ok(());
+                }
+            }
+            _ = tokio::time::sleep(Duration::from_millis(700)) => {}
+        }
+    };
 
     let (mut send, mut recv) = conn.open_bi().await?;
     write_frame(
@@ -783,8 +816,46 @@ async fn run_client_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{NetVfxHint, NetZombieState};
+    use crate::protocol::{
+        derive_room_endpoint_id, encode_room_code, NetVfxHint, NetZombieState, SHORT_CODE_LEN,
+    };
     use std::str::FromStr;
+
+    #[test]
+    fn short_room_code_generation_and_normalization_work() {
+        for _ in 0..20 {
+            let code = generate_short_room_code();
+            assert_eq!(code.len(), SHORT_CODE_LEN);
+            assert_eq!(normalize_short_room_code(&code).as_deref(), Some(code.as_str()));
+        }
+
+        // Case-insensitive, optional MG2- prefix, spaces/hyphens stripped
+        assert_eq!(normalize_short_room_code("k7m9p").as_deref(), Some("K7M9P"));
+        assert_eq!(
+            normalize_short_room_code("MG2-K7M9P").as_deref(),
+            Some("K7M9P")
+        );
+        assert_eq!(
+            normalize_short_room_code(" mg2-k7-m9p ").as_deref(),
+            Some("K7M9P")
+        );
+
+        // Rejects ambiguous characters (0, 1, I, L, O) and wrong lengths
+        assert_eq!(normalize_short_room_code("K7M90"), None);
+        assert_eq!(normalize_short_room_code("K7M91"), None);
+        assert_eq!(normalize_short_room_code("K7M9I"), None);
+        assert_eq!(normalize_short_room_code("K7M9L"), None);
+        assert_eq!(normalize_short_room_code("K7M9O"), None);
+        assert_eq!(normalize_short_room_code("K7M9"), None);
+        assert_eq!(normalize_short_room_code("K7M9PQ"), None);
+
+        // Deterministic EndpointId derivation
+        let sk = derive_room_secret_key("k7m9p").expect("derive secret key");
+        let id1 = derive_room_endpoint_id("K7M9P").expect("derive id");
+        let id2 = decode_room_code("MG2-k7m9p").expect("decode short code").id;
+        assert_eq!(sk.public(), id1);
+        assert_eq!(id1, id2);
+    }
 
     #[test]
     fn room_code_roundtrip_encodes_and_decodes_endpoint_addr() {
@@ -874,12 +945,17 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        assert!(!code.is_empty(), "host should publish non-empty Room Code");
+        assert_eq!(code.len(), SHORT_CODE_LEN, "expected 5-char room code, got {code}");
+        assert_eq!(
+            normalize_short_room_code(&code).as_deref(),
+            Some(code.as_str()),
+            "host room code must be valid 5-char short code"
+        );
 
         let mut client =
             NetSession::join(&code, "Buddy".into(), 1, 0).expect("start client");
 
-        let join_deadline = Instant::now() + Duration::from_secs(12);
+        let join_deadline = Instant::now() + Duration::from_secs(20);
         let mut client_welcomed = false;
         let mut host_saw_peer = false;
         while Instant::now() < join_deadline {

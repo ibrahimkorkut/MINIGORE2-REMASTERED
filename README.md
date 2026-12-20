@@ -17,6 +17,14 @@ A complete modern 3D top-down twin-stick zombie survival shooter remastered from
 
 ## Key Features
 
+- **Full 10-Language Localization, Multi-Script Fonts & Layout Auto-Fit (`V2.7`)**:
+  - Added a dedicated **`LANGUAGE`** tab in Settings (plus a quick link in `AUDIO & GAME`) with live switching across **10 languages**: **Chinese (`中文`)**, **Spanish (`Español`)**, **English**, **Hindi (`हिन्दी`)**, **Portuguese (`Português`)**, **Arabic (`العربية`)**, **German (`Deutsch`)**, **Italian (`Italiano`)**, **Russian (`Русский`)**, and **Turkish (`Türkçe`)**, persisted in `minigore2_config.toml`.
+  - Localized all **631 UI keys × 9 translation tables (`5,679` entries)** covering menus, HUD, Settings, Online Co-op, 26 heroes, 15 weapons, 20 stages, 22 passives, 15 weapon evolutions, 4 tactical cards, 6 challenges, 7 story chapters, and voiced cutscene dialogues.
+  - Bundled SIL OFL multi-script **Noto Bold** fallback fonts (`NotoSans-Bold.ttf`, `NotoSansDevanagari-Bold.ttf`, `NotoSansArabic-Bold.ttf`, and a compact `1.11 MB` GB2312 + game-text subset `NotoSansSC-Bold.ttf` built via `tools/build_cjk_font.py`).
+  - Implemented pure-Rust **Arabic contextual letter joining + BiDi visual reordering + logical word-wrap**, **Hindi Devanagari `ि` matra reordering**, **Turkish-aware uppercasing (`i→İ`/`ı→I`)**, and `fit_font_id` auto-fitting with uniform `gfx_rtx_grid` alignment so every script renders cleanly with zero tofu boxes and zero clipping.
+  - Enforced permanent CI/test gates (`every_language_is_complete`, `all_translations_have_font_glyphs`, `biome_display_keys_match_engine_scene`, `graphics_preset_keys_match_engine_core`) plus `AGENTS.md` policy so every future update stays optimized across all 10 languages.
+  - Shortened P2P co-op room codes to easy-to-share **5-character codes** (e.g. `K7M9P`).
+
 - **Smooth Storm Silhouettes, RTX Hero Lighting, Beast Claws, 20 Stages & Roguelike Expansion (`V2.6`)**:
   - Upgraded the rainy night Main Menu with mist-dissolved smooth monster silhouette emergence/fading, tightened 3-point RTX hero studio lighting, and balanced color grading so John Gore pops cleanly against the dark stormy backdrop.
   - Expanded Roguelike Level-Up progression to **22 run passives**, **4 instant tactical cards**, active-weapon preference, anti-repeat filtering, weapon rank-up capping, and `[R]` Reroll support.

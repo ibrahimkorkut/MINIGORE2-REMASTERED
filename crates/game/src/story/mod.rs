@@ -2,6 +2,7 @@
 
 pub mod cinematic_player;
 
+use crate::tr_mark;
 use crate::types::{BossKind, CharacterId};
 use engine_scene::BiomeId;
 use glam::Vec3;
@@ -17,9 +18,9 @@ pub enum StoryBeat {
 impl StoryBeat {
     pub const fn badge_label(self) -> &'static str {
         match self {
-            StoryBeat::Intro => "CHAPTER INTRO",
-            StoryBeat::BossIntro => "BOSS ENCOUNTER",
-            StoryBeat::Victory => "CHAPTER CLEARED",
+            StoryBeat::Intro => tr_mark!("CHAPTER INTRO"),
+            StoryBeat::BossIntro => tr_mark!("BOSS ENCOUNTER"),
+            StoryBeat::Victory => tr_mark!("CHAPTER CLEARED"),
         }
     }
 
@@ -107,9 +108,9 @@ impl CutsceneTriggerZone {
 
     pub fn prompt_label(&self) -> &'static str {
         match self.beat {
-            StoryBeat::Intro => "STORY INTRO",
-            StoryBeat::BossIntro => "BOSS ENCOUNTER",
-            StoryBeat::Victory => "CHAPTER FINALE",
+            StoryBeat::Intro => tr_mark!("STORY INTRO"),
+            StoryBeat::BossIntro => tr_mark!("BOSS ENCOUNTER"),
+            StoryBeat::Victory => tr_mark!("CHAPTER FINALE"),
         }
     }
 }
@@ -117,85 +118,85 @@ impl CutsceneTriggerZone {
 pub const STORY_CHAPTERS: [StoryChapter; 7] = [
     StoryChapter {
         index: 0,
-        title: "CH.1 · THE ABDUCTION",
-        subtitle: "Whispering Forest",
+        title: tr_mark!("CH.1 · THE ABDUCTION"),
+        subtitle: tr_mark!("Whispering Forest"),
         biome: BiomeId::Forest,
         boss: BossKind::LumberjackTitan,
-        summary: "Metusalem snatches Jenny from the woods. Break through the undead logging camp!",
+        summary: tr_mark!("Metusalem snatches Jenny from the woods. Break through the undead logging camp!"),
     },
     StoryChapter {
         index: 1,
-        title: "CH.2 · HOWL OF WORMWOLF",
-        subtitle: "Cursed Graveyard",
+        title: tr_mark!("CH.2 · HOWL OF WORMWOLF"),
+        subtitle: tr_mark!("Cursed Graveyard"),
         biome: BiomeId::Graveyard,
         boss: BossKind::Wormwolf,
-        summary: "Follow Metusalem's portal trail into the burial grounds guarded by Wormwolf.",
+        summary: tr_mark!("Follow Metusalem's portal trail into the burial grounds guarded by Wormwolf."),
     },
     StoryChapter {
         index: 2,
-        title: "CH.3 · FROST CITADEL",
-        subtitle: "Snowy Wilderness",
+        title: tr_mark!("CH.3 · FROST CITADEL"),
+        subtitle: tr_mark!("Snowy Wilderness"),
         biome: BiomeId::SnowyWilderness,
         boss: BossKind::WinterGeneral,
-        summary: "Battle Santa joins your hunt across the frozen plains against the Winter General.",
+        summary: tr_mark!("Battle Santa joins your hunt across the frozen plains against the Winter General."),
     },
     StoryChapter {
         index: 3,
-        title: "CH.4 · SCORCHED AMBUSH",
-        subtitle: "Scorched Desert",
+        title: tr_mark!("CH.4 · SCORCHED AMBUSH"),
+        subtitle: tr_mark!("Scorched Desert"),
         biome: BiomeId::Desert,
         boss: BossKind::CossackGeneral,
-        summary: "Uncle Jerry clears the desert dunes before the Cossack General traps the caravan.",
+        summary: tr_mark!("Uncle Jerry clears the desert dunes before the Cossack General traps the caravan."),
     },
     StoryChapter {
         index: 4,
-        title: "CH.5 · THE PIT AWAKENS",
-        subtitle: "Abandoned Village",
+        title: tr_mark!("CH.5 · THE PIT AWAKENS"),
+        subtitle: tr_mark!("Abandoned Village"),
         biome: BiomeId::AbandonedVillage,
         boss: BossKind::FrankensteinMonstrosity,
-        summary: "A cursed pit opens beneath the ruins—defeat Frankenstein to breach the inner woods.",
+        summary: tr_mark!("A cursed pit opens beneath the ruins—defeat Frankenstein to breach the inner woods."),
     },
     StoryChapter {
         index: 5,
-        title: "CH.6 · GATE OF SHADOWS",
-        subtitle: "Dark Forest",
+        title: tr_mark!("CH.6 · GATE OF SHADOWS"),
+        subtitle: tr_mark!("Dark Forest"),
         biome: BiomeId::DarkForest,
         boss: BossKind::NecromancerLord,
-        summary: "Storm through the rain-lashed Dark Forest and shatter the Necromancer's ritual.",
+        summary: tr_mark!("Storm through the rain-lashed Dark Forest and shatter the Necromancer's ritual."),
     },
     StoryChapter {
         index: 6,
-        title: "CH.7 · FINAL RESCUE",
-        subtitle: "Necro Boss Arena",
+        title: tr_mark!("CH.7 · FINAL RESCUE"),
+        subtitle: tr_mark!("Necro Boss Arena"),
         biome: BiomeId::BossArena,
         boss: BossKind::Metusalem,
-        summary: "Confront Metusalem inside his summoning pentagram and evacuate Jenny by chopper!",
+        summary: tr_mark!("Confront Metusalem inside his summoning pentagram and evacuate Jenny by chopper!"),
     },
 ];
 
 const CH1_INTRO: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "JOHN GORE",
+        speaker_name: tr_mark!("JOHN GORE"),
         portrait_file: "hero_john.png",
-        text: "Hold everything! Metusalem just tore open a rift in the forest and grabbed Jenny!",
+        text: tr_mark!("Hold everything! Metusalem just tore open a rift in the forest and grabbed Jenny!"),
         vox_id: Some("dlg_ch01_intro_01"),
         camera_target: Vec3::new(0.0, 1.05, -0.4),
         camera_pitch_deg: 17.0,
         camera_distance: 7.4,
     },
     DialogueLine {
-        speaker_name: "METUSALEM",
+        speaker_name: tr_mark!("METUSALEM"),
         portrait_file: "portrait_metusalem.png",
-        text: "Come find us in Hardland, little mortal! My undead legions will bury you before sunset!",
+        text: tr_mark!("Come find us in Hardland, little mortal! My undead legions will bury you before sunset!"),
         vox_id: Some("dlg_ch01_intro_02"),
         camera_target: Vec3::new(1.5, 1.35, -1.6),
         camera_pitch_deg: 15.0,
         camera_distance: 6.2,
     },
     DialogueLine {
-        speaker_name: "MERCHANT",
+        speaker_name: tr_mark!("MERCHANT"),
         portrait_file: "portrait_merchant.png",
-        text: "Take the shotgun, lad! Clear this woods and my wagon will follow your trail into Hardland.",
+        text: tr_mark!("Take the shotgun, lad! Clear this woods and my wagon will follow your trail into Hardland."),
         vox_id: Some("dlg_ch01_intro_03"),
         camera_target: Vec3::new(-1.8, 1.15, -0.8),
         camera_pitch_deg: 19.0,
@@ -205,18 +206,18 @@ const CH1_INTRO: &[DialogueLine] = &[
 
 const CH1_BOSS: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "LUMBERJACK TITAN",
+        speaker_name: tr_mark!("LUMBERJACK TITAN"),
         portrait_file: "portrait_lumberjack.png",
-        text: "Nobody leaves my timberline alive! Fresh meat for the woodchipper!",
+        text: tr_mark!("Nobody leaves my timberline alive! Fresh meat for the woodchipper!"),
         vox_id: Some("dlg_ch01_boss_01"),
         camera_target: Vec3::new(0.0, 1.45, -1.8),
         camera_pitch_deg: 16.0,
         camera_distance: 6.8,
     },
     DialogueLine {
-        speaker_name: "JOHN GORE",
+        speaker_name: tr_mark!("JOHN GORE"),
         portrait_file: "hero_john.png",
-        text: "Step aside, firewood—I have a rescue mission to finish!",
+        text: tr_mark!("Step aside, firewood—I have a rescue mission to finish!"),
         vox_id: Some("dlg_ch01_boss_02"),
         camera_target: Vec3::new(0.0, 1.05, 0.2),
         camera_pitch_deg: 18.0,
@@ -226,9 +227,9 @@ const CH1_BOSS: &[DialogueLine] = &[
 
 const CH1_VICTORY: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "MERCHANT",
+        speaker_name: tr_mark!("MERCHANT"),
         portrait_file: "portrait_merchant.png",
-        text: "Splendid shooting! Metusalem's portal glowed toward the Cursed Graveyard—let's move!",
+        text: tr_mark!("Splendid shooting! Metusalem's portal glowed toward the Cursed Graveyard—let's move!"),
         vox_id: Some("dlg_ch01_victory_01"),
         camera_target: Vec3::new(0.0, 1.2, -0.8),
         camera_pitch_deg: 18.0,
@@ -238,9 +239,9 @@ const CH1_VICTORY: &[DialogueLine] = &[
 
 const CH2_INTRO: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "JOHN GORE",
+        speaker_name: tr_mark!("JOHN GORE"),
         portrait_file: "hero_john.png",
-        text: "Graveyard mist and fresh claw marks... Jenny's scarf was dropped right beside this crypt.",
+        text: tr_mark!("Graveyard mist and fresh claw marks... Jenny's scarf was dropped right beside this crypt."),
         vox_id: Some("dlg_ch02_intro_01"),
         camera_target: Vec3::new(0.0, 1.05, -0.4),
         camera_pitch_deg: 17.0,
@@ -250,9 +251,9 @@ const CH2_INTRO: &[DialogueLine] = &[
 
 const CH2_BOSS: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "WORMWOLF",
+        speaker_name: tr_mark!("WORMWOLF"),
         portrait_file: "portrait_wormwolf.png",
-        text: "The earth belongs to the pack! Your bones will rattle in the mud!",
+        text: tr_mark!("The earth belongs to the pack! Your bones will rattle in the mud!"),
         vox_id: Some("dlg_ch02_boss_01"),
         camera_target: Vec3::new(0.0, 1.35, -1.6),
         camera_pitch_deg: 15.0,
@@ -262,9 +263,9 @@ const CH2_BOSS: &[DialogueLine] = &[
 
 const CH2_VICTORY: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "MERCHANT",
+        speaker_name: tr_mark!("MERCHANT"),
         portrait_file: "portrait_merchant.png",
-        text: "The alpha beast is down! Next tracks head north straight into the blizzard!",
+        text: tr_mark!("The alpha beast is down! Next tracks head north straight into the blizzard!"),
         vox_id: Some("dlg_ch02_victory_01"),
         camera_target: Vec3::new(0.0, 1.2, -0.6),
         camera_pitch_deg: 18.0,
@@ -274,9 +275,9 @@ const CH2_VICTORY: &[DialogueLine] = &[
 
 const CH3_INTRO: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "BATTLE SANTA",
+        speaker_name: tr_mark!("BATTLE SANTA"),
         portrait_file: "hero_santa.png",
-        text: "Ho-ho-hold your fire, Gore! Somebody put Metusalem on my extra-naughty list this winter!",
+        text: tr_mark!("Ho-ho-hold your fire, Gore! Somebody put Metusalem on my extra-naughty list this winter!"),
         vox_id: Some("dlg_ch03_intro_01"),
         camera_target: Vec3::new(0.2, 1.15, -0.6),
         camera_pitch_deg: 17.0,
@@ -286,9 +287,9 @@ const CH3_INTRO: &[DialogueLine] = &[
 
 const CH3_BOSS: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "WINTER GENERAL",
+        speaker_name: tr_mark!("WINTER GENERAL"),
         portrait_file: "portrait_winter.png",
-        text: "Freeze where you stand! None pass the frost bastion alive!",
+        text: tr_mark!("Freeze where you stand! None pass the frost bastion alive!"),
         vox_id: Some("dlg_ch03_boss_01"),
         camera_target: Vec3::new(0.0, 1.45, -1.6),
         camera_pitch_deg: 16.0,
@@ -298,9 +299,9 @@ const CH3_BOSS: &[DialogueLine] = &[
 
 const CH3_VICTORY: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "BATTLE SANTA",
+        speaker_name: tr_mark!("BATTLE SANTA"),
         portrait_file: "hero_santa.png",
-        text: "Jolly good demolition! Now head south toward the desert caravan before dusk!",
+        text: tr_mark!("Jolly good demolition! Now head south toward the desert caravan before dusk!"),
         vox_id: Some("dlg_ch03_victory_01"),
         camera_target: Vec3::new(0.0, 1.15, -0.4),
         camera_pitch_deg: 18.0,
@@ -310,9 +311,9 @@ const CH3_VICTORY: &[DialogueLine] = &[
 
 const CH4_INTRO: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "UNCLE JERRY",
+        speaker_name: tr_mark!("UNCLE JERRY"),
         portrait_file: "hero_jerry.png",
-        text: "Glad you made it out of that freezer, kiddo! Wait 'til my double-barrel warms up these sands!",
+        text: tr_mark!("Glad you made it out of that freezer, kiddo! Wait 'til my double-barrel warms up these sands!"),
         vox_id: Some("dlg_ch04_intro_01"),
         camera_target: Vec3::new(0.0, 1.10, -0.5),
         camera_pitch_deg: 17.0,
@@ -322,9 +323,9 @@ const CH4_INTRO: &[DialogueLine] = &[
 
 const CH4_BOSS: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "COSSACK GENERAL",
+        speaker_name: tr_mark!("COSSACK GENERAL"),
         portrait_file: "portrait_cossack.png",
-        text: "Sound the bugles! Trample the intruders into desert dust!",
+        text: tr_mark!("Sound the bugles! Trample the intruders into desert dust!"),
         vox_id: Some("dlg_ch04_boss_01"),
         camera_target: Vec3::new(0.0, 1.4, -1.5),
         camera_pitch_deg: 15.0,
@@ -334,9 +335,9 @@ const CH4_BOSS: &[DialogueLine] = &[
 
 const CH4_VICTORY: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "UNCLE JERRY",
+        speaker_name: tr_mark!("UNCLE JERRY"),
         portrait_file: "hero_jerry.png",
-        text: "Clean sweep! The abandoned village lies right past that canyon—watch the pit!",
+        text: tr_mark!("Clean sweep! The abandoned village lies right past that canyon—watch the pit!"),
         vox_id: Some("dlg_ch04_victory_01"),
         camera_target: Vec3::new(0.0, 1.15, -0.5),
         camera_pitch_deg: 18.0,
@@ -346,9 +347,9 @@ const CH4_VICTORY: &[DialogueLine] = &[
 
 const CH5_INTRO: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "JOHN GORE",
+        speaker_name: tr_mark!("JOHN GORE"),
         portrait_file: "hero_john.png",
-        text: "Look at the town square... something massive just burrowed up from beneath the flagstones!",
+        text: tr_mark!("Look at the town square... something massive just burrowed up from beneath the flagstones!"),
         vox_id: Some("dlg_ch05_intro_01"),
         camera_target: Vec3::new(0.2, 1.25, -1.0),
         camera_pitch_deg: 16.0,
@@ -358,9 +359,9 @@ const CH5_INTRO: &[DialogueLine] = &[
 
 const CH5_BOSS: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "FRANKENSTEIN",
+        speaker_name: tr_mark!("FRANKENSTEIN"),
         portrait_file: "portrait_frankenstein.png",
-        text: "GRRAAAH! LIGHTNING... FLESH... CRUSH!",
+        text: tr_mark!("GRRAAAH! LIGHTNING... FLESH... CRUSH!"),
         vox_id: Some("dlg_ch05_boss_01"),
         camera_target: Vec3::new(0.0, 1.5, -1.6),
         camera_pitch_deg: 15.0,
@@ -370,9 +371,9 @@ const CH5_BOSS: &[DialogueLine] = &[
 
 const CH5_VICTORY: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "MERCHANT",
+        speaker_name: tr_mark!("MERCHANT"),
         portrait_file: "portrait_merchant.png",
-        text: "Only the Dark Forest stands between us and Metusalem's altar. Stock up and march!",
+        text: tr_mark!("Only the Dark Forest stands between us and Metusalem's altar. Stock up and march!"),
         vox_id: Some("dlg_ch05_victory_01"),
         camera_target: Vec3::new(0.0, 1.2, -0.7),
         camera_pitch_deg: 18.0,
@@ -382,9 +383,9 @@ const CH5_VICTORY: &[DialogueLine] = &[
 
 const CH6_INTRO: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "JOHN GORE",
+        speaker_name: tr_mark!("JOHN GORE"),
         portrait_file: "hero_john.png",
-        text: "Lightning and rain... I can hear Metusalem's chanting just beyond the ancient treeline.",
+        text: tr_mark!("Lightning and rain... I can hear Metusalem's chanting just beyond the ancient treeline."),
         vox_id: Some("dlg_ch06_intro_01"),
         camera_target: Vec3::new(0.0, 1.1, -0.6),
         camera_pitch_deg: 17.0,
@@ -394,9 +395,9 @@ const CH6_INTRO: &[DialogueLine] = &[
 
 const CH6_BOSS: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "NECROMANCER LORD",
+        speaker_name: tr_mark!("NECROMANCER LORD"),
         portrait_file: "portrait_metusalem.png",
-        text: "Master Metusalem's ascension begins tonight! Drink the acid plague, fool!",
+        text: tr_mark!("Master Metusalem's ascension begins tonight! Drink the acid plague, fool!"),
         vox_id: Some("dlg_ch06_boss_01"),
         camera_target: Vec3::new(0.0, 1.4, -1.5),
         camera_pitch_deg: 16.0,
@@ -406,9 +407,9 @@ const CH6_BOSS: &[DialogueLine] = &[
 
 const CH6_VICTORY: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "JOHN GORE",
+        speaker_name: tr_mark!("JOHN GORE"),
         portrait_file: "hero_john.png",
-        text: "The outer barrier collapsed! Hang on, Jenny—I'm coming straight into the pentagram!",
+        text: tr_mark!("The outer barrier collapsed! Hang on, Jenny—I'm coming straight into the pentagram!"),
         vox_id: Some("dlg_ch06_victory_01"),
         camera_target: Vec3::new(0.0, 1.15, -0.6),
         camera_pitch_deg: 18.0,
@@ -418,9 +419,9 @@ const CH6_VICTORY: &[DialogueLine] = &[
 
 const CH7_INTRO: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "METUSALEM",
+        speaker_name: tr_mark!("METUSALEM"),
         portrait_file: "portrait_metusalem.png",
-        text: "At last, John Gore! Stand inside my summoning circle and witness the end of Hardland!",
+        text: tr_mark!("At last, John Gore! Stand inside my summoning circle and witness the end of Hardland!"),
         vox_id: Some("dlg_ch07_intro_01"),
         camera_target: Vec3::new(0.6, 1.3, -1.2),
         camera_pitch_deg: 16.0,
@@ -430,9 +431,9 @@ const CH7_INTRO: &[DialogueLine] = &[
 
 const CH7_BOSS: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "JOHN GORE",
+        speaker_name: tr_mark!("JOHN GORE"),
         portrait_file: "hero_john.png",
-        text: "Let Jenny go RIGHT NOW—or meet my double shotguns and sheep bombs, Metusalem!",
+        text: tr_mark!("Let Jenny go RIGHT NOW—or meet my double shotguns and sheep bombs, Metusalem!"),
         vox_id: Some("dlg_ch07_boss_01"),
         camera_target: Vec3::new(0.0, 1.25, -1.0),
         camera_pitch_deg: 16.0,
@@ -442,18 +443,18 @@ const CH7_BOSS: &[DialogueLine] = &[
 
 const CH7_VICTORY: &[DialogueLine] = &[
     DialogueLine {
-        speaker_name: "JENNY HUNTER",
+        speaker_name: tr_mark!("JENNY HUNTER"),
         portrait_file: "hero_jenny.png",
-        text: "You actually tore through seven hordes for me, John! Look—the rescue chopper is hovering right overhead!",
+        text: tr_mark!("You actually tore through seven hordes for me, John! Look—the rescue chopper is hovering right overhead!"),
         vox_id: Some("dlg_ch07_victory_01"),
         camera_target: Vec3::new(0.0, 1.45, -1.0),
         camera_pitch_deg: 17.0,
         camera_distance: 8.6,
     },
     DialogueLine {
-        speaker_name: "JOHN GORE",
+        speaker_name: tr_mark!("JOHN GORE"),
         portrait_file: "hero_john.png",
-        text: "Metusalem is finished and Hardland is ours. Grab the rope, Jenny—let's fly home!",
+        text: tr_mark!("Metusalem is finished and Hardland is ours. Grab the rope, Jenny—let's fly home!"),
         vox_id: Some("dlg_ch07_victory_02"),
         camera_target: Vec3::new(0.0, 1.35, -0.5),
         camera_pitch_deg: 16.0,
@@ -524,12 +525,14 @@ impl StoryCutsceneState {
     }
 
     pub fn is_line_fully_revealed(&self) -> bool {
-        let total = self.current_line().text.chars().count();
+        let total = crate::i18n::tr_raw(self.current_line().text).chars().count();
         (self.char_progress as usize) >= total
     }
 
+    /// Returns the revealed portion of the current dialogue line in *logical* character order.
+    /// Call `crate::i18n::shape_wrapped_for_display(&revealed, max_chars)` before drawing.
     pub fn revealed_text(&self) -> String {
-        let full = self.current_line().text;
+        let full = crate::i18n::tr_raw(self.current_line().text);
         let count = (self.char_progress as usize).min(full.chars().count());
         full.chars().take(count).collect()
     }
@@ -537,7 +540,7 @@ impl StoryCutsceneState {
     pub fn tick(&mut self, dt: f32) {
         let dt = dt.clamp(0.0, 0.1);
         self.camera_time += dt;
-        let max_chars = self.current_line().text.chars().count() as f32;
+        let max_chars = crate::i18n::tr_raw(self.current_line().text).chars().count() as f32;
         if self.char_progress < max_chars {
             self.char_progress = (self.char_progress + dt * 48.0).min(max_chars);
         }

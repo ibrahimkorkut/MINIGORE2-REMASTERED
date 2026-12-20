@@ -1,5 +1,6 @@
 //! Run-based roguelike XP, leveling, 22 passive upgrades, tactical cards, build archetypes, and 15 weapon evolutions.
 
+use crate::tr_mark;
 use crate::types::WeaponId;
 use rand::seq::SliceRandom;
 use rand::Rng;
@@ -91,28 +92,28 @@ impl RunPassiveKind {
 
     pub const fn display_name(self) -> &'static str {
         match self {
-            RunPassiveKind::Damage => "Hollow-Point Rounds",
-            RunPassiveKind::AttackSpeed => "Hair-Trigger Spring",
-            RunPassiveKind::ReloadSpeed => "Sleight of Hand",
-            RunPassiveKind::ProjectileSpeed => "Hyper Velocity Barrel",
-            RunPassiveKind::ProjectileCount => "Split-Shot Chamber",
-            RunPassiveKind::CriticalChance => "Eagle-Eye Optics",
-            RunPassiveKind::PickupRadius => "Magnetic Vacuum",
-            RunPassiveKind::MovementSpeed => "Adrenaline Stride",
-            RunPassiveKind::MaxHealth => "Combat Vitality",
-            RunPassiveKind::Armor => "Ballistic Plating",
-            RunPassiveKind::CritDamage => "Executioner Sight",
-            RunPassiveKind::PiercingRounds => "Tungsten Core",
-            RunPassiveKind::VampiricFangs => "Blood Leech",
-            RunPassiveKind::FrostbiteRounds => "Cryo Payload",
-            RunPassiveKind::BlastRadius => "Thermobaric Charge",
-            RunPassiveKind::ChainLightning => "Tesla Coil",
-            RunPassiveKind::CorpseExplosion => "Volatile Gore",
-            RunPassiveKind::DashCooldown => "Phantom Reflexes",
-            RunPassiveKind::CloverLuck => "Four-Leaf Fortune",
-            RunPassiveKind::XpAmplifier => "Combat Scholar",
-            RunPassiveKind::ThornsAura => "Barbed Chassis",
-            RunPassiveKind::BerserkFury => "Last Stand Fury",
+            RunPassiveKind::Damage => tr_mark!("Hollow-Point Rounds"),
+            RunPassiveKind::AttackSpeed => tr_mark!("Hair-Trigger Spring"),
+            RunPassiveKind::ReloadSpeed => tr_mark!("Sleight of Hand"),
+            RunPassiveKind::ProjectileSpeed => tr_mark!("Hyper Velocity Barrel"),
+            RunPassiveKind::ProjectileCount => tr_mark!("Split-Shot Chamber"),
+            RunPassiveKind::CriticalChance => tr_mark!("Eagle-Eye Optics"),
+            RunPassiveKind::PickupRadius => tr_mark!("Magnetic Vacuum"),
+            RunPassiveKind::MovementSpeed => tr_mark!("Adrenaline Stride"),
+            RunPassiveKind::MaxHealth => tr_mark!("Combat Vitality"),
+            RunPassiveKind::Armor => tr_mark!("Ballistic Plating"),
+            RunPassiveKind::CritDamage => tr_mark!("Executioner Sight"),
+            RunPassiveKind::PiercingRounds => tr_mark!("Tungsten Core"),
+            RunPassiveKind::VampiricFangs => tr_mark!("Blood Leech"),
+            RunPassiveKind::FrostbiteRounds => tr_mark!("Cryo Payload"),
+            RunPassiveKind::BlastRadius => tr_mark!("Thermobaric Charge"),
+            RunPassiveKind::ChainLightning => tr_mark!("Tesla Coil"),
+            RunPassiveKind::CorpseExplosion => tr_mark!("Volatile Gore"),
+            RunPassiveKind::DashCooldown => tr_mark!("Phantom Reflexes"),
+            RunPassiveKind::CloverLuck => tr_mark!("Four-Leaf Fortune"),
+            RunPassiveKind::XpAmplifier => tr_mark!("Combat Scholar"),
+            RunPassiveKind::ThornsAura => tr_mark!("Barbed Chassis"),
+            RunPassiveKind::BerserkFury => tr_mark!("Last Stand Fury"),
         }
     }
 
@@ -162,44 +163,44 @@ impl RunPassiveKind {
 
     pub const fn description(self) -> &'static str {
         match self {
-            RunPassiveKind::Damage => "+12% weapon damage per rank. Pairs with Grenade Launcher evolution.",
-            RunPassiveKind::AttackSpeed => "+10% fire rate per rank. Pairs with Assault Rifle evolution.",
-            RunPassiveKind::ReloadSpeed => "-12% reload time per rank for nonstop combat flow.",
-            RunPassiveKind::ProjectileSpeed => "+14% bullet velocity per rank. Pairs with Minigun evolution.",
-            RunPassiveKind::ProjectileCount => "+1 extra projectile per shot. Pairs with Shotgun evolution.",
-            RunPassiveKind::CriticalChance => "+7% crit chance per rank. Pairs with Dual Pistol evolution.",
-            RunPassiveKind::PickupRadius => "+22% loot & XP gem magnet range per rank.",
-            RunPassiveKind::MovementSpeed => "+7% movement speed per rank. Pairs with Chainsaw evolution.",
-            RunPassiveKind::MaxHealth => "+25 max HP and instant +25 heal per rank.",
-            RunPassiveKind::Armor => "+20 max armor and instant +20 armor shield per rank.",
-            RunPassiveKind::CritDamage => "+30% critical hit damage multiplier per rank.",
-            RunPassiveKind::PiercingRounds => "+1 projectile pierce through enemies per rank.",
-            RunPassiveKind::VampiricFangs => "Heal +2.5 HP on every kill per rank.",
-            RunPassiveKind::FrostbiteRounds => "Attacks chill enemies (-28% speed) for 1.8s (+0.6s/rank).",
-            RunPassiveKind::BlastRadius => "+20% explosion & cleave radius and +12% blast dmg per rank.",
-            RunPassiveKind::ChainLightning => "18% chance/rank on kill to arc lightning for AoE shock damage.",
-            RunPassiveKind::CorpseExplosion => "22% chance/rank on kill to detonate enemy in a gore blast.",
-            RunPassiveKind::DashCooldown => "-15% Dash & [F] signature skill cooldown per rank.",
-            RunPassiveKind::CloverLuck => "+25% clover drop chance & +1.5s Beast Mode duration per rank.",
-            RunPassiveKind::XpAmplifier => "+22% XP gem & gold pickup value per rank.",
-            RunPassiveKind::ThornsAura => "+1.2 armor/s regen & reflects 35 dmg/rank to melee attackers.",
-            RunPassiveKind::BerserkFury => "Up to +25% damage & +15% fire rate/rank at low HP.",
+            RunPassiveKind::Damage => tr_mark!("+12% weapon damage per rank. Pairs with Grenade Launcher evolution."),
+            RunPassiveKind::AttackSpeed => tr_mark!("+10% fire rate per rank. Pairs with Assault Rifle evolution."),
+            RunPassiveKind::ReloadSpeed => tr_mark!("-12% reload time per rank for nonstop combat flow."),
+            RunPassiveKind::ProjectileSpeed => tr_mark!("+14% bullet velocity per rank. Pairs with Minigun evolution."),
+            RunPassiveKind::ProjectileCount => tr_mark!("+1 extra projectile per shot. Pairs with Shotgun evolution."),
+            RunPassiveKind::CriticalChance => tr_mark!("+7% crit chance per rank. Pairs with Dual Pistol evolution."),
+            RunPassiveKind::PickupRadius => tr_mark!("+22% loot & XP gem magnet range per rank."),
+            RunPassiveKind::MovementSpeed => tr_mark!("+7% movement speed per rank. Pairs with Chainsaw evolution."),
+            RunPassiveKind::MaxHealth => tr_mark!("+25 max HP and instant +25 heal per rank."),
+            RunPassiveKind::Armor => tr_mark!("+20 max armor and instant +20 armor shield per rank."),
+            RunPassiveKind::CritDamage => tr_mark!("+30% critical hit damage multiplier per rank."),
+            RunPassiveKind::PiercingRounds => tr_mark!("+1 projectile pierce through enemies per rank."),
+            RunPassiveKind::VampiricFangs => tr_mark!("Heal +2.5 HP on every kill per rank."),
+            RunPassiveKind::FrostbiteRounds => tr_mark!("Attacks chill enemies (-28% speed) for 1.8s (+0.6s/rank)."),
+            RunPassiveKind::BlastRadius => tr_mark!("+20% explosion & cleave radius and +12% blast dmg per rank."),
+            RunPassiveKind::ChainLightning => tr_mark!("18% chance/rank on kill to arc lightning for AoE shock damage."),
+            RunPassiveKind::CorpseExplosion => tr_mark!("22% chance/rank on kill to detonate enemy in a gore blast."),
+            RunPassiveKind::DashCooldown => tr_mark!("-15% Dash & [F] signature skill cooldown per rank."),
+            RunPassiveKind::CloverLuck => tr_mark!("+25% clover drop chance & +1.5s Beast Mode duration per rank."),
+            RunPassiveKind::XpAmplifier => tr_mark!("+22% XP gem & gold pickup value per rank."),
+            RunPassiveKind::ThornsAura => tr_mark!("+1.2 armor/s regen & reflects 35 dmg/rank to melee attackers."),
+            RunPassiveKind::BerserkFury => tr_mark!("Up to +25% damage & +15% fire rate/rank at low HP."),
         }
     }
 
     pub const fn build_archetype(self) -> &'static str {
         match self {
-            RunPassiveKind::Damage | RunPassiveKind::BerserkFury => "Heavy Hitter",
-            RunPassiveKind::AttackSpeed | RunPassiveKind::ReloadSpeed => "Rapid Fire",
-            RunPassiveKind::ProjectileCount | RunPassiveKind::PiercingRounds => "Ballistics",
-            RunPassiveKind::CriticalChance | RunPassiveKind::ProjectileSpeed | RunPassiveKind::CritDamage => "Critical Build",
-            RunPassiveKind::FrostbiteRounds | RunPassiveKind::ChainLightning => "Elemental",
-            RunPassiveKind::BlastRadius | RunPassiveKind::CorpseExplosion => "Demolition",
-            RunPassiveKind::VampiricFangs => "Vampiric",
-            RunPassiveKind::DashCooldown => "Mobility",
-            RunPassiveKind::CloverLuck => "Beast Craft",
-            RunPassiveKind::ThornsAura => "Juggernaut",
-            RunPassiveKind::MaxHealth | RunPassiveKind::Armor | RunPassiveKind::PickupRadius | RunPassiveKind::XpAmplifier | RunPassiveKind::MovementSpeed => "Survivor",
+            RunPassiveKind::Damage | RunPassiveKind::BerserkFury => tr_mark!("Heavy Hitter"),
+            RunPassiveKind::AttackSpeed | RunPassiveKind::ReloadSpeed => tr_mark!("Rapid Fire"),
+            RunPassiveKind::ProjectileCount | RunPassiveKind::PiercingRounds => tr_mark!("Ballistics"),
+            RunPassiveKind::CriticalChance | RunPassiveKind::ProjectileSpeed | RunPassiveKind::CritDamage => tr_mark!("Critical Build"),
+            RunPassiveKind::FrostbiteRounds | RunPassiveKind::ChainLightning => tr_mark!("Elemental"),
+            RunPassiveKind::BlastRadius | RunPassiveKind::CorpseExplosion => tr_mark!("Demolition"),
+            RunPassiveKind::VampiricFangs => tr_mark!("Vampiric"),
+            RunPassiveKind::DashCooldown => tr_mark!("Mobility"),
+            RunPassiveKind::CloverLuck => tr_mark!("Beast Craft"),
+            RunPassiveKind::ThornsAura => tr_mark!("Juggernaut"),
+            RunPassiveKind::MaxHealth | RunPassiveKind::Armor | RunPassiveKind::PickupRadius | RunPassiveKind::XpAmplifier | RunPassiveKind::MovementSpeed => tr_mark!("Survivor"),
         }
     }
 }
@@ -225,28 +226,28 @@ impl RunTacticalKind {
 
     pub const fn display_name(self) -> &'static str {
         match self {
-            RunTacticalKind::SummonDrone => "Deploy Battle Companion",
-            RunTacticalKind::DualWieldSurge => "Dual-Wield Overdrive",
-            RunTacticalKind::BeastElixir => "Clover Adrenaline",
-            RunTacticalKind::SupplyDrop => "Tactical Supply Drop",
+            RunTacticalKind::SummonDrone => tr_mark!("Deploy Battle Companion"),
+            RunTacticalKind::DualWieldSurge => tr_mark!("Dual-Wield Overdrive"),
+            RunTacticalKind::BeastElixir => tr_mark!("Clover Adrenaline"),
+            RunTacticalKind::SupplyDrop => tr_mark!("Tactical Supply Drop"),
         }
     }
 
     pub const fn short_code(self) -> &'static str {
         match self {
-            RunTacticalKind::SummonDrone => "ALLY",
-            RunTacticalKind::DualWieldSurge => "DUAL",
-            RunTacticalKind::BeastElixir => "CLVR",
-            RunTacticalKind::SupplyDrop => "DROP",
+            RunTacticalKind::SummonDrone => tr_mark!("ALLY"),
+            RunTacticalKind::DualWieldSurge => tr_mark!("DUAL"),
+            RunTacticalKind::BeastElixir => tr_mark!("CLVR"),
+            RunTacticalKind::SupplyDrop => tr_mark!("DROP"),
         }
     }
 
     pub const fn description(self) -> &'static str {
         match self {
-            RunTacticalKind::SummonDrone => "Summon an orbiting Guardian Demon & Battle Penguin for 35s.",
-            RunTacticalKind::DualWieldSurge => "Grants 22s Dual-Wield Overdrive and refills +60% reserve ammo.",
-            RunTacticalKind::BeastElixir => "Grants +2 Clovers immediately and heals +35% Max HP.",
-            RunTacticalKind::SupplyDrop => "Grants +150 Gold, +50% ammo on all guns, and full Armor.",
+            RunTacticalKind::SummonDrone => tr_mark!("Summon an orbiting Guardian Demon & Battle Penguin for 35s."),
+            RunTacticalKind::DualWieldSurge => tr_mark!("Grants 22s Dual-Wield Overdrive and refills +60% reserve ammo."),
+            RunTacticalKind::BeastElixir => tr_mark!("Grants +2 Clovers immediately and heals +35% Max HP."),
+            RunTacticalKind::SupplyDrop => tr_mark!("Grants +150 Gold, +50% ammo on all guns, and full Armor."),
         }
     }
 }
@@ -265,92 +266,92 @@ pub const fn evolution_spec(weapon: WeaponId) -> WeaponEvolutionSpec {
         WeaponId::Pistol => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::CriticalChance,
-            evolved_name: "Silver Twin Magnums",
-            effect_summary: "Fires piercing golden twin rounds (+2 pierce, +45% dmg).",
+            evolved_name: tr_mark!("Silver Twin Magnums"),
+            effect_summary: tr_mark!("Fires piercing golden twin rounds (+2 pierce, +45% dmg)."),
         },
         WeaponId::Shotgun => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::ProjectileCount,
-            evolved_name: "Hellfire Flak Cannon",
-            effect_summary: "+4 pellets with heavy knockback & +35% damage.",
+            evolved_name: tr_mark!("Hellfire Flak Cannon"),
+            effect_summary: tr_mark!("+4 pellets with heavy knockback & +35% damage."),
         },
         WeaponId::SuperShotgun => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::ProjectileCount,
-            evolved_name: "Doomsday Twin Barrel",
-            effect_summary: "Dual-Wield 14-pellet obliteration & +45% dmg.",
+            evolved_name: tr_mark!("Doomsday Twin Barrel"),
+            effect_summary: tr_mark!("Dual-Wield 14-pellet obliteration & +45% dmg."),
         },
         WeaponId::AssaultRifle => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::AttackSpeed,
-            evolved_name: "Hyper Pulse Carbine",
-            effect_summary: "Dual M60 pulse barrage with +35% faster cyclic rate.",
+            evolved_name: tr_mark!("Hyper Pulse Carbine"),
+            effect_summary: tr_mark!("Dual M60 pulse barrage with +35% faster cyclic rate."),
         },
         WeaponId::Minigun => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::ProjectileSpeed,
-            evolved_name: "Rotary Rail-Shredder",
-            effect_summary: "Twin high-velocity cyan rail slugs piercing up to 3 enemies.",
+            evolved_name: tr_mark!("Rotary Rail-Shredder"),
+            effect_summary: tr_mark!("Twin high-velocity cyan rail slugs piercing up to 3 enemies."),
         },
         WeaponId::GrenadeLauncher => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::Damage,
-            evolved_name: "Cluster Hellbomb",
-            effect_summary: "Dual launchers +45% blast radius & 4 cluster bomblets.",
+            evolved_name: tr_mark!("Cluster Hellbomb"),
+            effect_summary: tr_mark!("Dual launchers +45% blast radius & 4 cluster bomblets."),
         },
         WeaponId::SheepLauncher => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::Damage,
-            evolved_name: "Woolly Apocalypse",
-            effect_summary: "Dual homing sheep launchers spawning 4 cluster lambs.",
+            evolved_name: tr_mark!("Woolly Apocalypse"),
+            effect_summary: tr_mark!("Dual homing sheep launchers spawning 4 cluster lambs."),
         },
         WeaponId::PenguinPistol => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::CriticalChance,
-            evolved_name: "Twin Cryo Blaster",
-            effect_summary: "Deep-chills hordes with +2 pierce supersonic ice rounds.",
+            evolved_name: tr_mark!("Twin Cryo Blaster"),
+            effect_summary: tr_mark!("Deep-chills hordes with +2 pierce supersonic ice rounds."),
         },
         WeaponId::BombToss => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::Damage,
-            evolved_name: "Tsar Bomba Satchel",
-            effect_summary: "Massive shrapnel radius with 4 cascading cluster bombs.",
+            evolved_name: tr_mark!("Tsar Bomba Satchel"),
+            effect_summary: tr_mark!("Massive shrapnel radius with 4 cascading cluster bombs."),
         },
         WeaponId::Chainsaw => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::MovementSpeed,
-            evolved_name: "Bloodstorm Sawblade",
-            effect_summary: "Wide 270° extended arc & +3 HP lifesteal per kill.",
+            evolved_name: tr_mark!("Bloodstorm Sawblade"),
+            effect_summary: tr_mark!("Wide 270° extended arc & +3 HP lifesteal per kill."),
         },
         WeaponId::Axe => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::Damage,
-            evolved_name: "Gore-Splitter Axe",
-            effect_summary: "Extended timber cleave with massive stagger.",
+            evolved_name: tr_mark!("Gore-Splitter Axe"),
+            effect_summary: tr_mark!("Extended timber cleave with massive stagger."),
         },
         WeaponId::AxeSilver => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::CriticalChance,
-            evolved_name: "Moonlight Bane",
-            effect_summary: "Silver-forged vampire cleave with +3 HP lifesteal.",
+            evolved_name: tr_mark!("Moonlight Bane"),
+            effect_summary: tr_mark!("Silver-forged vampire cleave with +3 HP lifesteal."),
         },
         WeaponId::Hammer => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::Armor,
-            evolved_name: "Earthshaker Maul",
-            effect_summary: "Massive 360° seismic knockback smash.",
+            evolved_name: tr_mark!("Earthshaker Maul"),
+            effect_summary: tr_mark!("Massive 360° seismic knockback smash."),
         },
         WeaponId::Sabre => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::AttackSpeed,
-            evolved_name: "Phantom Scimitar",
-            effect_summary: "Blistering crit slashes with +35% swing speed.",
+            evolved_name: tr_mark!("Phantom Scimitar"),
+            effect_summary: tr_mark!("Blistering crit slashes with +35% swing speed."),
         },
         WeaponId::Sword => WeaponEvolutionSpec {
             weapon,
             catalyst: RunPassiveKind::MovementSpeed,
-            evolved_name: "Excalibur Claymore",
-            effect_summary: "Sweeping golden arc with +3 HP lifesteal per kill.",
+            evolved_name: tr_mark!("Excalibur Claymore"),
+            effect_summary: tr_mark!("Sweeping golden arc with +3 HP lifesteal per kill."),
         },
     }
 }
@@ -367,21 +368,26 @@ pub enum RunUpgradeChoice {
 impl RunUpgradeChoice {
     pub fn category_tag(self) -> &'static str {
         match self {
-            RunUpgradeChoice::EvolveWeapon(_) => "★ EVOLUTION!",
-            RunUpgradeChoice::UpgradeWeapon(_) => "WEAPON LV UP",
+            RunUpgradeChoice::EvolveWeapon(_) => tr_mark!("★ EVOLUTION!"),
+            RunUpgradeChoice::UpgradeWeapon(_) => tr_mark!("WEAPON LV UP"),
             RunUpgradeChoice::Passive(p) => p.build_archetype(),
-            RunUpgradeChoice::Tactical(_) => "TACTICAL",
+            RunUpgradeChoice::Tactical(_) => tr_mark!("TACTICAL"),
         }
     }
 
     pub fn title(self) -> String {
         match self {
-            RunUpgradeChoice::EvolveWeapon(w) => {
-                format!("{} -> {}", w.display_name(), evolution_spec(w).evolved_name)
-            }
-            RunUpgradeChoice::UpgradeWeapon(w) => format!("{} +1 Rank", w.display_name()),
-            RunUpgradeChoice::Passive(p) => p.display_name().to_string(),
-            RunUpgradeChoice::Tactical(t) => t.display_name().to_string(),
+            RunUpgradeChoice::EvolveWeapon(w) => crate::i18n::shape_for_display(&format!(
+                "{} -> {}",
+                crate::i18n::tr_raw(w.display_name()),
+                crate::i18n::tr_raw(evolution_spec(w).evolved_name)
+            )),
+            RunUpgradeChoice::UpgradeWeapon(w) => crate::i18n::tr_fmt(
+                "{} +1 Rank",
+                &[&crate::i18n::tr_raw(w.display_name())],
+            ),
+            RunUpgradeChoice::Passive(p) => crate::i18n::tr(p.display_name()).to_string(),
+            RunUpgradeChoice::Tactical(t) => crate::i18n::tr(t.display_name()).to_string(),
         }
     }
 }

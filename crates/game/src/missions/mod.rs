@@ -1,5 +1,6 @@
 //! Per-biome mission objectives, wave/kill tracking, and VictoryChest completion flow.
 
+use crate::i18n::{tr, tr_fmt};
 use crate::types::GameMode;
 use engine_scene::{biome_config, BiomeId};
 
@@ -57,27 +58,29 @@ impl MissionState {
         match self.status {
             MissionStatus::InProgress => {
                 if self.mode == GameMode::Endless {
-                    format!("Endless Wave {} ({} Kills)", self.current_wave, self.current_kills)
+                    tr_fmt("Endless Wave {} ({} Kills)", &[&self.current_wave, &self.current_kills])
                 } else {
-                    format!(
+                    tr_fmt(
                         "Survive Wave {}/{} ({}/{} Kills)",
-                        self.current_wave.min(self.target_waves),
-                        self.target_waves,
-                        self.current_kills,
-                        self.target_kills
+                        &[
+                            &self.current_wave.min(self.target_waves),
+                            &self.target_waves,
+                            &self.current_kills,
+                            &self.target_kills,
+                        ],
                     )
                 }
             }
             MissionStatus::BossSpawned => {
                 if self.mode == GameMode::Endless {
-                    format!("Wave {} Boss! ({} Kills)", self.current_wave, self.current_kills)
+                    tr_fmt("Wave {} Boss! ({} Kills)", &[&self.current_wave, &self.current_kills])
                 } else {
-                    "Defeat the Biome Boss!".to_string()
+                    tr("Defeat the Biome Boss!").to_string()
                 }
             }
-            MissionStatus::ChestSpawned => "Collect the Victory Chest!".to_string(),
-            MissionStatus::Completed => "Mission Complete!".to_string(),
-            MissionStatus::Failed => "Hero Fallen".to_string(),
+            MissionStatus::ChestSpawned => tr("Collect the Victory Chest!").to_string(),
+            MissionStatus::Completed => tr("Mission Complete!").to_string(),
+            MissionStatus::Failed => tr("Hero Fallen").to_string(),
         }
     }
 

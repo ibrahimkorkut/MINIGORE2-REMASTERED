@@ -6,6 +6,9 @@ use std::str::FromStr;
 
 pub const MAX_COOP_PLAYERS: usize = 4;
 pub const ALPN: &[u8] = b"minigore2/coop/1";
+pub const SHORT_CODE_LEN: usize = 5;
+const SHORT_CODE_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const SHORT_CODE_DOMAIN: &str = "minigore2-remastered-room-v1:";
 const ROOM_PREFIX: &str = "MG2-";
 const MAX_PACKET_BYTES: usize = 512 * 1024;
 
@@ -225,17 +228,69 @@ pub fn decode_packet(payload: &[u8]) -> anyhow::Result<NetMessage> {
     bincode::deserialize(payload).context("bincode deserialize NetMessage")
 }
 
+/// Generates a random 5-character unambiguous co-op room code (e.g. `K7M9P`).
+pub fn generate_short_room_code() -> String {
+    use rand::Rng;
+    let mut rng = rand::thread_rng();
+    let mut out = String::with_capacity(SHORT_CODE_LEN);
+    for _ in 0..SHORT_CODE_LEN {
+        let idx = rng.gen_range(0..SHORT_CODE_ALPHABET.len());
+        out.push(SHORT_CODE_ALPHABET[idx] as char);
+    }
+    out
+}
+
+/// Normalizes a 5-character room code (case-insensitive, optional `MG2-` prefix, spaces/hyphens stripped).
+pub fn normalize_short_room_code(input: &str) -> Option<String> {
+    let mut s = input.trim().to_ascii_uppercase();
+    if let Some(rest) = s.strip_prefix(ROOM_PREFIX) {
+        s = rest.to_string();
+    }
+    let clean: String = s
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace() && *c != '-')
+        .collect();
+    if clean.len() == SHORT_CODE_LEN
+        && clean
+            .bytes()
+            .all(|b| SHORT_CODE_ALPHABET.contains(&b))
+    {
+        Some(clean)
+    } else {
+        None
+    }
+}
+
+/// Deterministically derives an `iroh::SecretKey` from a valid 5-character room code.
+pub fn derive_room_secret_key(short_code: &str) -> anyhow::Result<iroh::SecretKey> {
+    let normalized = normalize_short_room_code(short_code)
+        .ok_or_else(|| anyhow::anyhow!("Invalid 5-character room code"))?;
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(SHORT_CODE_DOMAIN.as_bytes());
+    hasher.update(normalized.as_bytes());
+    let bytes: [u8; 32] = *hasher.finalize().as_bytes();
+    Ok(iroh::SecretKey::from_bytes(&bytes))
+}
+
+/// Deterministically derives the host `iroh::EndpointId` from a valid 5-character room code.
+pub fn derive_room_endpoint_id(short_code: &str) -> anyhow::Result<iroh::EndpointId> {
+    Ok(derive_room_secret_key(short_code)?.public())
+}
+
 /// Encodes an `iroh::EndpointAddr` into a copy-pasteable `MG2-...` Room Code.
 pub fn encode_room_code(addr: &iroh::EndpointAddr) -> anyhow::Result<String> {
     let json = serde_json::to_vec(addr).context("serialize iroh::EndpointAddr")?;
     Ok(format!("{ROOM_PREFIX}{}", b64url_encode(&json)))
 }
 
-/// Decodes either a full `MG2-...` Room Code or a raw `iroh::EndpointId`.
+/// Decodes a 5-character short Room Code, a legacy `MG2-...` Room Code, or a raw `iroh::EndpointId`.
 pub fn decode_room_code(code: &str) -> anyhow::Result<iroh::EndpointAddr> {
     let trimmed = code.trim();
     if trimmed.is_empty() {
         bail!("Room Code is empty");
+    }
+    if let Some(short) = normalize_short_room_code(trimmed) {
+        return Ok(iroh::EndpointAddr::from(derive_room_endpoint_id(&short)?));
     }
     if let Some(body) = trimmed.strip_prefix(ROOM_PREFIX) {
         let bytes = b64url_decode(body).context("invalid base64url in Room Code")?;

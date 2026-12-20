@@ -3,16 +3,21 @@
 //! hero title diorama, glossy ink-bordered HUD, tactical radar, and single-layer plaques.
 
 use crate::challenges::ChallengeId;
+use crate::i18n::{
+    language_display_name, set_language, shape_wrapped_for_display, tr, tr_fmt, tr_raw,
+    tr_raw_upper, tr_upper, tr_wrap,
+};
 use crate::progression::UpgradeKind;
 use crate::roguelike::{evolution_spec, RunPassiveKind, RunTacticalKind, RunUpgradeChoice};
 use crate::simulation::{biome_from_idx, character_from_idx, weapon_from_idx, GameSimulation};
 use crate::story::STORY_CHAPTERS;
+use crate::tr_mark;
 use crate::types::{CharacterId, GameMode, GameScreen, LootKind, WeaponId};
 use egui::{
     Align2, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Pos2, Rect,
     RichText, Rounding, Sense, Shape, Stroke, Ui, Vec2 as EguiVec2,
 };
-use engine_core::{EngineConfig, GraphicsPreset};
+use engine_core::{EngineConfig, GraphicsPreset, Language};
 use engine_net::{NetMode, NetRole, NetStatus};
 use engine_scene::{biome_config, BiomeId};
 use std::sync::Arc;
@@ -277,7 +282,7 @@ fn draw_thumb_box(
             painter,
             band.center(),
             Align2::CENTER_CENTER,
-            "LOCKED",
+            tr("LOCKED"),
             hud_font(fs),
             COLOR_CRIMSON,
             COLOR_INK,
@@ -297,6 +302,78 @@ fn draw_thumb_box(
 
 const FONT_DISPLAY_BYTES: &[u8] = include_bytes!("../../../../assets/fonts/LilitaOne-Regular.ttf");
 const FONT_HUD_BYTES: &[u8] = include_bytes!("../../../../assets/fonts/BarlowCondensed-Bold.ttf");
+const FONT_NOTO_LATIN_CYR_BYTES: &[u8] = include_bytes!("../../../../assets/fonts/NotoSans-Bold.ttf");
+const FONT_NOTO_CJK_BYTES: &[u8] = include_bytes!("../../../../assets/fonts/NotoSansSC-Bold.ttf");
+const FONT_NOTO_DEVA_BYTES: &[u8] =
+    include_bytes!("../../../../assets/fonts/NotoSansDevanagari-Bold.ttf");
+const FONT_NOTO_ARABIC_BYTES: &[u8] =
+    include_bytes!("../../../../assets/fonts/NotoSansArabic-Bold.ttf");
+
+/// Returns all embedded font byte slices registered by [`apply_theme`] (used by glyph-coverage tests).
+pub fn embedded_font_bytes() -> &'static [&'static [u8]] {
+    &[
+        FONT_DISPLAY_BYTES,
+        FONT_HUD_BYTES,
+        FONT_NOTO_LATIN_CYR_BYTES,
+        FONT_NOTO_CJK_BYTES,
+        FONT_NOTO_DEVA_BYTES,
+        FONT_NOTO_ARABIC_BYTES,
+    ]
+}
+
+/// Active tab on the Settings screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SettingsTab {
+    #[default]
+    Graphics,
+    AudioGame,
+    Language,
+}
+
+fn settings_tab_id() -> egui::Id {
+    egui::Id::new("settings_active_tab")
+}
+
+/// Pre-selects the tab shown when entering the Settings screen (used by CLI smoke tests).
+pub fn set_initial_settings_tab(ctx: &egui::Context, tab: SettingsTab) {
+    ctx.data_mut(|d| d.insert_temp(settings_tab_id(), tab));
+}
+
+/// Translatable keys for all 20 biome display names (`i18n::tests::every_language_is_complete` checks these).
+/// A unit test in this module asserts exact parity with `engine_scene::BiomeId::all()`.
+#[allow(dead_code)]
+const BIOME_DISPLAY_KEYS: [&str; 20] = [
+    tr_mark!("Whispering Forest"),
+    tr_mark!("Cursed Graveyard"),
+    tr_mark!("Snowy Wilderness"),
+    tr_mark!("Scorched Desert"),
+    tr_mark!("Abandoned Village"),
+    tr_mark!("Dark Forest"),
+    tr_mark!("Cossack Boss Arena"),
+    tr_mark!("Autumn Timberland"),
+    tr_mark!("Plague Mire"),
+    tr_mark!("Frostbite Summit"),
+    tr_mark!("Blood Moon Crypt"),
+    tr_mark!("Red Canyon Outpost"),
+    tr_mark!("Burning Hamlet"),
+    tr_mark!("Emerald Glade"),
+    tr_mark!("Frozen Catacombs"),
+    tr_mark!("Obsidian Wastes"),
+    tr_mark!("Foggy Logging Camp"),
+    tr_mark!("Midnight Briar"),
+    tr_mark!("Glacial Bastion"),
+    tr_mark!("Hellfire Sanctum"),
+];
+
+/// Translatable keys for all graphics presets (parity-checked with `GraphicsPreset::ALL`).
+#[allow(dead_code)]
+const GRAPHICS_PRESET_KEYS: [&str; 5] = [
+    tr_mark!("LOW"),
+    tr_mark!("MEDIUM"),
+    tr_mark!("HIGH"),
+    tr_mark!("ULTRA"),
+    tr_mark!("RTX ULTRA"),
+];
 
 // Modern Zombie Survival ("Quarantine Crimson & Ash") palette
 pub const COLOR_INK: Color32 = Color32::from_rgb(10, 11, 14);
@@ -449,7 +526,8 @@ pub struct UiAction {
     pub apply_settings: bool,
 }
 
-/// Installs self-hosted `Lilita One` & `Barlow Condensed Bold` fonts and tactile theme colors.
+/// Installs self-hosted `Lilita One`, `Barlow Condensed Bold`, and multi-script SIL OFL Noto
+/// fallback fonts covering all 10 supported UI languages, plus tactile theme colors.
 pub fn apply_theme(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
     fonts
@@ -458,16 +536,44 @@ pub fn apply_theme(ctx: &egui::Context) {
     fonts
         .font_data
         .insert("barlow".to_owned(), FontData::from_static(FONT_HUD_BYTES));
-
-    fonts.families.insert(
-        FontFamily::Name("display".into()),
-        vec!["lilita".to_owned(), "barlow".to_owned()],
+    fonts.font_data.insert(
+        "noto_latin_cyr".to_owned(),
+        FontData::from_static(FONT_NOTO_LATIN_CYR_BYTES),
     );
     fonts
+        .font_data
+        .insert("noto_cjk".to_owned(), FontData::from_static(FONT_NOTO_CJK_BYTES));
+    fonts.font_data.insert(
+        "noto_deva".to_owned(),
+        FontData::from_static(FONT_NOTO_DEVA_BYTES),
+    );
+    fonts.font_data.insert(
+        "noto_arabic".to_owned(),
+        FontData::from_static(FONT_NOTO_ARABIC_BYTES),
+    );
+
+    let fallbacks = [
+        "noto_latin_cyr",
+        "noto_cjk",
+        "noto_deva",
+        "noto_arabic",
+    ];
+    let mut display_chain = vec!["lilita".to_owned(), "barlow".to_owned()];
+    display_chain.extend(fallbacks.iter().map(|s| (*s).to_owned()));
+    fonts
         .families
-        .entry(FontFamily::Proportional)
-        .or_default()
-        .insert(0, "barlow".to_owned());
+        .insert(FontFamily::Name("display".into()), display_chain);
+
+    let prop = fonts.families.entry(FontFamily::Proportional).or_default();
+    prop.insert(0, "barlow".to_owned());
+    for (i, fb) in fallbacks.iter().enumerate() {
+        prop.insert(1 + i, (*fb).to_owned());
+    }
+
+    let mono = fonts.families.entry(FontFamily::Monospace).or_default();
+    for fb in fallbacks {
+        mono.push(fb.to_owned());
+    }
     ctx.set_fonts(fonts);
 
     let mut style = (*ctx.style()).clone();
@@ -631,6 +737,93 @@ fn brighten(c: Color32, delta: i16) -> Color32 {
     )
 }
 
+/// Scales `font_id.size` down proportionally so `text` fits within `max_width` (clamped at `min_size`).
+fn fit_font_id(ui: &Ui, text: &str, mut font_id: FontId, max_width: f32, min_size: f32) -> FontId {
+    if max_width <= 4.0 || text.is_empty() {
+        return font_id;
+    }
+    let measured = ui
+        .fonts(|f| f.layout_no_wrap(text.to_owned(), font_id.clone(), Color32::WHITE).size().x);
+    if measured > max_width && measured > 1.0 {
+        let scaled = font_id.size * (max_width / measured);
+        font_id.size = scaled.clamp(min_size, font_id.size);
+    }
+    font_id
+}
+
+fn language_tile(
+    ui: &mut Ui,
+    native_name: &str,
+    iso_code: &str,
+    is_active: bool,
+    width: f32,
+    height: f32,
+) -> bool {
+    let (rect, response) = ui.allocate_exact_size(EguiVec2::new(width, height), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let hovered = response.hovered();
+        let pressed = response.is_pointer_button_down_on();
+        let body_rect = rect.translate(EguiVec2::new(0.0, if pressed { 1.5 } else { 0.0 }));
+        let (fill, border, name_col, badge_bg, badge_col) = if is_active {
+            (
+                if hovered {
+                    Color32::from_rgb(38, 132, 62)
+                } else {
+                    Color32::from_rgb(28, 108, 48)
+                },
+                Color32::from_rgb(104, 232, 128),
+                COLOR_IVORY,
+                Color32::from_rgb(14, 52, 24),
+                Color32::from_rgb(156, 250, 174),
+            )
+        } else {
+            (
+                if hovered {
+                    Color32::from_rgb(40, 46, 56)
+                } else {
+                    Color32::from_rgb(22, 26, 33)
+                },
+                if hovered { COLOR_GOLD } else { COLOR_GUNMETAL },
+                COLOR_IVORY,
+                Color32::from_rgb(14, 17, 22),
+                if hovered { COLOR_GOLD } else { COLOR_TEXT_MUTED },
+            )
+        };
+        paint_chamfered_box(
+            ui.painter(),
+            body_rect,
+            7.0,
+            fill,
+            Stroke::new(if hovered || is_active { 1.8_f32 } else { 1.2_f32 }, border),
+        );
+
+        let badge_rect = Rect::from_center_size(
+            Pos2::new(body_rect.right() - 32.0, body_rect.center().y),
+            EguiVec2::new(40.0, 24.0),
+        );
+        ui.painter().rect_filled(badge_rect, Rounding::same(4.0), badge_bg);
+        ui.painter().rect_stroke(badge_rect, Rounding::same(4.0), Stroke::new(1.0_f32, border));
+        ui.painter().text(
+            badge_rect.center(),
+            Align2::CENTER_CENTER,
+            iso_code,
+            hud_font(12.0),
+            badge_col,
+        );
+
+        let max_name_w = (body_rect.width() - 80.0).max(40.0);
+        let name_font = fit_font_id(ui, native_name, display_font(18.0), max_name_w, 12.0);
+        ui.painter().text(
+            Pos2::new(body_rect.left() + 18.0, body_rect.center().y),
+            Align2::LEFT_CENTER,
+            native_name,
+            name_font,
+            name_col,
+        );
+    }
+    response.clicked()
+}
+
 fn arcade_button(ui: &mut Ui, label: &str, style: ArcadeBtnStyle, width: f32, height: f32) -> bool {
     let enabled = ui.is_enabled();
     let effective_style = if enabled {
@@ -667,11 +860,12 @@ fn arcade_button(ui: &mut Ui, label: &str, style: ArcadeBtnStyle, width: f32, he
         );
 
         let font_size = (height * 0.44).clamp(13.5, 22.0);
+        let fitted = fit_font_id(ui, label, display_font(font_size), (width - 14.0).max(16.0), 9.5);
         ui.painter().text(
             body_rect.center(),
             Align2::CENTER_CENTER,
             label,
-            display_font(font_size),
+            fitted,
             text_col,
         );
     }
@@ -730,19 +924,22 @@ fn survival_menu_button(
         } else {
             body_rect.center().y - 8.0
         };
+        let max_txt_w = (width - 62.0).max(40.0);
+        let title_font = fit_font_id(ui, title, display_font(20.0), max_txt_w, 11.0);
         p.text(
             Pos2::new(body_rect.left() + 34.0, title_y),
             Align2::LEFT_CENTER,
             title,
-            display_font(20.0),
+            title_font,
             text_col,
         );
         if !subtitle.is_empty() {
+            let sub_font = fit_font_id(ui, subtitle, hud_font(12.5), max_txt_w, 9.5);
             p.text(
                 Pos2::new(body_rect.left() + 34.0, body_rect.center().y + 10.0),
                 Align2::LEFT_CENTER,
                 subtitle,
-                hud_font(12.5),
+                sub_font,
                 if matches!(style, ArcadeBtnStyle::Crimson) {
                     Color32::from_rgb(245, 212, 212)
                 } else {
@@ -788,26 +985,33 @@ fn survival_compact_tile(
 
         let p = ui.painter();
         if let Some(b) = badge {
+            let badge_w = ui
+                .fonts(|f| f.layout_no_wrap(b.to_owned(), hud_font(12.0), accent).size().x)
+                .min(width * 0.42);
+            let max_lbl_w = (width - badge_w - 30.0).max(32.0);
+            let lbl_font = fit_font_id(ui, label, display_font(14.5), max_lbl_w, 9.5);
+            let badge_font = fit_font_id(ui, b, hud_font(12.0), width * 0.42, 9.0);
             p.text(
                 Pos2::new(rect.left() + 12.0, rect.center().y),
                 Align2::LEFT_CENTER,
                 label,
-                display_font(14.5),
+                lbl_font,
                 COLOR_IVORY,
             );
             p.text(
                 Pos2::new(rect.right() - 10.0, rect.center().y),
                 Align2::RIGHT_CENTER,
                 b,
-                hud_font(12.0),
+                badge_font,
                 accent,
             );
         } else {
+            let lbl_font = fit_font_id(ui, label, display_font(14.5), (width - 18.0).max(32.0), 9.5);
             p.text(
                 rect.center(),
                 Align2::CENTER_CENTER,
                 label,
-                display_font(14.5),
+                lbl_font,
                 COLOR_IVORY,
             );
         }
@@ -829,6 +1033,7 @@ pub fn draw_ui(
     zone_screen_pos: Option<([f32; 2], bool)>,
     menu_lightning: (f32, u32),
 ) -> UiAction {
+    set_language(config.language);
     let mut action = UiAction::default();
     let return_screen_id = egui::Id::new("settings_return_screen");
 
@@ -1040,7 +1245,7 @@ fn draw_main_menu(
             tp.text(
                 Pos2::new(title_rect.left() + 2.0, title_rect.top() + 73.0),
                 Align2::LEFT_CENTER,
-                "ZOMBIES REMASTERED",
+                tr("ZOMBIES REMASTERED"),
                 hud_font(15.5),
                 COLOR_TEXT_MUTED,
             );
@@ -1050,8 +1255,8 @@ fn draw_main_menu(
             // Primary Deploy Modes (1 dominant Crimson CTA + distinct secondary options)
             if survival_menu_button(
                 ui,
-                "CAMPAIGN",
-                sim.selected_biome.display_name(),
+                tr("CAMPAIGN"),
+                tr(sim.selected_biome.display_name()),
                 ArcadeBtnStyle::Crimson,
                 332.0,
                 56.0,
@@ -1064,8 +1269,8 @@ fn draw_main_menu(
             if has_progress {
                 if survival_menu_button(
                     ui,
-                    "CONTINUE",
-                    "Resume Campaign",
+                    tr("CONTINUE"),
+                    tr("Resume Campaign"),
                     ArcadeBtnStyle::PlayGreen,
                     332.0,
                     50.0,
@@ -1078,8 +1283,8 @@ fn draw_main_menu(
 
             if survival_menu_button(
                 ui,
-                "STORY MODE",
-                "7 Chapters",
+                tr("STORY MODE"),
+                tr("7 Chapters"),
                 ArcadeBtnStyle::AmberGold,
                 332.0,
                 50.0,
@@ -1091,8 +1296,8 @@ fn draw_main_menu(
 
             if survival_menu_button(
                 ui,
-                "ENDLESS",
-                "Endless Waves",
+                tr("ENDLESS"),
+                tr("Endless Waves"),
                 ArcadeBtnStyle::Plaque,
                 332.0,
                 48.0,
@@ -1104,8 +1309,8 @@ fn draw_main_menu(
 
             if survival_menu_button(
                 ui,
-                "ONLINE CO-OP",
-                "2-4 Players",
+                tr("ONLINE CO-OP"),
+                tr("2-4 Players"),
                 ArcadeBtnStyle::Plaque,
                 332.0,
                 48.0,
@@ -1131,7 +1336,7 @@ fn draw_main_menu(
             ui.horizontal(|ui| {
                 if survival_compact_tile(
                     ui,
-                    "HEROES",
+                    tr("HEROES"),
                     Some("26"),
                     Color32::from_rgb(240, 86, 94),
                     tile_w,
@@ -1143,31 +1348,31 @@ fn draw_main_menu(
                     action.play_click = true;
                 }
                 ui.add_space(6.0);
-                if survival_compact_tile(ui, "WEAPONS", Some("15"), COLOR_GOLD, tile_w, tile_h) {
+                if survival_compact_tile(ui, tr("WEAPONS"), Some("15"), COLOR_GOLD, tile_w, tile_h) {
                     sim.screen = GameScreen::WeaponSelect;
                     action.play_click = true;
                 }
             });
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if survival_compact_tile(ui, "STAGES", Some("20"), COLOR_XP_CYAN, tile_w, tile_h) {
+                if survival_compact_tile(ui, tr("STAGES"), Some("20"), COLOR_XP_CYAN, tile_w, tile_h) {
                     sim.screen = GameScreen::BiomeSelect;
                     action.play_click = true;
                 }
                 ui.add_space(6.0);
-                if survival_compact_tile(ui, "SHOP", Some("UPGRADE"), COLOR_BRASS, tile_w, tile_h) {
+                if survival_compact_tile(ui, tr("SHOP"), Some(tr("UPGRADE")), COLOR_BRASS, tile_w, tile_h) {
                     sim.screen = GameScreen::Shop;
                     action.play_click = true;
                 }
             });
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if survival_compact_tile(ui, "CHALLENGES", None, COLOR_CLOVER_GREEN, tile_w, tile_h) {
+                if survival_compact_tile(ui, tr("CHALLENGES"), None, COLOR_CLOVER_GREEN, tile_w, tile_h) {
                     sim.screen = GameScreen::Challenges;
                     action.play_click = true;
                 }
                 ui.add_space(6.0);
-                if survival_compact_tile(ui, "SETTINGS", None, COLOR_IVORY, tile_w, tile_h) {
+                if survival_compact_tile(ui, tr("SETTINGS"), None, COLOR_IVORY, tile_w, tile_h) {
                     sim.screen = GameScreen::Settings;
                     action.play_click = true;
                 }
@@ -1203,7 +1408,7 @@ fn draw_main_menu(
                 );
 
                 ui.add_space(6.0);
-                if arcade_button(ui, "EXIT", ArcadeBtnStyle::Plaque, 84.0, 40.0) {
+                if arcade_button(ui, tr("EXIT"), ArcadeBtnStyle::Plaque, 84.0, 40.0) {
                     action.command = UiCommand::Exit;
                     action.play_click = true;
                 }
@@ -1214,7 +1419,7 @@ fn draw_main_menu(
     egui::Area::new(egui::Id::new("menu_survivor_dossier"))
         .anchor(Align2::RIGHT_BOTTOM, EguiVec2::new(-24.0, -56.0))
         .show(ctx, |ui| {
-            let (rect, resp) = ui.allocate_exact_size(EguiVec2::new(306.0, 74.0), Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(EguiVec2::new(340.0, 74.0), Sense::click());
             let hovered = resp.hovered();
             let p = ui.painter();
             paint_chamfered_box(
@@ -1231,34 +1436,44 @@ fn draw_main_menu(
                     if hovered { COLOR_CRIMSON } else { COLOR_GUNMETAL },
                 ),
             );
+            let dossier_title = crate::i18n::shape_for_display(&format!(
+                "{}  ·  {}",
+                tr_raw_upper(sim.selected_character.display_name()),
+                tr_raw_upper(sim.selected_weapon.display_name()),
+            ));
+            let heroes_cta = format!("{} >", tr("HEROES"));
+            let cta_w = ui
+                .fonts(|f| f.layout_no_wrap(heroes_cta.clone(), hud_font(12.0), COLOR_TEXT_MUTED).size().x)
+                .min(110.0);
+            let title_font = fit_font_id(ui, &dossier_title, display_font(17.0), rect.width() - cta_w - 36.0, 10.5);
             p.text(
                 Pos2::new(rect.left() + 14.0, rect.top() + 22.0),
                 Align2::LEFT_CENTER,
-                &format!(
-                    "{}  ·  {}",
-                    sim.selected_character.display_name().to_uppercase(),
-                    sim.selected_weapon.display_name().to_uppercase()
-                ),
-                display_font(17.0),
+                &dossier_title,
+                title_font,
                 COLOR_IVORY,
             );
+            let dossier_sub = tr_fmt(
+                "{}  ·  {} KILLS  ·  WAVE {}",
+                &[
+                    &tr_raw(sim.selected_biome.display_name()),
+                    &sim.progression().total_kills,
+                    &sim.progression().highest_wave.max(1),
+                ],
+            );
+            let sub_font = fit_font_id(ui, &dossier_sub, hud_font(13.0), rect.width() - 28.0, 9.5);
             p.text(
                 Pos2::new(rect.left() + 14.0, rect.top() + 48.0),
                 Align2::LEFT_CENTER,
-                &format!(
-                    "{}  ·  {} KILLS  ·  WAVE {}",
-                    sim.selected_biome.display_name(),
-                    sim.progression().total_kills,
-                    sim.progression().highest_wave.max(1)
-                ),
-                hud_font(13.0),
+                &dossier_sub,
+                sub_font,
                 COLOR_GOLD,
             );
             p.text(
                 Pos2::new(rect.right() - 14.0, rect.top() + 22.0),
                 Align2::RIGHT_CENTER,
-                "HEROES >",
-                hud_font(12.0),
+                &heroes_cta,
+                fit_font_id(ui, &heroes_cta, hud_font(12.0), 110.0, 9.5),
                 if hovered { COLOR_CRIMSON } else { COLOR_TEXT_MUTED },
             );
             if resp.clicked() {
@@ -1324,17 +1539,17 @@ fn draw_online_lobby(
 
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("ONLINE CO-OP  (P2P · 2-4 PLAYERS)")
+                        RichText::new(tr("ONLINE CO-OP  (P2P · 2-4 PLAYERS)"))
                             .font(display_font(28.0))
                             .color(COLOR_GOLD),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let role_label = match net_status.role {
-                            NetRole::Offline => "OFFLINE".to_string(),
+                            NetRole::Offline => tr("OFFLINE").to_string(),
                             NetRole::Host => {
-                                format!("HOST · {}P", net_status.lobby.players.len().max(1))
+                                tr_fmt("HOST · {}P", &[&net_status.lobby.players.len().max(1)])
                             }
-                            NetRole::Client => format!("CLIENT · {} ms", net_status.ping_ms),
+                            NetRole::Client => tr_fmt("CLIENT · {} ms", &[&net_status.ping_ms]),
                         };
                         ui.label(
                             RichText::new(role_label)
@@ -1353,7 +1568,7 @@ fn draw_online_lobby(
 
                 // Loadout selectors shared across Host / Client / Offline
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("HERO:").color(COLOR_TEXT_MUTED));
+                    ui.label(RichText::new(tr("HERO:")).color(COLOR_TEXT_MUTED));
                     draw_thumb_box(
                         ui,
                         thumbs.hero(sim.selected_character),
@@ -1367,7 +1582,7 @@ fn draw_online_lobby(
                         action.play_click = true;
                     }
                     ui.label(
-                        RichText::new(sim.selected_character.display_name().to_uppercase())
+                        RichText::new(tr_upper(sim.selected_character.display_name()))
                             .font(hud_font(17.0))
                             .color(COLOR_IVORY),
                     );
@@ -1378,7 +1593,7 @@ fn draw_online_lobby(
                     }
 
                     ui.add_space(14.0);
-                    ui.label(RichText::new("WEAPON:").color(COLOR_TEXT_MUTED));
+                    ui.label(RichText::new(tr("WEAPON:")).color(COLOR_TEXT_MUTED));
                     draw_thumb_box(
                         ui,
                         thumbs.weapon(sim.selected_weapon),
@@ -1392,7 +1607,7 @@ fn draw_online_lobby(
                         action.play_click = true;
                     }
                     ui.label(
-                        RichText::new(sim.selected_weapon.display_name().to_uppercase())
+                        RichText::new(tr_upper(sim.selected_weapon.display_name()))
                             .font(hud_font(17.0))
                             .color(COLOR_GOLD),
                     );
@@ -1417,12 +1632,12 @@ fn draw_online_lobby(
                         } else {
                             ArcadeBtnStyle::Plaque
                         };
-                        if arcade_button(ui, "HOST ROOM", host_style, 180.0, 38.0) {
+                        if arcade_button(ui, tr("HOST ROOM"), host_style, 180.0, 38.0) {
                             online_ui.tab_join = false;
                             online_ui.last_error = None;
                             action.play_click = true;
                         }
-                        if arcade_button(ui, "JOIN ROOM", join_style, 180.0, 38.0) {
+                        if arcade_button(ui, tr("JOIN ROOM"), join_style, 180.0, 38.0) {
                             online_ui.tab_join = true;
                             online_ui.last_error = None;
                             action.play_click = true;
@@ -1431,7 +1646,7 @@ fn draw_online_lobby(
 
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("PLAYER NAME:").color(COLOR_TEXT_MUTED));
+                        ui.label(RichText::new(tr("PLAYER NAME:")).color(COLOR_TEXT_MUTED));
                         ui.add(
                             egui::TextEdit::singleline(&mut online_ui.player_name)
                                 .desired_width(220.0)
@@ -1442,7 +1657,7 @@ fn draw_online_lobby(
                     if !online_ui.tab_join {
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("MODE:").color(COLOR_TEXT_MUTED));
+                            ui.label(RichText::new(tr("MODE:")).color(COLOR_TEXT_MUTED));
                             let camp_style = if sim.game_mode == GameMode::Campaign {
                                 ArcadeBtnStyle::PlayGreen
                             } else {
@@ -1453,23 +1668,23 @@ fn draw_online_lobby(
                             } else {
                                 ArcadeBtnStyle::Plaque
                             };
-                            if arcade_button(ui, "CAMPAIGN", camp_style, 130.0, 34.0) {
+                            if arcade_button(ui, tr("CAMPAIGN"), camp_style, 130.0, 34.0) {
                                 sim.game_mode = GameMode::Campaign;
                                 action.play_click = true;
                             }
-                            if arcade_button(ui, "ENDLESS", endl_style, 130.0, 34.0) {
+                            if arcade_button(ui, tr("ENDLESS"), endl_style, 130.0, 34.0) {
                                 sim.game_mode = GameMode::Endless;
                                 action.play_click = true;
                             }
 
                             ui.add_space(12.0);
-                            ui.label(RichText::new("STAGE:").color(COLOR_TEXT_MUTED));
+                            ui.label(RichText::new(tr("STAGE:")).color(COLOR_TEXT_MUTED));
                             if arcade_button(ui, "<", ArcadeBtnStyle::Plaque, 34.0, 34.0) {
                                 cycle_biome(sim, -1);
                                 action.play_click = true;
                             }
                             ui.label(
-                                RichText::new(sim.selected_biome.display_name().to_uppercase())
+                                RichText::new(tr_upper(sim.selected_biome.display_name()))
                                     .font(hud_font(16.0))
                                     .color(COLOR_IVORY),
                             );
@@ -1480,7 +1695,7 @@ fn draw_online_lobby(
                         });
 
                         ui.add_space(10.0);
-                        if arcade_button(ui, "CREATE P2P ROOM", ArcadeBtnStyle::PlayGreen, 260.0, 44.0)
+                        if arcade_button(ui, tr("CREATE P2P ROOM"), ArcadeBtnStyle::PlayGreen, 260.0, 44.0)
                         {
                             let clean_name = if online_ui.player_name.trim().is_empty() {
                                 "Host".to_string()
@@ -1497,16 +1712,17 @@ fn draw_online_lobby(
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
                             ui.label(
-                                RichText::new("ROOM CODE (MG2-...):").color(COLOR_TEXT_MUTED),
+                                RichText::new(tr("ROOM CODE:")).color(COLOR_TEXT_MUTED),
                             );
                             ui.add(
                                 egui::TextEdit::singleline(&mut online_ui.room_code_input)
-                                    .desired_width(420.0)
-                                    .hint_text("Paste MG2-... room code from host"),
+                                    .desired_width(240.0)
+                                    .font(egui::FontId::monospace(18.0))
+                                    .hint_text(tr("5-char code (e.g. K7M9P)")),
                             );
                         });
                         ui.add_space(10.0);
-                        if arcade_button(ui, "JOIN ROOM", ArcadeBtnStyle::PlayGreen, 220.0, 44.0) {
+                        if arcade_button(ui, tr("JOIN ROOM"), ArcadeBtnStyle::PlayGreen, 220.0, 44.0) {
                             let clean_name = if online_ui.player_name.trim().is_empty() {
                                 "Survivor".to_string()
                             } else {
@@ -1524,16 +1740,17 @@ fn draw_online_lobby(
                     // Connected Lobby (Host or Client)
                     let mut code_display = net_status.room_code.clone();
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("ROOM CODE:").color(COLOR_GOLD));
+                        ui.label(RichText::new(tr("ROOM CODE:")).color(COLOR_GOLD));
                         ui.add(
                             egui::TextEdit::singleline(&mut code_display)
-                                .desired_width(440.0)
+                                .desired_width(170.0)
+                                .font(egui::FontId::monospace(20.0))
                                 .interactive(true),
                         );
                         let copy_label = if online_ui.copied_feedback_timer > 0.0 {
-                            "COPIED!"
+                            tr("COPIED!")
                         } else {
-                            "COPY CODE"
+                            tr("COPY CODE")
                         };
                         let copy_style = if online_ui.copied_feedback_timer > 0.0 {
                             ArcadeBtnStyle::PlayGreen
@@ -1552,7 +1769,7 @@ fn draw_online_lobby(
                     ui.add_space(6.0);
                     if net_status.role == NetRole::Host {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("MODE:").color(COLOR_TEXT_MUTED));
+                            ui.label(RichText::new(tr("MODE:")).color(COLOR_TEXT_MUTED));
                             let camp_style = if sim.game_mode == GameMode::Campaign {
                                 ArcadeBtnStyle::PlayGreen
                             } else {
@@ -1563,25 +1780,25 @@ fn draw_online_lobby(
                             } else {
                                 ArcadeBtnStyle::Plaque
                             };
-                            if arcade_button(ui, "CAMPAIGN", camp_style, 128.0, 34.0) {
+                            if arcade_button(ui, tr("CAMPAIGN"), camp_style, 128.0, 34.0) {
                                 sim.game_mode = GameMode::Campaign;
                                 config_dirty = true;
                                 action.play_click = true;
                             }
-                            if arcade_button(ui, "ENDLESS", endl_style, 128.0, 34.0) {
+                            if arcade_button(ui, tr("ENDLESS"), endl_style, 128.0, 34.0) {
                                 sim.game_mode = GameMode::Endless;
                                 config_dirty = true;
                                 action.play_click = true;
                             }
                             ui.add_space(12.0);
-                            ui.label(RichText::new("STAGE:").color(COLOR_TEXT_MUTED));
+                            ui.label(RichText::new(tr("STAGE:")).color(COLOR_TEXT_MUTED));
                             if arcade_button(ui, "<", ArcadeBtnStyle::Plaque, 34.0, 34.0) {
                                 cycle_biome(sim, -1);
                                 config_dirty = true;
                                 action.play_click = true;
                             }
                             ui.label(
-                                RichText::new(sim.selected_biome.display_name().to_uppercase())
+                                RichText::new(tr_upper(sim.selected_biome.display_name()))
                                     .font(hud_font(16.0))
                                     .color(COLOR_IVORY),
                             );
@@ -1593,14 +1810,14 @@ fn draw_online_lobby(
                         });
                     } else {
                         let mode_str = match net_status.lobby.mode {
-                            NetMode::Campaign => "CAMPAIGN",
-                            NetMode::Endless => "ENDLESS",
+                            NetMode::Campaign => tr_raw("CAMPAIGN"),
+                            NetMode::Endless => tr_raw("ENDLESS"),
                         };
                         let stage_str = biome_from_idx(net_status.lobby.biome_idx)
-                            .map(|b| b.display_name())
-                            .unwrap_or("Whispering Forest");
+                            .map(|b| tr_raw(b.display_name()))
+                            .unwrap_or_else(|| tr_raw("Whispering Forest"));
                         ui.label(
-                            RichText::new(format!("HOST SETTINGS: {mode_str}  ·  {stage_str}"))
+                            RichText::new(tr_fmt("HOST SETTINGS: {}  ·  {}", &[&mode_str, &stage_str]))
                                 .font(hud_font(16.0))
                                 .color(COLOR_IVORY),
                         );
@@ -1608,7 +1825,7 @@ fn draw_online_lobby(
 
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new("SQUAD (2-4 PLAYERS)")
+                        RichText::new(tr("SQUAD (2-4 PLAYERS)"))
                             .font(hud_font(13.0))
                             .color(COLOR_TEXT_MUTED),
                     );
@@ -1623,17 +1840,17 @@ fn draw_online_lobby(
                             for slot_idx in 0..4 {
                                 if let Some(lp) = net_status.lobby.players.get(slot_idx) {
                                     let hero_name = character_from_idx(lp.hero_idx)
-                                        .map(|c| c.display_name())
-                                        .unwrap_or("John Gore");
+                                        .map(|c| tr_raw(c.display_name()))
+                                        .unwrap_or_else(|| tr_raw("John Gore"));
                                     let wpn_name = weapon_from_idx(lp.weapon_idx)
-                                        .map(|w| w.display_name())
-                                        .unwrap_or("Dual Pistol");
+                                        .map(|w| tr_raw(w.display_name()))
+                                        .unwrap_or_else(|| tr_raw("Dual Pistol"));
                                     let tag = if lp.peer_id == 0 {
-                                        "HOST".to_string()
+                                        tr("HOST").to_string()
                                     } else if lp.ready {
-                                        format!("READY · {} ms", lp.ping_ms)
+                                        tr_fmt("READY · {} ms", &[&lp.ping_ms])
                                     } else {
-                                        format!("WAITING · {} ms", lp.ping_ms)
+                                        tr_fmt("WAITING · {} ms", &[&lp.ping_ms])
                                     };
                                     let tag_col = if lp.peer_id == 0 || lp.ready {
                                         COLOR_CLOVER_GREEN
@@ -1642,13 +1859,13 @@ fn draw_online_lobby(
                                     };
                                     ui.horizontal(|ui| {
                                         ui.label(
-                                            RichText::new(format!(
+                                            RichText::new(crate::i18n::shape_for_display(&format!(
                                                 "P{}  {}  —  {}  ·  {}",
                                                 slot_idx + 1,
                                                 lp.name,
                                                 hero_name,
                                                 wpn_name
-                                            ))
+                                            )))
                                             .color(COLOR_IVORY),
                                         );
                                         ui.with_layout(
@@ -1660,9 +1877,9 @@ fn draw_online_lobby(
                                     });
                                 } else {
                                     ui.label(
-                                        RichText::new(format!(
-                                            "P{}  —  Open Co-op Slot (share MG2 room code)",
-                                            slot_idx + 1
+                                        RichText::new(tr_fmt(
+                                            "P{}  —  Open Co-op Slot (share room code)",
+                                            &[&(slot_idx + 1)],
                                         ))
                                         .color(COLOR_TEXT_MUTED),
                                     );
@@ -1675,7 +1892,7 @@ fn draw_online_lobby(
                         if net_status.role == NetRole::Host {
                             if arcade_button(
                                 ui,
-                                "START CO-OP",
+                                tr("START CO-OP"),
                                 ArcadeBtnStyle::PlayGreen,
                                 200.0,
                                 44.0,
@@ -1685,9 +1902,9 @@ fn draw_online_lobby(
                             }
                         } else {
                             let label = if online_ui.client_ready {
-                                "UNREADY"
+                                tr("UNREADY")
                             } else {
-                                "READY UP"
+                                tr("READY UP")
                             };
                             let st = if online_ui.client_ready {
                                 ArcadeBtnStyle::AmberGold
@@ -1699,7 +1916,7 @@ fn draw_online_lobby(
                                 action.play_click = true;
                             }
                         }
-                        if arcade_button(ui, "LEAVE ROOM", ArcadeBtnStyle::Crimson, 160.0, 44.0) {
+                        if arcade_button(ui, tr("LEAVE ROOM"), ArcadeBtnStyle::Crimson, 160.0, 44.0) {
                             action.command = UiCommand::LeaveOnlineRoom;
                             action.play_click = true;
                         }
@@ -1713,11 +1930,11 @@ fn draw_online_lobby(
                 ui.add_space(6.0);
                 ui.label(RichText::new(&net_status.status_text).color(COLOR_TEXT_MUTED));
                 if let Some(err) = online_ui.last_error.as_ref().or(net_status.error.as_ref()) {
-                    ui.label(RichText::new(format!("Error: {err}")).color(COLOR_CRIMSON));
+                    ui.label(RichText::new(tr_fmt("Error: {}", &[err])).color(COLOR_CRIMSON));
                 }
 
                 ui.add_space(8.0);
-                if arcade_button(ui, "BACK TO MENU", ArcadeBtnStyle::Plaque, 180.0, 38.0) {
+                if arcade_button(ui, tr("BACK TO MENU"), ArcadeBtnStyle::Plaque, 180.0, 38.0) {
                     if net_status.role != NetRole::Offline {
                         action.command = UiCommand::AbandonToMenu;
                     } else {
@@ -1740,7 +1957,7 @@ fn draw_screen_header(ui: &mut Ui, title: &str, gold: u32) {
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(
-                RichText::new(format!("{gold} GOLD"))
+                RichText::new(tr_fmt("{} GOLD", &[&gold]))
                     .font(display_font(20.0))
                     .color(COLOR_GOLD),
             );
@@ -1784,9 +2001,9 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 let spin_label = if sim.hero_turntable_auto_spin {
-                    "SPIN: AUTO"
+                    tr("SPIN: AUTO")
                 } else {
-                    "SPIN: MANUAL"
+                    tr("SPIN: MANUAL")
                 };
                 if arcade_button(
                     ui,
@@ -1805,9 +2022,9 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
 
                 ui.add_space(6.0);
                 let form_label = if sim.preview_beast_form {
-                    "FORM: BEAST"
+                    tr("FORM: BEAST")
                 } else {
-                    "FORM: HERO"
+                    tr("FORM: HERO")
                 };
                 if arcade_button(
                     ui,
@@ -1847,17 +2064,17 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
                     ui.set_width(card_w - 32.0);
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new(focused.display_name().to_uppercase())
+                            RichText::new(tr_upper(focused.display_name()))
                                 .font(display_font(25.0))
                                 .color(COLOR_IVORY),
                         );
                         ui.add_space(8.0);
                         let (status_txt, status_col, pill_bg) = if equipped {
-                            ("EQUIPPED", COLOR_CLOVER_GREEN, Color32::from_rgb(20, 44, 28))
+                            (tr("EQUIPPED"), COLOR_CLOVER_GREEN, Color32::from_rgb(20, 44, 28))
                         } else if unlocked {
-                            ("OWNED", COLOR_GOLD, Color32::from_rgb(44, 34, 18))
+                            (tr("OWNED"), COLOR_GOLD, Color32::from_rgb(44, 34, 18))
                         } else {
-                            ("LOCKED", COLOR_CRIMSON, Color32::from_rgb(42, 18, 22))
+                            (tr("LOCKED"), COLOR_CRIMSON, Color32::from_rgb(42, 18, 22))
                         };
                         Frame::none()
                             .fill(pill_bg)
@@ -1873,7 +2090,7 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
                             });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if unlocked {
-                                let label = if equipped { "EQUIPPED" } else { "SELECT HERO" };
+                                let label = if equipped { tr("EQUIPPED") } else { tr("SELECT HERO") };
                                 let st = if equipped {
                                     ArcadeBtnStyle::PlayGreen
                                 } else {
@@ -1889,7 +2106,7 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
                                 ui.add_enabled_ui(can_afford, |ui| {
                                     if arcade_button(
                                         ui,
-                                        &format!("UNLOCK {cost}G"),
+                                        &tr_fmt("UNLOCK {}G", &[&cost]),
                                         ArcadeBtnStyle::AmberGold,
                                         144.0,
                                         36.0,
@@ -1906,7 +2123,7 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
 
                     ui.add_space(2.0);
                     ui.label(
-                        RichText::new(focused.description())
+                        RichText::new(crate::i18n::shape_wrapped_for_display(tr_raw(focused.description()), 58))
                             .size(12.5)
                             .color(Color32::from_rgb(188, 184, 176)),
                     );
@@ -1917,19 +2134,19 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
                     ui.columns(3, |cols| {
                         let stats_spec = [
                             (
-                                "HP",
+                                tr("HP"),
                                 format!("{:.0}", focused.base_hp()),
                                 focused.base_hp() / 160.0,
                                 COLOR_CLOVER_GREEN,
                             ),
                             (
-                                "SPEED",
+                                tr("SPEED"),
                                 format!("{:.1}", focused.base_speed()),
                                 focused.base_speed() / 9.0,
                                 Color32::from_rgb(88, 172, 232),
                             ),
                             (
-                                "DAMAGE",
+                                tr("DAMAGE"),
                                 format!("{:.0}%", focused.damage_mult() * 100.0),
                                 focused.damage_mult() / 1.4,
                                 COLOR_CRIMSON,
@@ -1970,17 +2187,17 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
                                     .rounding(Rounding::same(3.0))
                                     .inner_margin(Margin::symmetric(5.0, 1.0))
                                     .show(ui, |ui| {
-                                        ui.label(RichText::new("PASSIVE").font(hud_font(10.5)).color(COLOR_GOLD));
+                                        ui.label(RichText::new(tr("PASSIVE")).font(hud_font(10.5)).color(COLOR_GOLD));
                                     });
                                 ui.add_space(4.0);
                                 ui.label(
-                                    RichText::new(focused.passive_title().to_uppercase())
+                                    RichText::new(tr_upper(focused.passive_title()))
                                         .font(hud_font(13.0))
                                         .color(COLOR_IVORY),
                                 );
                             });
                             ui.label(
-                                RichText::new(focused.passive_desc())
+                                RichText::new(crate::i18n::shape_wrapped_for_display(tr_raw(focused.passive_desc()), 58))
                                     .size(12.0)
                                     .color(COLOR_TEXT_MUTED),
                             );
@@ -2005,20 +2222,20 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
                                     });
                                 ui.add_space(4.0);
                                 ui.label(
-                                    RichText::new(focused.ability_name().to_uppercase())
+                                    RichText::new(tr_upper(focused.ability_name()))
                                         .font(hud_font(13.0))
                                         .color(COLOR_IVORY),
                                 );
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                     ui.label(
-                                        RichText::new(format!("{:.0}s CD", focused.ability_cooldown()))
+                                        RichText::new(tr_fmt("{}s CD", &[&format!("{:.0}", focused.ability_cooldown())]))
                                             .font(hud_font(11.5))
                                             .color(COLOR_GOLD),
                                     );
                                 });
                             });
                             ui.label(
-                                RichText::new(focused.ability_desc())
+                                RichText::new(crate::i18n::shape_wrapped_for_display(tr_raw(focused.ability_desc()), 58))
                                     .size(12.0)
                                     .color(COLOR_TEXT_MUTED),
                             );
@@ -2036,7 +2253,7 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
 
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("SURVIVORS (26)")
+                        RichText::new(tr("SURVIVORS (26)"))
                             .font(display_font(26.0))
                             .color(COLOR_IVORY),
                     );
@@ -2100,8 +2317,8 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
                                                 );
                                                 ui.add_space(4.0);
                                                 ui.label(
-                                                    RichText::new(ch.short_name())
-                                                        .font(display_font(14.5))
+                                                    RichText::new(tr(ch.short_name()))
+                                                        .font(fit_font_id(ui, tr(ch.short_name()), display_font(14.5), 112.0, 9.5))
                                                         .color(if is_focused || ch_equipped {
                                                             COLOR_IVORY
                                                         } else {
@@ -2110,13 +2327,13 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
                                                 );
                                                 if ch_equipped {
                                                     ui.label(
-                                                        RichText::new("EQUIPPED")
+                                                        RichText::new(tr("EQUIPPED"))
                                                             .size(10.5)
                                                             .color(COLOR_CLOVER_GREEN),
                                                     );
                                                 } else if ch_unlocked {
                                                     ui.label(
-                                                        RichText::new(ch.ability_name())
+                                                        RichText::new(tr(ch.ability_name()))
                                                             .size(10.5)
                                                             .color(accent),
                                                     );
@@ -2147,11 +2364,11 @@ fn draw_character_select(ctx: &egui::Context, sim: &mut GameSimulation, action: 
 
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 150.0, 38.0) {
+                    if arcade_button(ui, tr("BACK"), ArcadeBtnStyle::Plaque, 150.0, 38.0) {
                         sim.screen = GameScreen::MainMenu;
                         action.play_click = true;
                     }
-                    if arcade_button(ui, "CREDITS & CONTROLS", ArcadeBtnStyle::Plaque, 210.0, 38.0) {
+                    if arcade_button(ui, tr("CREDITS & CONTROLS"), ArcadeBtnStyle::Plaque, 210.0, 38.0) {
                         sim.screen = GameScreen::Credits;
                         action.play_click = true;
                     }
@@ -2169,7 +2386,7 @@ fn draw_weapon_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mu
             plaque_frame().show(ui, |ui| {
                 ui.set_min_width(780.0);
                 ui.set_max_width(820.0);
-                draw_screen_header(ui, "STARTING WEAPON", sim.progression().gold);
+                draw_screen_header(ui, tr("STARTING WEAPON"), sim.progression().gold);
 
                 let weapons = WeaponId::all();
                 egui::ScrollArea::vertical()
@@ -2217,19 +2434,23 @@ fn draw_weapon_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mu
                                                     ui.add_space(4.0);
                                                     ui.vertical(|ui| {
                                                         ui.label(
-                                                            RichText::new(w.display_name().to_uppercase())
+                                                            RichText::new(tr_upper(w.display_name()))
                                                                 .font(display_font(15.0))
                                                                 .color(COLOR_GOLD),
                                                         );
                                                         ui.label(
-                                                            RichText::new(format!("LV.{lvl} · DMG {:.0}x{}", base.damage, base.pellets))
+                                                            RichText::new(tr_fmt("LV.{} · DMG {}x{}", &[&lvl, &format!("{:.0}", base.damage), &base.pellets]))
                                                                 .size(12.5)
                                                                 .color(COLOR_IVORY),
                                                         );
                                                         ui.label(
-                                                            RichText::new(format!(
-                                                                "MAG {} · {:.2}s · {:.0}m",
-                                                                base.mag_size, base.fire_interval, base.range
+                                                            RichText::new(tr_fmt(
+                                                                "MAG {} · {}s · {}m",
+                                                                &[
+                                                                    &base.mag_size,
+                                                                    &format!("{:.2}", base.fire_interval),
+                                                                    &format!("{:.0}", base.range),
+                                                                ],
                                                             ))
                                                             .size(12.0)
                                                             .color(COLOR_TEXT_MUTED),
@@ -2239,7 +2460,7 @@ fn draw_weapon_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mu
                                                 ui.add_space(10.0);
                                                 let btn_w = ui.available_width().clamp(120.0, 224.0);
                                                 if unlocked {
-                                                    let label = if selected { "EQUIPPED" } else { "SELECT" };
+                                                    let label = if selected { tr("EQUIPPED") } else { tr("SELECT") };
                                                     let style = if selected {
                                                         ArcadeBtnStyle::PlayGreen
                                                     } else {
@@ -2255,7 +2476,7 @@ fn draw_weapon_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mu
                                                     ui.add_enabled_ui(can_afford, |ui| {
                                                         if arcade_button(
                                                             ui,
-                                                            &format!("UNLOCK {cost}G"),
+                                                            &tr_fmt("UNLOCK {}G", &[&cost]),
                                                             ArcadeBtnStyle::AmberGold,
                                                             btn_w,
                                                             36.0,
@@ -2275,7 +2496,7 @@ fn draw_weapon_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mu
                     });
 
                 ui.add_space(12.0);
-                if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 160.0, 40.0) {
+                if arcade_button(ui, tr("BACK"), ArcadeBtnStyle::Plaque, 160.0, 40.0) {
                     sim.screen = GameScreen::MainMenu;
                     action.play_click = true;
                 }
@@ -2297,7 +2518,7 @@ fn draw_biome_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
             plaque_frame().show(ui, |ui| {
                 ui.set_min_width(740.0);
                 ui.set_max_width(780.0);
-                draw_screen_header(ui, "SELECT STAGE (20)", sim.progression().gold);
+                draw_screen_header(ui, tr("SELECT STAGE (20)"), sim.progression().gold);
 
                 egui::ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
                     for (stage_idx, &b) in all_biomes.iter().enumerate() {
@@ -2334,10 +2555,9 @@ fn draw_biome_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
                                     ui.vertical(|ui| {
                                         ui.horizontal(|ui| {
                                             ui.label(
-                                                RichText::new(format!(
+                                                RichText::new(tr_fmt(
                                                     "STAGE {} · {}",
-                                                    stage_idx + 1,
-                                                    b.display_name().to_uppercase()
+                                                    &[&(stage_idx + 1), &tr_raw_upper(b.display_name())],
                                                 ))
                                                 .font(display_font(18.0))
                                                 .color(if unlocked {
@@ -2348,13 +2568,13 @@ fn draw_biome_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
                                             );
                                             if completed {
                                                 ui.label(
-                                                    RichText::new("[CLEARED]")
+                                                    RichText::new(tr("[CLEARED]"))
                                                         .font(hud_font(14.0))
                                                         .color(COLOR_CLOVER_GREEN),
                                                 );
                                             } else if !unlocked {
                                                 ui.label(
-                                                    RichText::new("[LOCKED]")
+                                                    RichText::new(tr("[LOCKED]"))
                                                         .font(hud_font(14.0))
                                                         .color(COLOR_CRIMSON),
                                                 );
@@ -2362,21 +2582,23 @@ fn draw_biome_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
                                         });
                                         if unlocked {
                                             ui.label(
-                                                RichText::new(format!(
-                                                    "Waves: {}  |  Target Kills: {}  |  Arena: {:.0}m",
-                                                    cfg.mission_waves,
-                                                    cfg.mission_target_kills,
-                                                    cfg.arena_radius * 2.0
+                                                RichText::new(tr_fmt(
+                                                    "Waves: {}  |  Target Kills: {}  |  Arena: {}m",
+                                                    &[
+                                                        &cfg.mission_waves,
+                                                        &cfg.mission_target_kills,
+                                                        &format!("{:.0}", cfg.arena_radius * 2.0),
+                                                    ],
                                                 ))
                                                 .size(13.0)
                                                 .color(COLOR_TEXT_MUTED),
                                             );
                                         } else {
-                                            let prev_name = all_biomes[stage_idx - 1].display_name();
+                                            let prev_name = tr_raw(all_biomes[stage_idx - 1].display_name());
                                             ui.label(
-                                                RichText::new(format!(
-                                                    "Clear Stage {} ({prev_name}) to unlock",
-                                                    stage_idx
+                                                RichText::new(tr_fmt(
+                                                    "Clear Stage {} ({}) to unlock",
+                                                    &[&stage_idx, &prev_name],
                                                 ))
                                                 .size(13.0)
                                                 .color(COLOR_TEXT_MUTED),
@@ -2385,12 +2607,12 @@ fn draw_biome_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
                                     });
                                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                         if unlocked {
-                                            if arcade_button(ui, "PLAY", ArcadeBtnStyle::PlayGreen, 98.0, 36.0) {
+                                            if arcade_button(ui, tr("PLAY"), ArcadeBtnStyle::PlayGreen, 98.0, 36.0) {
                                                 sim.selected_biome = b;
                                                 action.command = UiCommand::StartNewRun;
                                                 action.play_click = true;
                                             }
-                                            let sel_label = if selected { "ACTIVE" } else { "SELECT" };
+                                            let sel_label = if selected { tr("ACTIVE") } else { tr("SELECT") };
                                             let sel_style = if selected {
                                                 ArcadeBtnStyle::AmberGold
                                             } else {
@@ -2404,7 +2626,7 @@ fn draw_biome_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
                                             ui.add_enabled_ui(false, |ui| {
                                                 arcade_button(
                                                     ui,
-                                                    "LOCKED",
+                                                    tr("LOCKED"),
                                                     ArcadeBtnStyle::MutedLocked,
                                                     136.0,
                                                     36.0,
@@ -2419,7 +2641,7 @@ fn draw_biome_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
                 });
 
                 ui.add_space(10.0);
-                if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 160.0, 40.0) {
+                if arcade_button(ui, tr("BACK"), ArcadeBtnStyle::Plaque, 160.0, 40.0) {
                     sim.screen = GameScreen::MainMenu;
                     action.play_click = true;
                 }
@@ -2436,11 +2658,11 @@ fn draw_shop(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiActio
             plaque_frame().show(ui, |ui| {
                 ui.set_min_width(780.0);
                 ui.set_max_width(820.0);
-                draw_screen_header(ui, "ARMORY & UPGRADES", sim.progression().gold);
+                draw_screen_header(ui, tr("ARMORY & UPGRADES"), sim.progression().gold);
 
                 egui::ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
                     ui.label(
-                        RichText::new("HERO PASSIVES (LV. 0-5)")
+                        RichText::new(tr("HERO PASSIVES (LV. 0-5)"))
                             .font(display_font(18.0))
                             .color(COLOR_GOLD),
                     );
@@ -2465,9 +2687,9 @@ fn draw_shop(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiActio
                                         );
                                         ui.add_space(4.0);
                                         ui.vertical(|ui| {
-                                            ui.label(RichText::new(kind.display_name()).strong());
+                                            ui.label(RichText::new(tr(kind.display_name())).strong());
                                             ui.label(
-                                                RichText::new(format!("Level {lvl} / 5"))
+                                                RichText::new(tr_fmt("Level {} / 5", &[&lvl]))
                                                     .size(13.0)
                                                     .color(COLOR_TEXT_MUTED),
                                             );
@@ -2480,7 +2702,7 @@ fn draw_shop(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiActio
                                                     ui.add_enabled_ui(ok, |ui| {
                                                         if arcade_button(
                                                             ui,
-                                                            &format!("UP {c}G"),
+                                                            &tr_fmt("UP {}G", &[&c]),
                                                             ArcadeBtnStyle::AmberGold,
                                                             116.0,
                                                             34.0,
@@ -2492,7 +2714,7 @@ fn draw_shop(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiActio
                                                     });
                                                 } else {
                                                     ui.label(
-                                                        RichText::new("MAXED")
+                                                        RichText::new(tr("MAXED"))
                                                             .font(display_font(16.0))
                                                             .color(COLOR_CLOVER_GREEN),
                                                     );
@@ -2507,7 +2729,7 @@ fn draw_shop(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiActio
 
                     ui.add_space(10.0);
                     ui.label(
-                        RichText::new("WEAPON UPGRADES (LV. 1-5)")
+                        RichText::new(tr("WEAPON UPGRADES (LV. 1-5)"))
                             .font(display_font(18.0))
                             .color(COLOR_GOLD),
                     );
@@ -2532,11 +2754,11 @@ fn draw_shop(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiActio
                                         );
                                         ui.add_space(4.0);
                                         ui.vertical(|ui| {
-                                            ui.label(RichText::new(w.display_name()).strong());
+                                            ui.label(RichText::new(tr(w.display_name())).strong());
                                             let sub = if unlocked {
-                                                format!("Level {lvl} / 5")
+                                                tr_fmt("Level {} / 5", &[&lvl])
                                             } else {
-                                                "Locked".to_string()
+                                                tr("Locked").to_string()
                                             };
                                             ui.label(RichText::new(sub).size(13.0).color(COLOR_TEXT_MUTED));
                                         });
@@ -2549,7 +2771,7 @@ fn draw_shop(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiActio
                                                     ui.add_enabled_ui(ok, |ui| {
                                                         if arcade_button(
                                                             ui,
-                                                            &format!("BUY {cost}G"),
+                                                            &tr_fmt("BUY {}G", &[&cost]),
                                                             ArcadeBtnStyle::PlayGreen,
                                                             116.0,
                                                             34.0,
@@ -2564,7 +2786,7 @@ fn draw_shop(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiActio
                                                     ui.add_enabled_ui(ok, |ui| {
                                                         if arcade_button(
                                                             ui,
-                                                            &format!("UP {cost}G"),
+                                                            &tr_fmt("UP {}G", &[&cost]),
                                                             ArcadeBtnStyle::AmberGold,
                                                             116.0,
                                                             34.0,
@@ -2576,7 +2798,7 @@ fn draw_shop(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiActio
                                                     });
                                                 } else {
                                                     ui.label(
-                                                        RichText::new("MAXED")
+                                                        RichText::new(tr("MAXED"))
                                                             .font(display_font(16.0))
                                                             .color(COLOR_CLOVER_GREEN),
                                                     );
@@ -2591,7 +2813,7 @@ fn draw_shop(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiActio
                 });
 
                 ui.add_space(10.0);
-                if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 160.0, 40.0) {
+                if arcade_button(ui, tr("BACK"), ArcadeBtnStyle::Plaque, 160.0, 40.0) {
                     sim.screen = GameScreen::MainMenu;
                     action.play_click = true;
                 }
@@ -2608,17 +2830,20 @@ fn draw_settings(
     return_to: GameScreen,
     action: &mut UiAction,
 ) {
-    let tab_id = egui::Id::new("settings_graphics_tab");
-    let mut is_graphics_tab = ctx.data(|d| d.get_temp::<bool>(tab_id)).unwrap_or(true);
+    let tab_id = settings_tab_id();
+    let mut active_tab = ctx
+        .data(|d| d.get_temp::<SettingsTab>(tab_id))
+        .unwrap_or(SettingsTab::Graphics);
 
     egui::Area::new(egui::Id::new("settings_area"))
         .anchor(Align2::CENTER_CENTER, EguiVec2::ZERO)
         .show(ctx, |ui| {
             plaque_frame().show(ui, |ui| {
-                ui.set_min_width(660.0);
+                ui.set_min_width(700.0);
+                ui.set_max_width(720.0);
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("SETTINGS")
+                        RichText::new(tr("SETTINGS"))
                             .font(display_font(28.0))
                             .color(COLOR_GOLD),
                     );
@@ -2643,25 +2868,28 @@ fn draw_settings(
                 ui.add_space(6.0);
 
                 ui.horizontal(|ui| {
-                    let gfx_style = if is_graphics_tab {
-                        ArcadeBtnStyle::AmberGold
-                    } else {
-                        ArcadeBtnStyle::Plaque
+                    let tab_style = |cur: SettingsTab, t: SettingsTab| {
+                        if cur == t {
+                            ArcadeBtnStyle::AmberGold
+                        } else {
+                            ArcadeBtnStyle::Plaque
+                        }
                     };
-                    let aud_style = if !is_graphics_tab {
-                        ArcadeBtnStyle::AmberGold
-                    } else {
-                        ArcadeBtnStyle::Plaque
-                    };
-                    if arcade_button(ui, "GRAPHICS & RTX", gfx_style, 210.0, 36.0) {
-                        is_graphics_tab = true;
-                        ctx.data_mut(|d| d.insert_temp(tab_id, true));
+                    if arcade_button(ui, tr("GRAPHICS & RTX"), tab_style(active_tab, SettingsTab::Graphics), 218.0, 36.0) {
+                        active_tab = SettingsTab::Graphics;
+                        ctx.data_mut(|d| d.insert_temp(tab_id, active_tab));
                         action.play_click = true;
                     }
-                    ui.add_space(8.0);
-                    if arcade_button(ui, "AUDIO & GAME", aud_style, 210.0, 36.0) {
-                        is_graphics_tab = false;
-                        ctx.data_mut(|d| d.insert_temp(tab_id, false));
+                    ui.add_space(6.0);
+                    if arcade_button(ui, tr("AUDIO & GAME"), tab_style(active_tab, SettingsTab::AudioGame), 218.0, 36.0) {
+                        active_tab = SettingsTab::AudioGame;
+                        ctx.data_mut(|d| d.insert_temp(tab_id, active_tab));
+                        action.play_click = true;
+                    }
+                    ui.add_space(6.0);
+                    if arcade_button(ui, tr("LANGUAGE"), tab_style(active_tab, SettingsTab::Language), 218.0, 36.0) {
+                        active_tab = SettingsTab::Language;
+                        ctx.data_mut(|d| d.insert_temp(tab_id, active_tab));
                         action.play_click = true;
                     }
                 });
@@ -2669,192 +2897,304 @@ fn draw_settings(
 
                 let mut changed = false;
 
-                if is_graphics_tab {
-                    ui.label(
-                        RichText::new("QUALITY PRESETS")
-                            .font(hud_font(15.0))
-                            .color(COLOR_GOLD),
-                    );
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        for preset in GraphicsPreset::ALL {
-                            let is_active = config.graphics_preset == preset;
-                            let style = if is_active {
-                                if preset == GraphicsPreset::RtxUltra {
-                                    ArcadeBtnStyle::PlayGreen
-                                } else {
-                                    ArcadeBtnStyle::AmberGold
-                                }
-                            } else {
-                                ArcadeBtnStyle::Plaque
-                            };
-                            if arcade_button(ui, preset.label(), style, 122.0, 34.0) {
-                                config.apply_graphics_preset(preset);
-                                changed = true;
-                                action.play_click = true;
-                            }
-                        }
-                    });
-                    ui.add_space(8.0);
-
-                    let toggle_row = |ui: &mut Ui, label: &str, val: &mut bool, ch: &mut bool, clk: &mut bool| {
+                match active_tab {
+                    SettingsTab::Graphics => {
+                        ui.label(
+                            RichText::new(tr("QUALITY PRESETS"))
+                                .font(hud_font(15.0))
+                                .color(COLOR_GOLD),
+                        );
+                        ui.add_space(4.0);
                         ui.horizontal(|ui| {
-                            ui.set_min_width(305.0);
-                            ui.label(RichText::new(label).font(hud_font(15.0)).color(COLOR_IVORY));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                let txt = if *val { "ON" } else { "OFF" };
-                                let st = if *val { ArcadeBtnStyle::PlayGreen } else { ArcadeBtnStyle::Crimson };
-                                if arcade_button(ui, txt, st, 112.0, 30.0) {
-                                    *val = !*val;
-                                    *ch = true;
-                                    *clk = true;
-                                }
-                            });
-                        });
-                    };
-
-                    egui::Grid::new("gfx_rtx_grid")
-                        .num_columns(2)
-                        .spacing([20.0, 7.0])
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.set_min_width(305.0);
-                                ui.label(RichText::new("Shadow Quality").font(hud_font(15.0)).color(COLOR_IVORY));
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    let label = match config.shadow_quality {
-                                        0 => "OFF",
-                                        1 => "LOW 1K",
-                                        2 => "HIGH 2K",
-                                        _ => "4K SOFT",
-                                    };
-                                    let st = if config.shadow_quality == 0 {
-                                        ArcadeBtnStyle::Crimson
-                                    } else {
-                                        ArcadeBtnStyle::AmberGold
-                                    };
-                                    if arcade_button(ui, label, st, 126.0, 30.0) {
-                                        config.shadow_quality = (config.shadow_quality + 1) % 4;
-                                        changed = true;
-                                        action.play_click = true;
-                                    }
-                                });
-                            });
-                            ui.horizontal(|ui| {
-                                ui.set_min_width(305.0);
-                                ui.label(RichText::new("Reflections").font(hud_font(15.0)).color(COLOR_IVORY));
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    let label = match config.reflection_quality {
-                                        0 => "OFF",
-                                        1 => "PLANAR",
-                                        _ => "RTX SSR",
-                                    };
-                                    let st = match config.reflection_quality {
-                                        0 => ArcadeBtnStyle::Crimson,
-                                        1 => ArcadeBtnStyle::AmberGold,
-                                        _ => ArcadeBtnStyle::PlayGreen,
-                                    };
-                                    if arcade_button(ui, label, st, 126.0, 30.0) {
-                                        config.reflection_quality = (config.reflection_quality + 1) % 3;
-                                        changed = true;
-                                        action.play_click = true;
-                                    }
-                                });
-                            });
-                            ui.end_row();
-
-                            toggle_row(ui, "RTX GI Light Bounce", &mut config.rtx_gi_enabled, &mut changed, &mut action.play_click);
-                            toggle_row(ui, "Clay Crevice SSAO", &mut config.ssao_enabled, &mut changed, &mut action.play_click);
-                            ui.end_row();
-
-                            toggle_row(ui, "Clay PBR & Normals", &mut config.clay_detail_enabled, &mut changed, &mut action.play_click);
-                            ui.horizontal(|ui| {
-                                ui.set_min_width(305.0);
-                                ui.label(RichText::new("Water & Puddles").font(hud_font(15.0)).color(COLOR_IVORY));
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    let label = match config.water_quality {
-                                        0 => "SIMPLE",
-                                        1 => "RIPPLES",
-                                        _ => "MIRROR",
-                                    };
-                                    let st = if config.water_quality >= 2 {
+                            for preset in GraphicsPreset::ALL {
+                                let is_active = config.graphics_preset == preset;
+                                let style = if is_active {
+                                    if preset == GraphicsPreset::RtxUltra {
                                         ArcadeBtnStyle::PlayGreen
                                     } else {
                                         ArcadeBtnStyle::AmberGold
-                                    };
-                                    if arcade_button(ui, label, st, 126.0, 30.0) {
-                                        config.water_quality = (config.water_quality + 1) % 3;
-                                        changed = true;
-                                        action.play_click = true;
                                     }
-                                });
-                            });
-                            ui.end_row();
-
-                            toggle_row(ui, "Diorama Tilt-Shift DoF", &mut config.tilt_shift_dof, &mut changed, &mut action.play_click);
-                            toggle_row(ui, "Volumetric Mist", &mut config.volumetric_atmosphere, &mut changed, &mut action.play_click);
-                            ui.end_row();
-
-                            toggle_row(ui, "HDR Bloom", &mut config.bloom_enabled, &mut changed, &mut action.play_click);
-                            ui.horizontal(|ui| {
-                                ui.set_min_width(305.0);
-                                ui.label(RichText::new("Anisotropic Filter").font(hud_font(15.0)).color(COLOR_IVORY));
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    let label = format!("{}x", config.anisotropic_filtering);
-                                    if arcade_button(ui, &label, ArcadeBtnStyle::AmberGold, 112.0, 30.0) {
-                                        config.anisotropic_filtering = match config.anisotropic_filtering {
-                                            1 => 4,
-                                            4 => 8,
-                                            8 => 16,
-                                            _ => 1,
-                                        };
-                                        changed = true;
-                                        action.play_click = true;
-                                    }
-                                });
-                            });
-                            ui.end_row();
-                        });
-                } else {
-                    ui.horizontal(|ui| {
-                        ui.label("Master Volume");
-                        changed |= ui.add(egui::Slider::new(&mut config.master_volume, 0.0..=1.0)).changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label("SFX Volume   ");
-                        changed |= ui.add(egui::Slider::new(&mut config.sfx_volume, 0.0..=1.0)).changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label("Music Volume ");
-                        changed |= ui.add(egui::Slider::new(&mut config.music_volume, 0.0..=1.0)).changed();
-                    });
-                    ui.add_space(6.0);
-                    changed |= ui
-                        .checkbox(&mut config.vsync, "Vertical Sync (VSync - applies on restart)")
-                        .changed();
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Show FPS Counter");
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let fps_label = if config.show_fps { "ON" } else { "OFF" };
-                            let fps_style = if config.show_fps {
-                                ArcadeBtnStyle::PlayGreen
-                            } else {
-                                ArcadeBtnStyle::Crimson
-                            };
-                            if arcade_button(ui, fps_label, fps_style, 104.0, 32.0) {
-                                config.show_fps = !config.show_fps;
-                                changed = true;
-                                action.play_click = true;
+                                } else {
+                                    ArcadeBtnStyle::Plaque
+                                };
+                                if arcade_button(ui, tr(preset.label()), style, 130.0, 34.0) {
+                                    config.apply_graphics_preset(preset);
+                                    changed = true;
+                                    action.play_click = true;
+                                }
                             }
                         });
-                    });
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        ui.label("Difficulty Scale");
+                        ui.add_space(8.0);
+
+                        let toggle_row = |ui: &mut Ui, label: &str, val: &mut bool, ch: &mut bool, clk: &mut bool| {
+                            ui.allocate_ui_with_layout(
+                                EguiVec2::new(326.0, 30.0),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.set_min_width(326.0);
+                                    let lbl_font = fit_font_id(ui, label, hud_font(15.0), 188.0, 10.5);
+                                    ui.label(RichText::new(label).font(lbl_font).color(COLOR_IVORY));
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        let txt = if *val { tr("ON") } else { tr("OFF") };
+                                        let st = if *val { ArcadeBtnStyle::PlayGreen } else { ArcadeBtnStyle::Crimson };
+                                        if arcade_button(ui, txt, st, 126.0, 30.0) {
+                                            *val = !*val;
+                                            *ch = true;
+                                            *clk = true;
+                                        }
+                                    });
+                                },
+                            );
+                        };
+
+                        egui::Grid::new("gfx_rtx_grid")
+                            .num_columns(2)
+                            .spacing([20.0, 7.0])
+                            .show(ui, |ui| {
+                                ui.allocate_ui_with_layout(
+                                    EguiVec2::new(326.0, 30.0),
+                                    egui::Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        ui.set_min_width(326.0);
+                                        let s_lbl = tr("Shadow Quality");
+                                        ui.label(
+                                            RichText::new(s_lbl)
+                                                .font(fit_font_id(ui, s_lbl, hud_font(15.0), 188.0, 10.5))
+                                                .color(COLOR_IVORY),
+                                        );
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            let label = match config.shadow_quality {
+                                                0 => tr("OFF"),
+                                                1 => tr("LOW 1K"),
+                                                2 => tr("HIGH 2K"),
+                                                _ => tr("4K SOFT"),
+                                            };
+                                            let st = if config.shadow_quality == 0 {
+                                                ArcadeBtnStyle::Crimson
+                                            } else {
+                                                ArcadeBtnStyle::AmberGold
+                                            };
+                                            if arcade_button(ui, label, st, 126.0, 30.0) {
+                                                config.shadow_quality = (config.shadow_quality + 1) % 4;
+                                                changed = true;
+                                                action.play_click = true;
+                                            }
+                                        });
+                                    },
+                                );
+                                ui.allocate_ui_with_layout(
+                                    EguiVec2::new(326.0, 30.0),
+                                    egui::Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        ui.set_min_width(326.0);
+                                        let r_lbl = tr("Reflections");
+                                        ui.label(
+                                            RichText::new(r_lbl)
+                                                .font(fit_font_id(ui, r_lbl, hud_font(15.0), 188.0, 10.5))
+                                                .color(COLOR_IVORY),
+                                        );
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            let label = match config.reflection_quality {
+                                                0 => tr("OFF"),
+                                                1 => tr("PLANAR"),
+                                                _ => tr("RTX SSR"),
+                                            };
+                                            let st = match config.reflection_quality {
+                                                0 => ArcadeBtnStyle::Crimson,
+                                                1 => ArcadeBtnStyle::AmberGold,
+                                                _ => ArcadeBtnStyle::PlayGreen,
+                                            };
+                                            if arcade_button(ui, label, st, 126.0, 30.0) {
+                                                config.reflection_quality = (config.reflection_quality + 1) % 3;
+                                                changed = true;
+                                                action.play_click = true;
+                                            }
+                                        });
+                                    },
+                                );
+                                ui.end_row();
+
+                                toggle_row(ui, tr("RTX GI Light Bounce"), &mut config.rtx_gi_enabled, &mut changed, &mut action.play_click);
+                                toggle_row(ui, tr("Clay Crevice SSAO"), &mut config.ssao_enabled, &mut changed, &mut action.play_click);
+                                ui.end_row();
+
+                                toggle_row(ui, tr("Clay PBR & Normals"), &mut config.clay_detail_enabled, &mut changed, &mut action.play_click);
+                                ui.allocate_ui_with_layout(
+                                    EguiVec2::new(326.0, 30.0),
+                                    egui::Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        ui.set_min_width(326.0);
+                                        let w_lbl = tr("Water & Puddles");
+                                        ui.label(
+                                            RichText::new(w_lbl)
+                                                .font(fit_font_id(ui, w_lbl, hud_font(15.0), 188.0, 10.5))
+                                                .color(COLOR_IVORY),
+                                        );
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            let label = match config.water_quality {
+                                                0 => tr("SIMPLE"),
+                                                1 => tr("RIPPLES"),
+                                                _ => tr("MIRROR"),
+                                            };
+                                            let st = if config.water_quality >= 2 {
+                                                ArcadeBtnStyle::PlayGreen
+                                            } else {
+                                                ArcadeBtnStyle::AmberGold
+                                            };
+                                            if arcade_button(ui, label, st, 126.0, 30.0) {
+                                                config.water_quality = (config.water_quality + 1) % 3;
+                                                changed = true;
+                                                action.play_click = true;
+                                            }
+                                        });
+                                    },
+                                );
+                                ui.end_row();
+
+                                toggle_row(ui, tr("Diorama Tilt-Shift DoF"), &mut config.tilt_shift_dof, &mut changed, &mut action.play_click);
+                                toggle_row(ui, tr("Volumetric Mist"), &mut config.volumetric_atmosphere, &mut changed, &mut action.play_click);
+                                ui.end_row();
+
+                                toggle_row(ui, tr("HDR Bloom"), &mut config.bloom_enabled, &mut changed, &mut action.play_click);
+                                ui.allocate_ui_with_layout(
+                                    EguiVec2::new(326.0, 30.0),
+                                    egui::Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        ui.set_min_width(326.0);
+                                        let a_lbl = tr("Anisotropic Filter");
+                                        ui.label(
+                                            RichText::new(a_lbl)
+                                                .font(fit_font_id(ui, a_lbl, hud_font(15.0), 188.0, 10.5))
+                                                .color(COLOR_IVORY),
+                                        );
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            let label = format!("{}x", config.anisotropic_filtering);
+                                            if arcade_button(ui, &label, ArcadeBtnStyle::AmberGold, 126.0, 30.0) {
+                                                config.anisotropic_filtering = match config.anisotropic_filtering {
+                                                    1 => 4,
+                                                    4 => 8,
+                                                    8 => 16,
+                                                    _ => 1,
+                                                };
+                                                changed = true;
+                                                action.play_click = true;
+                                            }
+                                        });
+                                    },
+                                );
+                                ui.end_row();
+                            });
+                    }
+                    SettingsTab::AudioGame => {
+                        ui.horizontal(|ui| {
+                            ui.label(tr("Master Volume"));
+                            changed |= ui.add(egui::Slider::new(&mut config.master_volume, 0.0..=1.0)).changed();
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label(tr("SFX Volume"));
+                            changed |= ui.add(egui::Slider::new(&mut config.sfx_volume, 0.0..=1.0)).changed();
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label(tr("Music Volume"));
+                            changed |= ui.add(egui::Slider::new(&mut config.music_volume, 0.0..=1.0)).changed();
+                        });
+                        ui.add_space(6.0);
                         changed |= ui
-                            .add(egui::Slider::new(&mut config.difficulty_scale, 0.5..=2.5).step_by(0.1))
+                            .checkbox(&mut config.vsync, tr("Vertical Sync (VSync - applies on restart)"))
                             .changed();
-                    });
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.label(tr("Show FPS Counter"));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let fps_label = if config.show_fps { tr("ON") } else { tr("OFF") };
+                                let fps_style = if config.show_fps {
+                                    ArcadeBtnStyle::PlayGreen
+                                } else {
+                                    ArcadeBtnStyle::Crimson
+                                };
+                                if arcade_button(ui, fps_label, fps_style, 114.0, 32.0) {
+                                    config.show_fps = !config.show_fps;
+                                    changed = true;
+                                    action.play_click = true;
+                                }
+                            });
+                        });
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.label(tr("Difficulty Scale"));
+                            changed |= ui
+                                .add(egui::Slider::new(&mut config.difficulty_scale, 0.5..=2.5).step_by(0.1))
+                                .changed();
+                        });
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            ui.label(tr("Language"));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if arcade_button(
+                                    ui,
+                                    language_display_name(config.language),
+                                    ArcadeBtnStyle::AmberGold,
+                                    180.0,
+                                    32.0,
+                                ) {
+                                    active_tab = SettingsTab::Language;
+                                    ctx.data_mut(|d| d.insert_temp(tab_id, active_tab));
+                                    action.play_click = true;
+                                }
+                            });
+                        });
+                    }
+                    SettingsTab::Language => {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(tr("SELECT LANGUAGE"))
+                                    .font(hud_font(16.0))
+                                    .color(COLOR_GOLD),
+                            );
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.label(
+                                    RichText::new(language_display_name(config.language))
+                                        .font(display_font(16.0))
+                                        .color(COLOR_CLOVER_GREEN),
+                                );
+                            });
+                        });
+                        ui.label(
+                            RichText::new(tr_wrap(
+                                "Changes apply immediately across menus, HUD, story, and upgrades.",
+                                78,
+                            ))
+                            .size(13.0)
+                            .color(COLOR_TEXT_MUTED),
+                        );
+                        ui.add_space(8.0);
+
+                        egui::Grid::new("language_picker_grid")
+                            .num_columns(2)
+                            .spacing([14.0, 9.0])
+                            .show(ui, |ui| {
+                                for pair in Language::ALL.chunks(2) {
+                                    for &lang in pair {
+                                        let is_active = config.language == lang;
+                                        let code = lang.code().to_ascii_uppercase();
+                                        if language_tile(
+                                            ui,
+                                            language_display_name(lang),
+                                            &code,
+                                            is_active,
+                                            328.0,
+                                            44.0,
+                                        ) {
+                                            config.language = lang;
+                                            set_language(lang);
+                                            changed = true;
+                                            action.play_click = true;
+                                        }
+                                    }
+                                    ui.end_row();
+                                }
+                            });
+                    }
                 }
 
                 if changed {
@@ -2863,12 +3203,12 @@ fn draw_settings(
 
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    if arcade_button(ui, "BACK", ArcadeBtnStyle::PlayGreen, 160.0, 40.0) {
+                    if arcade_button(ui, tr("BACK"), ArcadeBtnStyle::PlayGreen, 160.0, 40.0) {
                         sim.screen = return_to;
                         action.play_click = true;
                         action.apply_settings = true;
                     }
-                    if arcade_button(ui, "CONTROLS", ArcadeBtnStyle::Plaque, 160.0, 40.0) {
+                    if arcade_button(ui, tr("CONTROLS"), ArcadeBtnStyle::Plaque, 160.0, 40.0) {
                         sim.screen = GameScreen::Credits;
                         action.play_click = true;
                     }
@@ -2885,7 +3225,7 @@ fn draw_credits(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAc
             plaque_frame().show(ui, |ui| {
                 ui.set_min_width(520.0);
                 ui.label(
-                    RichText::new("CREDITS & CONTROLS")
+                    RichText::new(tr("CREDITS & CONTROLS"))
                         .font(display_font(28.0))
                         .color(COLOR_GOLD),
                 );
@@ -2897,17 +3237,17 @@ fn draw_credits(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut UiAc
                 );
                 ui.add_space(8.0);
                 ui.label(
-                    RichText::new("CONTROLS")
+                    RichText::new(tr("CONTROLS"))
                         .font(display_font(18.0))
                         .color(COLOR_GOLD),
                 );
-                ui.label("WASD / Arrows: Move   |   Mouse / Right Stick: Aim");
-                ui.label("Left Click / RT: Fire   |   R: Reload   |   Shift: Dash");
-                ui.label("F: Hero Signature Skill   |   Q / Space: Clover Beast Rage (at 3 Clovers)");
-                ui.label("1-6 / Mouse Wheel: Switch Weapon   |   Ctrl+Wheel: Zoom");
-                ui.label("Esc: Pause   |   F3: Debug Profiler");
+                ui.label(tr("WASD / Arrows: Move   |   Mouse / Right Stick: Aim"));
+                ui.label(tr("Left Click / RT: Fire   |   R: Reload   |   Shift: Dash"));
+                ui.label(tr("F: Hero Signature Skill   |   Q / Space: Clover Beast Rage (at 3 Clovers)"));
+                ui.label(tr("1-6 / Mouse Wheel: Switch Weapon   |   Ctrl+Wheel: Zoom"));
+                ui.label(tr("Esc: Pause   |   F3: Debug Profiler"));
                 ui.add_space(12.0);
-                if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 160.0, 40.0) {
+                if arcade_button(ui, tr("BACK"), ArcadeBtnStyle::Plaque, 160.0, 40.0) {
                     sim.screen = GameScreen::MainMenu;
                     action.play_click = true;
                 }
@@ -3009,9 +3349,9 @@ fn draw_playing_hud(
                 let (h_rect, _) =
                     ui.allocate_exact_size(EguiVec2::new(240.0, 26.0), Sense::hover());
                 let title = if player.is_raging() {
-                    format!("{}  ·  BEAST RAGE!", player.character.display_name().to_uppercase())
+                    tr_fmt("{}  ·  BEAST RAGE!", &[&tr_raw_upper(player.character.display_name())])
                 } else {
-                    player.character.display_name().to_uppercase()
+                    tr_upper(player.character.display_name())
                 };
                 draw_outlined_text(
                     ui.painter(),
@@ -3034,7 +3374,7 @@ fn draw_playing_hud(
                 ui,
                 hp_frac,
                 COLOR_CRIMSON,
-                &format!("HP  {:.0} / {:.0}", player.hp, player.max_hp),
+                &tr_fmt("HP  {} / {}", &[&format!("{:.0}", player.hp), &format!("{:.0}", player.max_hp)]),
             );
 
             if player.max_armor > 0.0 {
@@ -3043,7 +3383,7 @@ fn draw_playing_hud(
                     ui,
                     armor_frac,
                     COLOR_ARMOR_BLUE,
-                    &format!("ARMOR  {:.0} / {:.0}", player.armor, player.max_armor),
+                    &tr_fmt("ARMOR  {} / {}", &[&format!("{:.0}", player.armor), &format!("{:.0}", player.max_armor)]),
                 );
             }
 
@@ -3053,14 +3393,14 @@ fn draw_playing_hud(
                     ui,
                     rage_frac,
                     COLOR_GOLD,
-                    &format!("RAGE  {:.1}s", player.rage_active_timer),
+                    &tr_fmt("RAGE  {}s", &[&format!("{:.1}", player.rage_active_timer)]),
                 );
             } else {
                 let clover_frac = (player.clovers as f32 / 3.0).clamp(0.0, 1.0);
                 let label = if player.clovers >= 3 {
-                    "CLOVER RAGE READY [Q]".to_string()
+                    tr("CLOVER RAGE READY [Q]").to_string()
                 } else {
-                    format!("CLOVERS  {}/3", player.clovers)
+                    tr_fmt("CLOVERS  {}/3", &[&player.clovers])
                 };
                 draw_hud_bar(ui, clover_frac, COLOR_CLOVER_GREEN, &label);
             }
@@ -3076,26 +3416,28 @@ fn draw_playing_hud(
             let (ab_frac, ab_text) = if player.ability_active_timer > 0.0 {
                 (
                     1.0,
-                    format!(
-                        "{} ACTIVE {:.1}s",
-                        player.character.ability_name().to_uppercase(),
-                        player.ability_active_timer
+                    tr_fmt(
+                        "{} ACTIVE {}s",
+                        &[
+                            &tr_raw_upper(player.character.ability_name()),
+                            &format!("{:.1}", player.ability_active_timer),
+                        ],
                     ),
                 )
             } else if player.ability_cooldown <= 0.0 {
                 (
                     1.0,
-                    format!("[F] {} READY", player.character.ability_name().to_uppercase()),
+                    tr_fmt("[F] {} READY", &[&tr_raw_upper(player.character.ability_name())]),
                 )
             } else {
                 let frac = (1.0 - player.ability_cooldown / ab_max_cd).clamp(0.0, 1.0);
                 (
                     frac,
-                    format!(
+                    crate::i18n::shape_for_display(&format!(
                         "[F] {} ({:.1}s)",
-                        player.character.ability_name().to_uppercase(),
+                        tr_raw_upper(player.character.ability_name()),
                         player.ability_cooldown
-                    ),
+                    )),
                 )
             };
             draw_hud_bar(ui, ab_frac, ab_color, &ab_text);
@@ -3123,7 +3465,7 @@ fn draw_playing_hud(
                     p,
                     Pos2::new(g_rect.right() - 2.0, g_rect.center().y),
                     Align2::RIGHT_CENTER,
-                    &format!("x{:.2}  ({} COMBO)", combo.multiplier(), combo.count),
+                    &tr_fmt("x{}  ({} COMBO)", &[&format!("{:.2}", combo.multiplier()), &combo.count]),
                     display_font(17.0),
                     COLOR_CRIMSON,
                     COLOR_INK,
@@ -3142,10 +3484,12 @@ fn draw_playing_hud(
                             ui,
                             peer.player.revive_progress.clamp(0.0, 1.0),
                             COLOR_CRIMSON,
-                            &format!(
-                                "{}  DOWNED {:.0}s [E]",
-                                peer.name.to_uppercase(),
-                                peer.player.downed_timer.max(0.0)
+                            &tr_fmt(
+                                "{}  DOWNED {}s [E]",
+                                &[
+                                    &peer.name.to_uppercase(),
+                                    &format!("{:.0}", peer.player.downed_timer.max(0.0)),
+                                ],
                             ),
                         );
                     } else if !peer.player.is_alive() {
@@ -3153,7 +3497,7 @@ fn draw_playing_hud(
                             ui,
                             0.0,
                             Color32::from_rgb(90, 82, 82),
-                            &format!("{}  FALLEN", peer.name.to_uppercase()),
+                            &tr_fmt("{}  FALLEN", &[&peer.name.to_uppercase()]),
                         );
                     } else {
                         let frac = if peer.player.max_hp > 0.0 {
@@ -3212,7 +3556,7 @@ fn draw_playing_hud(
                         ui.painter(),
                         Pos2::new(e_rect.left() + 2.0, e_rect.center().y),
                         Align2::LEFT_CENTER,
-                        &format!("★ {}", ev.to_uppercase()),
+                        &format!("★ {}", tr_upper(ev)),
                         hud_font(13.0),
                         COLOR_GOLD,
                         COLOR_INK,
@@ -3231,17 +3575,18 @@ fn draw_playing_hud(
                     ui.allocate_exact_size(EguiVec2::new(400.0, 52.0), Sense::hover());
                 let p = ui.painter();
                 let wave_title = if sim.game_mode == GameMode::Endless {
-                    format!(
+                    tr_fmt(
                         "{}  ·  ENDLESS WAVE {}",
-                        mission.biome.display_name().to_uppercase(),
-                        mission.current_wave.max(1)
+                        &[&tr_raw_upper(mission.biome.display_name()), &mission.current_wave.max(1)],
                     )
                 } else {
-                    format!(
+                    tr_fmt(
                         "{}  ·  WAVE {}/{}",
-                        mission.biome.display_name().to_uppercase(),
-                        mission.current_wave.min(mission.target_waves),
-                        mission.target_waves
+                        &[
+                            &tr_raw_upper(mission.biome.display_name()),
+                            &mission.current_wave.min(mission.target_waves),
+                            &mission.target_waves,
+                        ],
                     )
                 };
                 draw_outlined_text(
@@ -3258,7 +3603,7 @@ fn draw_playing_hud(
                     p,
                     Pos2::new(w_rect.center().x, w_rect.top() + 36.0),
                     Align2::CENTER_CENTER,
-                    &mission.objective_text().to_uppercase(),
+                    &mission.objective_text(),
                     hud_font(16.0),
                     COLOR_IVORY,
                     COLOR_INK,
@@ -3270,7 +3615,7 @@ fn draw_playing_hud(
                         ui,
                         mission.progress_fraction(),
                         Color32::from_rgb(220, 146, 36),
-                        &format!("SCORE  {}", mission.score),
+                        &tr_fmt("SCORE  {}", &[&mission.score]),
                     );
                 });
 
@@ -3280,9 +3625,9 @@ fn draw_playing_hud(
                         ui,
                         sim.run_build.xp_fraction(),
                         COLOR_XP_CYAN,
-                        &format!(
+                        &tr_fmt(
                             "LV. {}  ·  XP {} / {}",
-                            sim.run_build.level, sim.run_build.xp, sim.run_build.xp_to_next
+                            &[&sim.run_build.level, &sim.run_build.xp, &sim.run_build.xp_to_next],
                         ),
                     );
                 });
@@ -3295,7 +3640,7 @@ fn draw_playing_hud(
                         ui.painter(),
                         t_rect.center(),
                         Align2::CENTER_CENTER,
-                        &format!("CHALLENGE COMPLETE: {}", toast_title.to_uppercase()),
+                        toast_title,
                         display_font(16.0),
                         COLOR_GOLD,
                         COLOR_INK,
@@ -3312,7 +3657,7 @@ fn draw_playing_hud(
                         ui.painter(),
                         h_rect.center(),
                         Align2::CENTER_CENTER,
-                        "LEVEL UP READY! PICK [1] [2] [3]",
+                        tr("LEVEL UP READY! PICK [1] [2] [3]"),
                         hud_font(14.0),
                         COLOR_XP_CYAN,
                         COLOR_INK,
@@ -3322,10 +3667,18 @@ fn draw_playing_hud(
                         for (idx, ch) in choices.iter().enumerate().take(3) {
                             let label = match ch {
                                 RunUpgradeChoice::EvolveWeapon(w) => {
-                                    format!("[{}] ★ {}", idx + 1, evolution_spec(*w).evolved_name)
+                                    crate::i18n::shape_for_display(&format!(
+                                        "[{}] ★ {}",
+                                        idx + 1,
+                                        tr_raw(evolution_spec(*w).evolved_name)
+                                    ))
                                 }
                                 RunUpgradeChoice::UpgradeWeapon(w) => {
-                                    format!("[{}] {} +1", idx + 1, w.display_name())
+                                    crate::i18n::shape_for_display(&format!(
+                                        "[{}] {} +1",
+                                        idx + 1,
+                                        tr_raw(w.display_name())
+                                    ))
                                 }
                                 RunUpgradeChoice::Passive(p) => {
                                     format!("[{}] {}", idx + 1, p.short_code())
@@ -3355,9 +3708,9 @@ fn draw_playing_hud(
                     let (b_rect, _) =
                         ui.allocate_exact_size(EguiVec2::new(400.0, 24.0), Sense::hover());
                     let label = if boss.enraged {
-                        format!("{}  ·  ENRAGED!", boss.kind.display_name().to_uppercase())
+                        tr_fmt("{}  ·  ENRAGED!", &[&tr_raw_upper(boss.kind.display_name())])
                     } else {
-                        boss.kind.display_name().to_uppercase()
+                        tr_upper(boss.kind.display_name())
                     };
                     draw_outlined_text(
                         ui.painter(),
@@ -3419,10 +3772,9 @@ fn draw_playing_hud(
                                     );
                                     ui.add_space(6.0);
                                     ui.label(
-                                        RichText::new(format!(
+                                        RichText::new(tr_fmt(
                                             "{}  ·  ENTER RED ZONE ({}m)",
-                                            zone.prompt_label(),
-                                            dist_m
+                                            &[&tr_raw(zone.prompt_label()), &dist_m],
                                         ))
                                         .font(hud_font(13.5))
                                         .color(COLOR_IVORY),
@@ -3443,9 +3795,9 @@ fn draw_playing_hud(
                 if net_status.role != NetRole::Offline {
                     ui.add_space(4.0);
                     let p_label = if net_status.role == NetRole::Host {
-                        format!("HOST  ·  {}P CO-OP", 1 + sim.coop_peers.len())
+                        tr_fmt("HOST  ·  {}P CO-OP", &[&(1 + sim.coop_peers.len())])
                     } else {
-                        format!("CO-OP  ·  PING {} ms", net_status.ping_ms)
+                        tr_fmt("CO-OP  ·  PING {} ms", &[&net_status.ping_ms])
                     };
                     let (p_rect, _) =
                         ui.allocate_exact_size(EguiVec2::new(148.0, 22.0), Sense::hover());
@@ -3479,9 +3831,9 @@ fn draw_playing_hud(
                         ui.painter(),
                         d_rect.center(),
                         Align2::CENTER_CENTER,
-                        &format!(
-                            "DOWNED  ·  BLEEDOUT {:.0}s  —  WAIT FOR TEAMMATE",
-                            player_downed_timer.max(0.0)
+                        &tr_fmt(
+                            "DOWNED  ·  BLEEDOUT {}s  —  WAIT FOR TEAMMATE",
+                            &[&format!("{:.0}", player_downed_timer.max(0.0))],
                         ),
                         display_font(18.0),
                         COLOR_CRIMSON,
@@ -3494,7 +3846,7 @@ fn draw_playing_hud(
                                 ui,
                                 player_revive_prog,
                                 COLOR_CLOVER_GREEN,
-                                "BEING REVIVED...",
+                                tr("BEING REVIVED..."),
                             );
                         });
                     }
@@ -3506,14 +3858,14 @@ fn draw_playing_hud(
                         ui.painter(),
                         r_rect.center(),
                         Align2::CENTER_CENTER,
-                        &format!("HOLD [E] TO REVIVE {}", peer_name.to_uppercase()),
+                        &tr_fmt("HOLD [E] TO REVIVE {}", &[&peer_name.to_uppercase()]),
                         display_font(18.0),
                         COLOR_CLOVER_GREEN,
                         COLOR_INK,
                         1.8,
                     );
                     ui.allocate_ui(EguiVec2::new(260.0, 18.0), |ui| {
-                        draw_hud_bar(ui, prog, COLOR_CLOVER_GREEN, "REVIVING...");
+                        draw_hud_bar(ui, prog, COLOR_CLOVER_GREEN, tr("REVIVING..."));
                     });
                     ui.add_space(4.0);
                 }
@@ -3525,7 +3877,7 @@ fn draw_playing_hud(
                         ui.painter(),
                         m_rect.center(),
                         Align2::CENTER_CENTER,
-                        "[E] MERCHANT SUPPLY (100G)  ·  +45 HP · +50% AMMO · GUARDIAN DEMON",
+                        tr("[E] MERCHANT SUPPLY (100G)  ·  +45 HP · +50% AMMO · GUARDIAN DEMON"),
                         display_font(15.5),
                         COLOR_GOLD,
                         COLOR_INK,
@@ -3536,15 +3888,15 @@ fn draw_playing_hud(
                 if sim.player().dual_wield_timer > 0.0 || !sim.companions().is_empty() {
                     let mut badges = Vec::new();
                     if sim.player().dual_wield_timer > 0.0 {
-                        badges.push(format!("DUAL-WIELD OVERDRIVE {:.1}s", sim.player().dual_wield_timer));
+                        badges.push(tr_fmt("DUAL-WIELD OVERDRIVE {}s", &[&format!("{:.1}", sim.player().dual_wield_timer)]));
                     }
                     if let Some(first_comp) = sim.companions().first() {
-                        badges.push(format!(
+                        badges.push(crate::i18n::shape_for_display(&format!(
                             "{} x{} ({:.0}s)",
-                            first_comp.kind.display_name().to_uppercase(),
+                            tr_raw_upper(first_comp.kind.display_name()),
                             sim.companions().len(),
                             first_comp.ttl
-                        ));
+                        )));
                     }
                     let (b_rect, _) =
                         ui.allocate_exact_size(EguiVec2::new(480.0, 20.0), Sense::hover());
@@ -3567,7 +3919,7 @@ fn draw_playing_hud(
                         ui.painter(),
                         a_rect.center(),
                         Align2::CENTER_CENTER,
-                        "BEAST CLAWS  ·  MELEE",
+                        tr("BEAST CLAWS  ·  MELEE"),
                         display_font(20.0),
                         COLOR_CRIMSON,
                         COLOR_INK,
@@ -3579,7 +3931,7 @@ fn draw_playing_hud(
                             ui,
                             (sim.player().rage_active_timer / 10.0).clamp(0.0, 1.0),
                             COLOR_CRIMSON,
-                            &format!("SAVAGE CLAWS ACTIVE  ·  {:.1}s", sim.player().rage_active_timer),
+                            &tr_fmt("SAVAGE CLAWS ACTIVE  ·  {}s", &[&format!("{:.1}", sim.player().rage_active_timer)]),
                         );
                     });
                 } else {
@@ -3587,7 +3939,7 @@ fn draw_playing_hud(
                     let stats = active.effective_stats();
 
                     let ammo_text = if stats.is_melee {
-                        "MELEE".to_string()
+                        tr_raw("MELEE").to_string()
                     } else if stats.infinite_reserve {
                         format!("{} / ∞", active.mag_ammo)
                     } else {
@@ -3598,19 +3950,21 @@ fn draw_playing_hud(
                     let is_evolved = sim.run_build.is_evolved(active.id);
                     let run_lvl = sim.run_build.weapon_run_level(active.id);
                     let wpn_label = if is_evolved {
-                        format!(
+                        tr_fmt(
                             "★ {}  EVOLVED   ·   {}",
-                            sim.run_build.weapon_display_name(active.id).to_uppercase(),
-                            ammo_text
+                            &[
+                                &tr_raw_upper(sim.run_build.weapon_display_name(active.id)),
+                                &ammo_text,
+                            ],
                         )
                     } else {
-                        format!(
+                        crate::i18n::shape_for_display(&format!(
                             "{}  LV.{}+{}   ·   {}",
-                            sim.run_build.weapon_display_name(active.id).to_uppercase(),
+                            tr_raw_upper(sim.run_build.weapon_display_name(active.id)),
                             active.level,
                             run_lvl,
                             ammo_text
-                        )
+                        ))
                     };
                     draw_outlined_text(
                         ui.painter(),
@@ -3633,7 +3987,7 @@ fn draw_playing_hud(
                         let frac = (1.0 - (active.reload_timer / stats.reload_time.max(0.05)))
                             .clamp(0.0, 1.0);
                         ui.allocate_ui(EguiVec2::new(260.0, 18.0), |ui| {
-                            draw_hud_bar(ui, frac, COLOR_GOLD, "RELOADING...");
+                            draw_hud_bar(ui, frac, COLOR_GOLD, tr("RELOADING..."));
                         });
                     }
 
@@ -3646,11 +4000,11 @@ fn draw_playing_hud(
                                 let slot = &sim.weapons().slots[idx];
                                 let is_active = sim.weapons().active_index == idx;
                                 let btn_label = if idx < 9 {
-                                    format!("{} {}", idx + 1, w.short_label())
+                                    crate::i18n::shape_for_display(&format!("{} {}", idx + 1, tr_raw(w.short_label())))
                                 } else if idx == 9 {
-                                    format!("0 {}", w.short_label())
+                                    crate::i18n::shape_for_display(&format!("0 {}", tr_raw(w.short_label())))
                                 } else {
-                                    w.short_label().to_string()
+                                    tr(w.short_label()).to_string()
                                 };
                                 let btn_style = if !slot.unlocked {
                                     ArcadeBtnStyle::MutedLocked
@@ -3703,12 +4057,13 @@ fn draw_hud_bar(ui: &mut Ui, fraction: f32, fill: Color32, text: &str) {
         );
     }
     painter.rect_stroke(rect, Rounding::same(5.0), Stroke::new(2.0_f32, COLOR_INK));
+    let bar_font = fit_font_id(ui, text, hud_font(13.0), (rect.width() - 12.0).max(40.0), 9.0);
     draw_outlined_text(
         painter,
         rect.center(),
         Align2::CENTER_CENTER,
         text,
-        hud_font(13.0),
+        bar_font,
         Color32::WHITE,
         COLOR_INK,
         1.2,
@@ -3896,7 +4251,7 @@ fn draw_story_zone_marker(
         painter.text(
             pill_center,
             Align2::CENTER_CENTER,
-            format!("{} · {}m", zone.prompt_label(), dist_m),
+            crate::i18n::shape_for_display(&format!("{} · {}m", tr_raw(zone.prompt_label()), dist_m)),
             hud_font(11.5),
             COLOR_IVORY,
         );
@@ -3980,25 +4335,25 @@ fn draw_paused_modal(
                 ui.set_min_width(300.0);
                 ui.vertical_centered(|ui| {
                     ui.label(
-                        RichText::new("PAUSED")
+                        RichText::new(tr("PAUSED"))
                             .font(display_font(34.0))
                             .color(COLOR_GOLD),
                     );
                     ui.add_space(10.0);
-                    if arcade_button(ui, "RESUME", ArcadeBtnStyle::PlayGreen, 240.0, 44.0) {
+                    if arcade_button(ui, tr("RESUME"), ArcadeBtnStyle::PlayGreen, 240.0, 44.0) {
                         action.command = UiCommand::Resume;
                         action.play_click = true;
                     }
-                    if arcade_button(ui, "RESTART RUN", ArcadeBtnStyle::AmberGold, 240.0, 42.0) {
+                    if arcade_button(ui, tr("RESTART RUN"), ArcadeBtnStyle::AmberGold, 240.0, 42.0) {
                         action.command = UiCommand::RestartRun;
                         action.play_click = true;
                     }
-                    if arcade_button(ui, "SETTINGS", ArcadeBtnStyle::Plaque, 240.0, 42.0) {
+                    if arcade_button(ui, tr("SETTINGS"), ArcadeBtnStyle::Plaque, 240.0, 42.0) {
                         ctx.data_mut(|d| d.insert_temp(settings_return_id, GameScreen::Paused));
                         sim.screen = GameScreen::Settings;
                         action.play_click = true;
                     }
-                    if arcade_button(ui, "MAIN MENU", ArcadeBtnStyle::Crimson, 240.0, 42.0) {
+                    if arcade_button(ui, tr("MAIN MENU"), ArcadeBtnStyle::Crimson, 240.0, 42.0) {
                         action.command = UiCommand::AbandonToMenu;
                         action.play_click = true;
                     }
@@ -4034,40 +4389,42 @@ fn draw_end_screen(
                 ui.set_min_width(420.0);
                 ui.vertical_centered(|ui| {
                     let title = if victory {
-                        "MISSION VICTORY!"
+                        tr("MISSION VICTORY!")
                     } else if is_endless {
-                        "ENDLESS RUN ENDED"
+                        tr("ENDLESS RUN ENDED")
                     } else {
-                        "GAME OVER"
+                        tr("GAME OVER")
                     };
                     let color = if victory { COLOR_GOLD } else { COLOR_CRIMSON };
                     ui.label(RichText::new(title).font(display_font(36.0)).color(color));
                     ui.label(
-                        RichText::new(format!(
+                        RichText::new(crate::i18n::shape_for_display(&format!(
                             "{}  ·  {}",
-                            biome.display_name(),
-                            if is_endless { "Endless" } else { "Campaign" }
-                        ))
+                            tr_raw(biome.display_name()),
+                            if is_endless { tr_raw("Endless") } else { tr_raw("Campaign") }
+                        )))
                         .color(COLOR_TEXT_MUTED),
                     );
                     ui.separator();
 
                     let wave_str = if is_endless {
-                        format!("Wave: {current_wave} (Endless)")
+                        tr_fmt("Wave: {} (Endless)", &[&current_wave])
                     } else {
-                        format!("Wave: {current_wave}/{target_waves}")
+                        tr_fmt("Wave: {}/{}", &[&current_wave, &target_waves])
                     };
-                    ui.label(format!("Kills: {kills}   |   {wave_str}"));
-                    ui.label(format!("Score: {score}   |   Best Combo: {best_combo}x"));
+                    ui.label(tr_fmt("Kills: {}   |   {}", &[&kills, &wave_str]));
+                    ui.label(tr_fmt("Score: {}   |   Best Combo: {}x", &[&score, &best_combo]));
                     ui.label(
-                        RichText::new(format!("Gold Earned: +{gold_earned}   |   Time: {mins:02}:{secs:02}"))
-                            .color(COLOR_GOLD),
+                        RichText::new(tr_fmt(
+                            "Gold Earned: +{}   |   Time: {}:{}",
+                            &[&gold_earned, &format!("{mins:02}"), &format!("{secs:02}")],
+                        ))
+                        .color(COLOR_GOLD),
                     );
                     ui.label(
-                        RichText::new(format!(
+                        RichText::new(tr_fmt(
                             "Run Level: LV.{}   |   Evolved Weapons: {}",
-                            sim.run_build.level,
-                            sim.run_build.evolved_count()
+                            &[&sim.run_build.level, &sim.run_build.evolved_count()],
                         ))
                         .color(COLOR_XP_CYAN),
                     );
@@ -4077,7 +4434,7 @@ fn draw_end_screen(
                         if net_status.role == NetRole::Host {
                             if arcade_button(
                                 ui,
-                                "RETURN TO LOBBY",
+                                tr("RETURN TO LOBBY"),
                                 ArcadeBtnStyle::PlayGreen,
                                 280.0,
                                 44.0,
@@ -4087,7 +4444,7 @@ fn draw_end_screen(
                             }
                         } else if arcade_button(
                             ui,
-                            "LEAVE ROOM",
+                            tr("LEAVE ROOM"),
                             ArcadeBtnStyle::Crimson,
                             280.0,
                             44.0,
@@ -4105,7 +4462,7 @@ fn draw_end_screen(
                             if let Some(next) = next_biome {
                                 if arcade_button(
                                     ui,
-                                    &format!("NEXT: {}", next.display_name().to_uppercase()),
+                                    &tr_fmt("NEXT: {}", &[&tr_raw_upper(next.display_name())]),
                                     ArcadeBtnStyle::PlayGreen,
                                     280.0,
                                     44.0,
@@ -4121,16 +4478,16 @@ fn draw_end_screen(
                         } else {
                             ArcadeBtnStyle::PlayGreen
                         };
-                        if arcade_button(ui, "RETRY STAGE", retry_style, 280.0, 42.0) {
+                        if arcade_button(ui, tr("RETRY STAGE"), retry_style, 280.0, 42.0) {
                             action.command = UiCommand::RestartRun;
                             action.play_click = true;
                         }
-                        if arcade_button(ui, "UPGRADES SHOP", ArcadeBtnStyle::AmberGold, 280.0, 42.0) {
+                        if arcade_button(ui, tr("UPGRADES SHOP"), ArcadeBtnStyle::AmberGold, 280.0, 42.0) {
                             sim.screen = GameScreen::Shop;
                             action.play_click = true;
                         }
                     }
-                    if arcade_button(ui, "MAIN MENU", ArcadeBtnStyle::Plaque, 280.0, 42.0) {
+                    if arcade_button(ui, tr("MAIN MENU"), ArcadeBtnStyle::Plaque, 280.0, 42.0) {
                         action.command = UiCommand::AbandonToMenu;
                         action.play_click = true;
                     }
@@ -4173,7 +4530,7 @@ fn draw_fps_counter(ctx: &egui::Context, stats: &DebugHudStats) {
 }
 
 fn draw_debug_profiler(ctx: &egui::Context, stats: &DebugHudStats, show_debug: &mut bool) {
-    egui::Window::new("F3 Debug Profiler")
+    egui::Window::new(tr("F3 Debug Profiler"))
         .open(show_debug)
         .anchor(Align2::LEFT_BOTTOM, EguiVec2::new(14.0, -14.0))
         .resizable(false)
@@ -4182,15 +4539,18 @@ fn draw_debug_profiler(ctx: &egui::Context, stats: &DebugHudStats, show_debug: &
                 "FPS: {:.1}  ({:.2} ms)",
                 stats.fps, stats.frame_time_ms
             ));
-            ui.label(format!(
+            ui.label(tr_fmt(
                 "Entities: {}  |  Enemies: {}",
-                stats.entity_count, stats.enemy_count
+                &[&stats.entity_count, &stats.enemy_count],
             ));
-            ui.label(format!(
+            ui.label(tr_fmt(
                 "Draw Calls: {}  |  Triangles: {}",
-                stats.draw_calls, stats.triangle_count
+                &[&stats.draw_calls, &stats.triangle_count],
             ));
-            ui.label(format!("Process Memory: {:.1} MB", stats.memory_mb));
+            ui.label(tr_fmt(
+                "Process Memory: {} MB",
+                &[&format!("{:.1}", stats.memory_mb)],
+            ));
             ui.label(format!("GPU: {} ({})", stats.gpu_name, stats.gpu_backend));
         });
 }
@@ -4218,19 +4578,19 @@ fn draw_level_up_modal(ctx: &egui::Context, sim: &mut GameSimulation, action: &m
                 ui.set_width(780.0);
                 ui.vertical_centered(|ui| {
                     ui.label(
-                        RichText::new(format!("LEVEL {}  —  CHOOSE YOUR UPGRADE", run_lvl))
+                        RichText::new(tr_fmt("LEVEL {}  —  CHOOSE YOUR UPGRADE", &[&run_lvl]))
                             .font(display_font(30.0))
                             .color(COLOR_GOLD),
                     );
                     ui.label(
-                        RichText::new("[1] [2] [3] or Click")
+                        RichText::new(tr("[1] [2] [3] or Click"))
                             .size(13.5)
                             .color(COLOR_TEXT_MUTED),
                     );
                     ui.add_space(12.0);
 
                     if choices.is_empty() {
-                        if arcade_button(ui, "CONTINUE", ArcadeBtnStyle::PlayGreen, 200.0, 42.0) {
+                        if arcade_button(ui, tr("CONTINUE"), ArcadeBtnStyle::PlayGreen, 200.0, 42.0) {
                             sim.screen = GameScreen::Playing;
                             action.play_click = true;
                         }
@@ -4258,7 +4618,7 @@ fn draw_level_up_modal(ctx: &egui::Context, sim: &mut GameSimulation, action: &m
                                         ui.set_min_height(282.0);
                                         ui.vertical_centered(|ui| {
                                             ui.label(
-                                                RichText::new(choice.category_tag())
+                                                RichText::new(tr(choice.category_tag()))
                                                     .font(hud_font(14.0))
                                                     .color(if is_evo {
                                                         COLOR_GOLD
@@ -4273,10 +4633,10 @@ fn draw_level_up_modal(ctx: &egui::Context, sim: &mut GameSimulation, action: &m
                                                     let spec = evolution_spec(w);
                                                     (
                                                         thumbs.weapon(w),
-                                                        spec.effect_summary.to_string(),
-                                                        format!(
+                                                        tr_wrap(spec.effect_summary, 30),
+                                                        tr_fmt(
                                                             "Catalyst: {} MAX",
-                                                            spec.catalyst.display_name()
+                                                            &[&tr_raw(spec.catalyst.display_name())],
                                                         ),
                                                     )
                                                 }
@@ -4285,25 +4645,26 @@ fn draw_level_up_modal(ctx: &egui::Context, sim: &mut GameSimulation, action: &m
                                                     let spec = evolution_spec(w);
                                                     (
                                                         thumbs.weapon(w),
-                                                        format!(
+                                                        crate::i18n::tr_fmt_wrap(
                                                             "+14% damage & +7% fire rate. Evolves with {} at Rank 3.",
-                                                            spec.catalyst.display_name()
+                                                            &[&tr_raw(spec.catalyst.display_name())],
+                                                            30,
                                                         ),
-                                                        format!("Rank {} -> {}", cur, (cur + 1).min(5)),
+                                                        tr_fmt("Rank {} -> {}", &[&cur, &(cur + 1).min(5)]),
                                                     )
                                                 }
                                                 RunUpgradeChoice::Passive(p) => {
                                                     let cur = sim.run_build.passive_level(p);
                                                     (
                                                         thumbs.run_passive(p),
-                                                        p.description().to_string(),
-                                                        format!("Rank {} -> {} / {}", cur, cur + 1, p.max_level()),
+                                                        tr_wrap(p.description(), 30),
+                                                        tr_fmt("Rank {} -> {} / {}", &[&cur, &(cur + 1), &p.max_level()]),
                                                     )
                                                 }
                                                 RunUpgradeChoice::Tactical(t) => (
                                                     thumbs.tactical(t),
-                                                    t.description().to_string(),
-                                                    "Instant Tactical Supply".to_string(),
+                                                    tr_wrap(t.description(), 30),
+                                                    tr("Instant Tactical Supply").to_string(),
                                                 ),
                                             };
 
@@ -4334,9 +4695,9 @@ fn draw_level_up_modal(ctx: &egui::Context, sim: &mut GameSimulation, action: &m
                                             ui.add_space(10.0);
 
                                             let btn_label = if is_evo {
-                                                format!("[{}] EVOLVE!", idx + 1)
+                                                tr_fmt("[{}] EVOLVE!", &[&(idx + 1)])
                                             } else {
-                                                format!("[{}] SELECT", idx + 1)
+                                                tr_fmt("[{}] SELECT", &[&(idx + 1)])
                                             };
                                             let btn_style = if is_evo {
                                                 ArcadeBtnStyle::AmberGold
@@ -4356,7 +4717,7 @@ fn draw_level_up_modal(ctx: &egui::Context, sim: &mut GameSimulation, action: &m
                             ui.add_space(10.0);
                             if arcade_button(
                                 ui,
-                                &format!("[R] REROLL ({})", sim.run_build.rerolls_left),
+                                &tr_fmt("[R] REROLL ({})", &[&sim.run_build.rerolls_left]),
                                 ArcadeBtnStyle::Plaque,
                                 180.0,
                                 34.0,
@@ -4386,13 +4747,13 @@ fn draw_challenges_screen(ctx: &egui::Context, sim: &mut GameSimulation, action:
                 ui.set_min_width(640.0);
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("CHALLENGES")
+                        RichText::new(tr("CHALLENGES"))
                             .font(display_font(28.0))
                             .color(COLOR_GOLD),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(
-                            RichText::new(format!("{done_count} / {} CLEARED", all.len()))
+                            RichText::new(tr_fmt("{} / {} CLEARED", &[&done_count, &all.len()]))
                                 .font(display_font(18.0))
                                 .color(COLOR_CLOVER_GREEN),
                         );
@@ -4416,7 +4777,7 @@ fn draw_challenges_screen(ctx: &egui::Context, sim: &mut GameSimulation, action:
                                 ui.horizontal(|ui| {
                                     ui.vertical(|ui| {
                                         ui.label(
-                                            RichText::new(id.title())
+                                            RichText::new(tr(id.title()))
                                                 .font(display_font(18.0))
                                                 .color(if done {
                                                     COLOR_GOLD
@@ -4425,7 +4786,7 @@ fn draw_challenges_screen(ctx: &egui::Context, sim: &mut GameSimulation, action:
                                                 }),
                                         );
                                         ui.label(
-                                            RichText::new(id.description())
+                                            RichText::new(tr_wrap(id.description(), 56))
                                                 .size(13.5)
                                                 .color(COLOR_TEXT_MUTED),
                                         );
@@ -4435,13 +4796,13 @@ fn draw_challenges_screen(ctx: &egui::Context, sim: &mut GameSimulation, action:
                                         |ui| {
                                             if done {
                                                 ui.label(
-                                                    RichText::new("[COMPLETED]")
+                                                    RichText::new(tr("[COMPLETED]"))
                                                         .font(hud_font(15.0))
                                                         .color(COLOR_CLOVER_GREEN),
                                                 );
                                             } else {
                                                 ui.label(
-                                                    RichText::new("[IN PROGRESS]")
+                                                    RichText::new(tr("[IN PROGRESS]"))
                                                         .font(hud_font(15.0))
                                                         .color(COLOR_TEXT_MUTED),
                                                 );
@@ -4461,7 +4822,7 @@ fn draw_challenges_screen(ctx: &egui::Context, sim: &mut GameSimulation, action:
                 });
 
                 ui.add_space(10.0);
-                if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 160.0, 40.0) {
+                if arcade_button(ui, tr("BACK"), ArcadeBtnStyle::Plaque, 160.0, 40.0) {
                     sim.screen = GameScreen::MainMenu;
                     action.play_click = true;
                 }
@@ -4480,10 +4841,10 @@ fn draw_story_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
             plaque_frame().show(ui, |ui| {
                 ui.set_min_width(820.0);
                 ui.set_max_width(860.0);
-                draw_screen_header(ui, "STORY MODE", sim.progression().gold);
+                draw_screen_header(ui, tr("STORY MODE"), sim.progression().gold);
 
                 ui.label(
-                    RichText::new("Rescue Jenny from Metusalem.")
+                    RichText::new(tr("Rescue Jenny from Metusalem."))
                         .size(14.0)
                         .color(COLOR_IVORY),
                 );
@@ -4529,35 +4890,37 @@ fn draw_story_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
                                         ui.vertical(|ui| {
                                             ui.horizontal(|ui| {
                                                 ui.label(
-                                                    RichText::new(ch.title)
+                                                    RichText::new(tr(ch.title))
                                                         .font(display_font(17.5))
                                                         .color(COLOR_GOLD),
                                                 );
                                                 if cleared {
                                                     ui.label(
-                                                        RichText::new("[CLEARED]")
+                                                        RichText::new(tr("[CLEARED]"))
                                                             .font(hud_font(13.5))
                                                             .color(COLOR_CLOVER_GREEN),
                                                     );
                                                 } else if !unlocked {
                                                     ui.label(
-                                                        RichText::new("[LOCKED]")
+                                                        RichText::new(tr("[LOCKED]"))
                                                             .font(hud_font(13.5))
                                                             .color(COLOR_CRIMSON),
                                                     );
                                                 }
                                             });
                                             ui.label(
-                                                RichText::new(format!(
+                                                RichText::new(tr_fmt(
                                                     "{}  ·  BOSS: {}",
-                                                    ch.subtitle.to_uppercase(),
-                                                    ch.boss.display_name().to_uppercase()
+                                                    &[
+                                                        &tr_raw_upper(ch.subtitle),
+                                                        &tr_raw_upper(ch.boss.display_name()),
+                                                    ],
                                                 ))
                                                 .size(12.5)
                                                 .color(COLOR_XP_CYAN),
                                             );
                                             ui.label(
-                                                RichText::new(ch.summary)
+                                                RichText::new(tr_wrap(ch.summary, 68))
                                                     .size(12.5)
                                                     .color(COLOR_TEXT_MUTED),
                                             );
@@ -4568,7 +4931,7 @@ fn draw_story_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
                                                 if unlocked {
                                                     if arcade_button(
                                                         ui,
-                                                        "PLAY CHAPTER",
+                                                        tr("PLAY CHAPTER"),
                                                         ArcadeBtnStyle::PlayGreen,
                                                         148.0,
                                                         38.0,
@@ -4581,7 +4944,7 @@ fn draw_story_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
                                                     ui.add_enabled_ui(false, |ui| {
                                                         arcade_button(
                                                             ui,
-                                                            "LOCKED",
+                                                            tr("LOCKED"),
                                                             ArcadeBtnStyle::MutedLocked,
                                                             130.0,
                                                             38.0,
@@ -4598,13 +4961,13 @@ fn draw_story_select(ctx: &egui::Context, sim: &mut GameSimulation, action: &mut
 
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    if arcade_button(ui, "BACK", ArcadeBtnStyle::Plaque, 160.0, 40.0) {
+                    if arcade_button(ui, tr("BACK"), ArcadeBtnStyle::Plaque, 160.0, 40.0) {
                         sim.screen = GameScreen::MainMenu;
                         action.play_click = true;
                     }
                     if arcade_button(
                         ui,
-                        "CONTINUE STORY",
+                        tr("CONTINUE STORY"),
                         ArcadeBtnStyle::AmberGold,
                         210.0,
                         40.0,
@@ -4690,7 +5053,11 @@ fn draw_cutscene_overlay(
                 p,
                 Pos2::new(rect.left() + 26.0, rect.center().y),
                 Align2::LEFT_CENTER,
-                &format!("{}  ·  {}", ch.title, ch.subtitle.to_uppercase()),
+                &crate::i18n::shape_for_display(&format!(
+                    "{}  ·  {}",
+                    tr_raw(ch.title),
+                    tr_raw_upper(ch.subtitle)
+                )),
                 display_font(20.0),
                 COLOR_GOLD,
                 COLOR_INK,
@@ -4706,7 +5073,7 @@ fn draw_cutscene_overlay(
                 p.text(
                     badge_rect.center(),
                     Align2::CENTER_CENTER,
-                    "BLENDER CYCLES 3D VFX",
+                    tr("BLENDER CYCLES 3D VFX"),
                     hud_font(12.0),
                     COLOR_GOLD,
                 );
@@ -4715,12 +5082,12 @@ fn draw_cutscene_overlay(
                 p,
                 Pos2::new(rect.right() - 26.0, rect.center().y),
                 Align2::RIGHT_CENTER,
-                &format!(
+                &crate::i18n::shape_for_display(&format!(
                     "{}  ({}/{})",
-                    cs.beat.badge_label(),
+                    tr_raw(cs.beat.badge_label()),
                     cs.line_index + 1,
                     lines.len()
-                ),
+                )),
                 hud_font(16.0),
                 COLOR_XP_CYAN,
                 COLOR_INK,
@@ -4760,15 +5127,15 @@ fn draw_cutscene_overlay(
                                 ui.set_min_width((box_rect.width() - 330.0).max(260.0));
                                 ui.horizontal(|ui| {
                                     ui.label(
-                                        RichText::new(line.speaker_name)
+                                        RichText::new(tr(line.speaker_name))
                                             .font(display_font(21.0))
                                             .color(COLOR_GOLD),
                                     );
                                     ui.add_space(10.0);
                                     let (status_label, status_col) = if voice_playing {
-                                        ("LIVE · SPEAKING", COLOR_CLOVER_GREEN)
+                                        (tr("LIVE · SPEAKING"), COLOR_CLOVER_GREEN)
                                     } else {
-                                        ("READY · NEXT TURN", COLOR_XP_CYAN)
+                                        (tr("READY · NEXT TURN"), COLOR_XP_CYAN)
                                     };
                                     ui.label(
                                         RichText::new(status_label)
@@ -4778,7 +5145,7 @@ fn draw_cutscene_overlay(
                                 });
                                 ui.add_space(4.0);
                                 ui.label(
-                                    RichText::new(&revealed)
+                                    RichText::new(shape_wrapped_for_display(&revealed, 64))
                                         .size(18.0)
                                         .color(COLOR_TEXT_PRIMARY),
                                 );
@@ -4789,7 +5156,7 @@ fn draw_cutscene_overlay(
                                     ui.vertical(|ui| {
                                         if arcade_button(
                                             ui,
-                                            "[SPACE] NEXT",
+                                            tr("[SPACE] NEXT"),
                                             ArcadeBtnStyle::PlayGreen,
                                             158.0,
                                             44.0,
@@ -4800,7 +5167,7 @@ fn draw_cutscene_overlay(
                                         ui.add_space(8.0);
                                         if arcade_button(
                                             ui,
-                                            "[ESC] ATLA / SKIP",
+                                            tr("[ESC] SKIP"),
                                             ArcadeBtnStyle::Plaque,
                                             158.0,
                                             38.0,
@@ -4815,4 +5182,21 @@ fn draw_cutscene_overlay(
                     });
             });
         });
+}
+
+#[cfg(test)]
+mod i18n_parity_tests {
+    use super::*;
+
+    #[test]
+    fn biome_display_keys_match_engine_scene() {
+        let actual: Vec<&'static str> = BiomeId::all().iter().map(|b| b.display_name()).collect();
+        assert_eq!(actual, BIOME_DISPLAY_KEYS.to_vec());
+    }
+
+    #[test]
+    fn graphics_preset_keys_match_engine_core() {
+        let actual: Vec<&'static str> = GraphicsPreset::ALL.iter().map(|p| p.label()).collect();
+        assert_eq!(actual, GRAPHICS_PRESET_KEYS.to_vec());
+    }
 }

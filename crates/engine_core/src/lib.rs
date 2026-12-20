@@ -9,7 +9,7 @@ pub mod logging;
 pub mod time;
 
 pub use application::{run_app, AppRunnerConfig};
-pub use configuration::{EngineConfig, GraphicsPreset};
+pub use configuration::{EngineConfig, GraphicsPreset, Language};
 pub use game_loop::{run_headless_frames, EngineContext, GameApp};
 pub use input::{GamepadState, InputState};
 pub use logging::{init_logging, init_logging_with_filter};

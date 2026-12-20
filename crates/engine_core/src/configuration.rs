@@ -34,6 +34,79 @@ impl GraphicsPreset {
     }
 }
 
+/// Supported UI languages (shown in the Settings language picker, in this order).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    Chinese,
+    Spanish,
+    #[default]
+    English,
+    Hindi,
+    Portuguese,
+    Arabic,
+    German,
+    Italian,
+    Russian,
+    Turkish,
+}
+
+impl Language {
+    pub const ALL: [Language; 10] = [
+        Language::Chinese,
+        Language::Spanish,
+        Language::English,
+        Language::Hindi,
+        Language::Portuguese,
+        Language::Arabic,
+        Language::German,
+        Language::Italian,
+        Language::Russian,
+        Language::Turkish,
+    ];
+
+    /// ISO 639-1 code.
+    pub fn code(self) -> &'static str {
+        match self {
+            Language::Chinese => "zh",
+            Language::Spanish => "es",
+            Language::English => "en",
+            Language::Hindi => "hi",
+            Language::Portuguese => "pt",
+            Language::Arabic => "ar",
+            Language::German => "de",
+            Language::Italian => "it",
+            Language::Russian => "ru",
+            Language::Turkish => "tr",
+        }
+    }
+
+    /// Language name written in that language (logical order, unshaped).
+    pub fn native_name(self) -> &'static str {
+        match self {
+            Language::Chinese => "中文",
+            Language::Spanish => "Español",
+            Language::English => "English",
+            Language::Hindi => "हिन्दी",
+            Language::Portuguese => "Português",
+            Language::Arabic => "العربية",
+            Language::German => "Deutsch",
+            Language::Italian => "Italiano",
+            Language::Russian => "Русский",
+            Language::Turkish => "Türkçe",
+        }
+    }
+
+    /// True for right-to-left scripts.
+    pub fn is_rtl(self) -> bool {
+        matches!(self, Language::Arabic)
+    }
+
+    pub fn from_code(code: &str) -> Option<Language> {
+        Language::ALL.into_iter().find(|l| l.code() == code)
+    }
+}
+
 /// Persistent engine and user settings loaded from/saved to TOML.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -61,6 +134,8 @@ pub struct EngineConfig {
     pub sfx_volume: f32,
     pub music_volume: f32,
     pub difficulty_scale: f32,
+    /// UI language.
+    pub language: Language,
 }
 
 impl Default for EngineConfig {
@@ -86,6 +161,7 @@ impl Default for EngineConfig {
             sfx_volume: 1.0,
             music_volume: 0.6,
             difficulty_scale: 1.0,
+            language: Language::English,
         }
     }
 }
@@ -258,6 +334,20 @@ mod tests {
         assert!(parsed.show_fps);
         assert!(parsed.rtx_gi_enabled);
         assert_eq!(parsed.reflection_quality, 2);
+    }
+
+    #[test]
+    fn language_round_trips_and_defaults_to_english() {
+        assert_eq!(EngineConfig::default().language, Language::English);
+        for lang in Language::ALL {
+            let mut cfg = EngineConfig::default();
+            cfg.language = lang;
+            let back = EngineConfig::from_toml_str(&cfg.to_toml_string().unwrap()).unwrap();
+            assert_eq!(back.language, lang);
+            assert_eq!(Language::from_code(lang.code()), Some(lang));
+        }
+        let parsed = EngineConfig::from_toml_str("language = \"german\"\n").unwrap();
+        assert_eq!(parsed.language, Language::German);
     }
 
     #[test]

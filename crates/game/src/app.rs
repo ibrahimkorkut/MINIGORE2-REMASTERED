@@ -9,7 +9,7 @@ use crate::types::{
     AudioTrigger, BossKind, CharacterId, GameMode, GameScreen, VoiceEvent, VoicePack, WeaponId,
     ZombieKind,
 };
-use crate::ui::{apply_theme, draw_ui, DebugHudStats, OnlineUiState, UiAction, UiCommand};
+use crate::ui::{apply_theme, draw_ui, DebugHudStats, OnlineUiState, SettingsTab, UiAction, UiCommand};
 use crate::vfx::{
     build_vfx_cube_model, build_vfx_decal_model_with_tex, build_vfx_glow_model,
     build_vfx_muzzle_model, build_vfx_projectile_model, build_vfx_red_cube_model,
@@ -222,6 +222,7 @@ pub struct MinigoreApp {
     smoke_story_finale: bool,
     smoke_story_zone: bool,
     smoke_menu_lightning: bool,
+    smoke_settings_tab: Option<SettingsTab>,
     cutscene_video: Option<CutsceneVideoPlayer>,
     cutscene_video_key: Option<(usize, StoryBeat)>,
     smoke_test_frames: Option<u32>,
@@ -326,6 +327,7 @@ impl MinigoreApp {
             smoke_story_finale: false,
             smoke_story_zone: false,
             smoke_menu_lightning: false,
+            smoke_settings_tab: None,
             cutscene_video: None,
             cutscene_video_key: None,
             smoke_test_frames,
@@ -393,6 +395,11 @@ impl MinigoreApp {
 
     pub fn with_smoke_menu_lightning(mut self, enabled: bool) -> Self {
         self.smoke_menu_lightning = enabled;
+        self
+    }
+
+    pub fn with_smoke_settings_tab(mut self, tab: Option<SettingsTab>) -> Self {
+        self.smoke_settings_tab = tab;
         self
     }
 
@@ -755,6 +762,7 @@ impl MinigoreApp {
         }
         if action.apply_settings {
             ctx.config = ctx.config.clone().sanitized();
+            crate::i18n::set_language(ctx.config.language);
             self.audio.set_volumes(
                 ctx.config.master_volume,
                 ctx.config.sfx_volume,
@@ -1186,9 +1194,13 @@ impl MinigoreApp {
 
 impl GameApp for MinigoreApp {
     fn on_init(&mut self, ctx: &mut EngineContext) -> anyhow::Result<()> {
+        crate::i18n::set_language(ctx.config.language);
         if let Some(window) = ctx.window().cloned() {
             let mut renderer = Renderer::from_engine_config(window, &ctx.config)?;
             apply_theme(renderer.egui_context());
+            if let Some(tab) = self.smoke_settings_tab {
+                crate::ui::set_initial_settings_tab(renderer.egui_context(), tab);
+            }
             self.load_and_upload_assets(Some(&mut renderer))?;
             let (gpu_name, gpu_backend) = renderer.gpu_info();
             self.debug_stats.gpu_name = gpu_name.to_string();
